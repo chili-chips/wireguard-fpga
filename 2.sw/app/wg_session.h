@@ -133,6 +133,7 @@ typedef struct {
 #define WG_TM_HWFAIL   0x0800   // t_hwfail valid
 #define WG_TM_CONFIRM  0x1000   // we initiated cur: no data on it yet from the responder
 #define WG_TM_CONF_DUE 0x2000   // ... and a confirmation keepalive is due (WG_TM_CONFIRM)
+#define WG_TM_KA_IN    0x4000   // a keepalive came since the last poll (#92): received, not data
 
 typedef struct {
     uint32_t rx_init, rx_resp, tx_init, tx_resp, sessions;
@@ -140,6 +141,7 @@ typedef struct {
     uint32_t drop_bad, drop_unknown, drop_replay, drop_hw;
     uint32_t load_hits;             // handshake messages that found the rate exceeded
     uint32_t keepalive_tx, rekeys, retransmits, gave_up, rejected;  // the timers (#80)
+    uint32_t keepalive_rx;          // keepalives taken (#92): tag and counter checked
     uint32_t switches, retired;     // the session pool (#85): routes moved, old entries freed
     uint32_t in_place;              // new sessions over the current entry (pool empty)
     uint32_t hs_busy;               // our initiations deferred: no free handshake slot
@@ -173,6 +175,17 @@ int      wg_hw_take_send_cnt(int e, uint64_t *cnt);
 int      wg_hw_routes(uint64_t routes, uint64_t entries, int e);
 // send a WireGuard message (the UDP payload) to dst, past the data plane
 void     wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t len);
+// a keepalive's counter c into entry e's replay window (#92): with the data
+// plane paused, recv_cnt and recv_win into *cnt and *win, then, when
+// wg_replay_update takes c, the window it gives written back. 1: taken, 0: a
+// replay (nothing written), -1 when it did not drain (nothing read)
+int      wg_hw_recv_update(int e, uint64_t c, uint64_t *cnt, uint64_t *win);
+
+// The replay window (#79), as the decryptor keeps it: cnt the highest counter
+// taken, bit i of win set when cnt - i was. Counter c is taken when it is
+// under REJECT_AFTER_MESSAGES and over cnt, or under 64 below it and not
+// seen; then cnt and win are moved as the decryptor does (1), else kept (0)
+int      wg_replay_update(uint64_t *cnt, uint64_t *win, uint64_t c);
 
 // ---- set-up ----
 void wg_session_init(void);                      // no key, no peers
@@ -206,7 +219,14 @@ void wg_now_tai64n(uint8_t ts[WG_TAI64N_LEN]);   // strictly increasing
 
 // ---- messages ----
 // A WireGuard message from src: 0 and the reply in out (len in *out_len, 0
-// for none) and its destination in *dst; -1 when it is dropped (counted)
+// for none) and its destination in *dst; -1 when it is dropped (counted).
+// Handshake messages, cookie replies, and keepalives (#92): the data plane
+// hands those to the CPU (the tag alone, the receiver index of an entry).
+// A keepalive counts as received when its tag checks out under our copy of
+// the session's receive key and its counter is new in the entry's replay
+// window (wg_hw_recv_update; a replay is dropped before that pause, on the
+// window read without one); a replay, a bad tag, an unknown or keyless
+// entry is dropped and counted
 int  wg_session_rx(const uint8_t *msg, size_t len, const wg_endpoint_t *src,
                    uint8_t *out, size_t *out_len, wg_endpoint_t *dst);
 // Start a handshake with peer n: 0 and message 1 for its endpoint, or -1
@@ -217,7 +237,10 @@ int  wg_session_initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst
 // ---- timers (#80): WireGuard paper section 6, times in ms ----
 // The data plane encrypts and decrypts; the CPU sees the traffic only in
 // the counters of each entry (wg_hw_counters): send_cnt moved = data sent,
-// recv_cnt or recv_win moved = data received. wg_session_timers() polls
+// recv_cnt or recv_win moved = data received; and the keepalives, which
+// come to the CPU (wg_session_rx, #92): received, as any authenticated
+// packet (a session confirmed, the new-handshake timer stopped), but not
+// data (no keepalive of ours for them). wg_session_timers() polls
 // them every WG_TIMER_POLL_MS and runs the protocol's timers per peer:
 // - rekey: the initiator of the session starts a new handshake when it
 //   sends and the session is REKEY_AFTER_TIME old, or on receive at

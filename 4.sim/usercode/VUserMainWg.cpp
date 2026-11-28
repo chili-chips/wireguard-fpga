@@ -800,6 +800,53 @@ static void test(void) {
           "the firmware rekeys %.0f ms after its handshake (REKEY_AFTER_TIME %u) while it sends; "
           "data goes on on the new session, none lost (%u, %u)", rk, REKEY_AFTER_TIME_MS, lost_l, lost_p);
 
+    // ---- 7: the peer answers only with keepalives (#92) ----
+    // The firmware initiates (wg initiate) and confirms with its keepalive;
+    // the peer then sends nothing but keepalives, while the LAN sends to it.
+    // The data plane hands them to the CPU, which checks them: the first one
+    // confirms the session to the firmware (no more confirmation keepalives),
+    // and they count as received, so no "sent, nothing back" handshake after
+    // 15 s. A replayed keepalive is dropped (counted as a replay)
+    {
+        int i7 = n_init_rx, ka7 = n_keepalive;
+        cli("wg initiate");
+        a = cli("1");
+        ok = has(a, "Handshake initiation sent.") &&
+             run_until(ms(20000), [&] { return n_init_rx == i7 + 1 && n_keepalive == ka7 + 1; });
+        snap();
+        int      e7 = hal.peer.cur.entry;
+        bool     waiting = ok && ka_sess == s_cur.me && (hal.peer.tm & WG_TM_CONFIRM) &&
+                           hal.ck[e7].local_id == s_cur.them;
+        uint32_t kr0 = hal.stats.keepalive_rx, dr0 = hal.stats.drop_replay, rk0 = hal.stats.rekeys;
+        uint32_t l7 = lseq;
+        int      i7b = n_init_rx, ka7b = n_keepalive, sent_ka = 0;
+        std::vector<uint8_t> first;
+        uint64_t t7 = peer->now;
+        while (peer->now - t7 < ms(25000)) {  // 25 s: the LAN every 1 s, the peer's keepalive every 3 s
+            if (sent_ka * 3000.0 <= (double)(peer->now - t7) * WG_TIME_SCALE / 125000.0) {
+                peer_send_data(s_cur, -1, sent_ka == 0 ? &first : nullptr);
+                sent_ka++;
+            }
+            lan_tx.push_back(lseq++);
+            run(ms(1000));
+        }
+        peer->send(first.data(), first.size());  // counter 0 again
+        run(ms(500));
+        snap();
+        uint64_t want_win = sent_ka >= 64 ? ~0ull : (1ull << sent_ka) - 1;
+        ok = all_once(peer_rx, l7, lseq, &lost);
+        check("7-keepalive-only", waiting && ok && !(hal.peer.tm & WG_TM_CONFIRM) &&
+              n_init_rx == i7b && hal.stats.rekeys == rk0 && n_keepalive == ka7b &&
+              hal.stats.keepalive_rx == kr0 + (uint32_t)sent_ka && hal.stats.drop_replay == dr0 + 1 &&
+              hal.ck[e7].recv_cnt == (uint64_t)(sent_ka - 1) && hal.ck[e7].recv_win == want_win,
+              "firmware initiation (entry %d); the peer sends only keepalives (%d in 25 s, the LAN "
+              "%u packets to it, %u lost): the first confirms the session, all count as received (no "
+              "new handshake, rekeys %u), no keepalive back; one replayed: dropped (replays %u -> %u); "
+              "recv_cnt %llu, recv_win 0x%llx", e7, sent_ka, lseq - l7, lost, hal.stats.rekeys - rk0,
+              dr0, hal.stats.drop_replay, (unsigned long long)hal.ck[e7].recv_cnt,
+              (unsigned long long)hal.ck[e7].recv_win);
+    }
+
     // ---- 6: a cookie reply under load (wg load on, over the console) ----
     a = cli("wg load on");
     int ck0 = n_cookie, r0 = n_resp;
@@ -826,6 +873,21 @@ static void test(void) {
           "under load (wg load on) an initiation without mac2 gets a cookie reply, the peer opens it, "
           "and its next initiation with mac2 is answered (cookie_tx %u)", hal.stats.cookie_tx);
     cli("wg load auto");
+
+    // ---- 8: a keepalive confirms a responder session (#92) ----
+    // The session of 6, the peer's: pending in the firmware (the routes stay
+    // on the old entry) until the first packet on it, here a keepalive
+    snap();
+    int      e8 = (int)(s_cur.them & 63);
+    bool     pending = resp && hal.peer.next.entry == e8 && hal.peer.next.state == WG_KP_PENDING;
+    uint32_t sw8 = hal.stats.switches;
+    peer_send_data(s_cur, -1);
+    run(ms(1000));
+    snap();
+    check("8-keepalive-confirms", pending && hal.peer.cur.entry == e8 && hal.peer.next.entry == 0 &&
+          (int)hal.route_peer_idx[0] == e8 && hal.stats.switches == sw8 + 1,
+          "the peer's new session (entry %d) pending in the firmware; its keepalive alone confirms it: "
+          "the routes switch to it (switches %u)", e8, hal.stats.switches);
 }
 
 // ----------------------------------------------------------------------------------------

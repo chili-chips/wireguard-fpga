@@ -49,6 +49,13 @@
 //   in a buffer until then, so its first beat goes out with the answer:
 //     - WireGuard data of a known receiver index: tid = its peer,
 //       bypass_stage clear (the decryptor takes the peer from tid);
+//     - a keepalive (WireGuard data with an empty payload: the tag alone,
+//       #92) of a known receiver index: bypass_all, dst CPU, tid = its
+//       entry. The firmware checks its tag and counter (the replay window)
+//       and counts it as received. Known by its outer IPv4 length
+//       (WG_IPV4_OVERHEAD, 60): its decision waits one beat more, for the
+//       frame's last beat, which must end it at exactly 74 bytes; one of
+//       that IPv4 length and another size is dropped;
 //     - a WireGuard handshake (types 1 to 3): bypass_all, dst CPU;
 //     - WireGuard data of an unknown or stale index, or of no defined
 //       type: dropped;
@@ -78,6 +85,9 @@ module dpe_wg_disassembler
   // The parser looks at beats 0 to HDR_LAST_BEAT: the last one holds the end
   // of the receiver index (the counter is not needed here)
   localparam int HDR_LAST_BEAT = beat_of(WG_RECEIVER_OFFSET + 3);  // 3
+  // a keepalive: the headers and the tag, 74 bytes; its last beat (4) holds 10
+  localparam int KA_BYTES = WG_PAYLOAD_OFFSET + POLY1305_TAG_LEN;  // 74
+  localparam dpe_keep_t KA_LAST_KEEP = keep_first(len16_t'(KA_BYTES % BEAT_BYTES));
   localparam int FIFO_BEATS = 8;  // more than the header's beats: no deadlock
   localparam int DCSN_DEPTH = 16;  // a decision for every packet the data FIFO can hold
 
@@ -91,6 +101,8 @@ module dpe_wg_disassembler
   logic        hdr_ok;  // every check so far passed
   logic        keep_tuser;  // came in with bypass_all or bypass_stage: no change
   logic [15:0] rcv_lo;  // receiver index, the bytes in beat 2
+  logic        ka_len;  // the outer IPv4 length is a keepalive's
+  logic        ka_wait;  // a keepalive's decision waits for its next beat
 
   logic        beat_ok;  // the check of this beat
   always_comb begin
@@ -128,9 +140,12 @@ module dpe_wg_disassembler
                  & (wg_type >= 32'd1)
                  & (wg_type <= 32'd3);
   assign first_keep_tuser = inp.tuser.bypass_all | inp.tuser.bypass_stage;
-  assign decide = in_hs & ~hdr_done & ((in_beat == 2'(HDR_LAST_BEAT)) | inp.tlast);
   // a WireGuard packet of another type (none is defined) is dropped as a bad one
   assign is_wg = (in_beat == 2'(HDR_LAST_BEAT)) & hdr_ok & beat_ok & ~keep_tuser & ~is_hs;
+  // a keepalive by its IPv4 length, its header beats done: decided a beat later
+  logic ka_defer;
+  assign ka_defer = is_wg & ka_len & (wg_type == WG_TYPE_DATA) & ~ka_wait & ~inp.tlast;
+  assign decide   = in_hs & ~hdr_done & (((in_beat == 2'(HDR_LAST_BEAT)) & ~ka_defer) | inp.tlast);
 
   always_ff @(posedge inp.clk) begin
     if (inp.rst) begin
@@ -140,6 +155,8 @@ module dpe_wg_disassembler
       keep_tuser <= 1'b0;
       rcv_lo     <= '0;
       wg_type    <= '0;
+      ka_len     <= 1'b0;
+      ka_wait    <= 1'b0;
     end
     else if (in_hs) begin
       if (inp.tlast) begin
@@ -154,7 +171,8 @@ module dpe_wg_disassembler
           hdr_done <= 1'b1;
         end
       end
-      hdr_ok <= (in_beat == '0) ? beat_ok : hdr_ok & beat_ok;
+      ka_wait <= ka_defer & ~hdr_done;
+      hdr_ok  <= (in_beat == '0) ? beat_ok : hdr_ok & beat_ok;
       if (in_beat == '0) begin
         keep_tuser <= first_keep_tuser;
       end
@@ -164,16 +182,22 @@ module dpe_wg_disassembler
       if (in_beat == 2'(beat_of(WG_RECEIVER_OFFSET))) begin
         rcv_lo <= le16(inp.tdata, WG_RECEIVER_OFFSET);
       end
+      if (in_beat == 2'(beat_of(IPV4_TOTAL_LEN_OFFSET))) begin
+        ka_len <= be16(inp.tdata, IPV4_TOTAL_LEN_OFFSET) == WG_IPV4_OVERHEAD;
+      end
     end
   end
 
   //------------------------------------------------------------------
-  // Lookup: wg_rcv registered at the decision, its answer a clock later
+  // Lookup: wg_rcv registered at the last header beat, its answer taken a
+  // clock after the decision
   logic dcsn_pending;  // a decision waits for the lookup's answer
   logic dcsn_is_wg;  // ... of a WireGuard data packet (or a bad WireGuard one)
   logic dcsn_is_data;  // ... and of type data
   logic dcsn_is_hs;  // ... of a WireGuard handshake: for the CPU
   logic dcsn_keep_tuser;  // ... of a packet to pass on unchanged
+  logic dcsn_is_ka;  // ... of a keepalive (by its IPv4 length)
+  logic dcsn_ka_ok;  // ... which ends where a keepalive does
 
   always_ff @(posedge inp.clk) begin
     if (inp.rst) begin
@@ -182,6 +206,8 @@ module dpe_wg_disassembler
       dcsn_is_data    <= 1'b0;
       dcsn_is_hs      <= 1'b0;
       dcsn_keep_tuser <= 1'b0;
+      dcsn_is_ka      <= 1'b0;
+      dcsn_ka_ok      <= 1'b0;
       wg_rcv          <= '0;
     end
     else begin
@@ -191,9 +217,13 @@ module dpe_wg_disassembler
         dcsn_is_data    <= wg_type == WG_TYPE_DATA;
         dcsn_is_hs      <= is_hs;
         dcsn_keep_tuser <= (in_beat == '0) ? first_keep_tuser : keep_tuser;
-        if (is_wg) begin
-          wg_rcv <= {le16(inp.tdata, WG_RECEIVER_OFFSET + 2), rcv_lo};
-        end
+        dcsn_is_ka      <= ka_wait;
+        dcsn_ka_ok      <= inp.tlast & (inp.tkeep == KA_LAST_KEEP);
+      end
+      // the receiver index from its last header beat (a keepalive's decision
+      // comes a beat later: the lookup answers before it)
+      if (in_hs & ~hdr_done & is_wg & ~ka_wait) begin
+        wg_rcv <= {le16(inp.tdata, WG_RECEIVER_OFFSET + 2), rcv_lo};
       end
     end
   end
@@ -201,8 +231,9 @@ module dpe_wg_disassembler
   //------------------------------------------------------------------
   // Decision FIFO: one entry per packet, in packet order
   typedef struct packed {
-    logic          decrypt;     // [11]   tid = peer, bypass_stage clear
-    logic          to_cpu;      // [10]   a handshake: bypass_all, to the CPU
+    logic          decrypt;     // [12]   tid = peer, bypass_stage clear
+    logic          to_cpu;      // [11]   a handshake or a keepalive: bypass_all, to the CPU
+    logic          keepalive;   // [10]   ... a keepalive: tid = its entry
     logic          drop;        // [9]    WireGuard data of an unknown receiver index, or bad
     logic          keep_tuser;  // [8]    unchanged
     dpe_peer_idx_t peer_idx;    // [7:0]
@@ -216,15 +247,21 @@ module dpe_wg_disassembler
   assign dcsn_avail = dcsn_wr != dcsn_rd;
   assign dcsn       = dcsn_mem[dcsn_rd[$clog2(DCSN_DEPTH)-1:0]];
 
+  // data of a known receiver index; a keepalive among it, of the right size
+  logic  dcsn_known, dcsn_ka_cpu;
+  assign dcsn_known  = dcsn_is_data & rcv_rsp.match;
+  assign dcsn_ka_cpu = dcsn_known & dcsn_is_ka & dcsn_ka_ok;
+
   always_ff @(posedge inp.clk) begin
     if (dcsn_pending) begin
       dcsn_mem[dcsn_wr[$clog2(
           DCSN_DEPTH
       )-1:0]] <=
       '{
-          decrypt: dcsn_is_wg & dcsn_is_data & rcv_rsp.match & ~dcsn_keep_tuser,
-          to_cpu: dcsn_is_hs & ~dcsn_keep_tuser,
-          drop: dcsn_is_wg & ~(dcsn_is_data & rcv_rsp.match) & ~dcsn_keep_tuser,
+          decrypt: dcsn_is_wg & dcsn_known & ~dcsn_keep_tuser & ~dcsn_is_ka,
+          to_cpu: (dcsn_is_hs & ~dcsn_keep_tuser) | dcsn_ka_cpu,
+          keepalive: dcsn_is_ka,
+          drop: dcsn_is_wg & ~dcsn_keep_tuser & ~(dcsn_known & ~dcsn_is_ka) & ~dcsn_ka_cpu,
           keep_tuser: dcsn_keep_tuser,
           peer_idx: rcv_rsp.idx
       };
@@ -277,6 +314,9 @@ module dpe_wg_disassembler
       outp.tuser.bypass_all   = 1'b1;
       outp.tuser.bypass_stage = 1'b1;
       outp.tuser.dst          = DPE_ADDR_CPU;
+      if (dcsn.keepalive) begin
+        outp.tid = dcsn.peer_idx;  // its entry: the firmware's session
+      end
     end
     else if (!dcsn.keep_tuser) begin
       outp.tuser.bypass_stage = ~dcsn.decrypt;

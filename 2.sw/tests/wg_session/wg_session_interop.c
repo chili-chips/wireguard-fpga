@@ -40,17 +40,23 @@ void wg_hw_random(uint8_t out[32]) {
     fclose(f);
 }
 void random_32bytes(uint8_t *out) { wg_hw_random(out); }
-static uint64_t send_cnt[WG_ENTRIES], recv_cnt[WG_ENTRIES];
+static uint64_t send_cnt[WG_ENTRIES], recv_cnt[WG_ENTRIES], recv_win[WG_ENTRIES];
 static int      sock, fails;
 int wg_hw_install(int n, const wg_install_t *in) {
     if (in) entry[n] = *in; else memset(&entry[n], 0, sizeof(entry[n]));
-    send_cnt[n] = recv_cnt[n] = 0;
+    send_cnt[n] = recv_cnt[n] = recv_win[n] = 0;
     return 0;
 }
 // the timers (#80): the counters, and the messages they send go out the socket
-void wg_hw_counters(int n, uint64_t *s, uint64_t *r, uint64_t *w) { *s = send_cnt[n]; *r = recv_cnt[n]; *w = 0; }
+void wg_hw_counters(int n, uint64_t *s, uint64_t *r, uint64_t *w) { *s = send_cnt[n]; *r = recv_cnt[n]; *w = recv_win[n]; }
 int wg_hw_routes(uint64_t routes, uint64_t entries, int e) { (void)routes; (void)entries; (void)e; return 0; }  // no routes here
 int wg_hw_take_send_cnt(int n, uint64_t *c) { *c = send_cnt[n]++; return 0; }
+// a keepalive to us (#92): its counter into the window kept here
+int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
+    *cnt = recv_cnt[n];
+    *win = recv_win[n];
+    return wg_replay_update(&recv_cnt[n], &recv_win[n], c);
+}
 static struct sockaddr_in sa_of(const wg_endpoint_t *e);
 void wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t len) {
     struct sockaddr_in d = sa_of(dst);

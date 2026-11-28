@@ -32,6 +32,14 @@ static uint64_t pool;
 static uint8_t  owner[WG_ENTRIES];
 static uint8_t  route_peer[WG_ROUTES];
 
+// the session in each entry, for its keepalives (#92): its local_id (0: no
+// session) and our copy of its receive key (decrypt_key), set at install,
+// wiped when the entry is cleared, as the send key for our keepalives
+static struct {
+    uint32_t local_id;
+    uint8_t  key[WG_KEY_LEN];
+} rk[WG_ENTRIES];
+
 // the load detector (wg_under_load): the arrival times, ms, of the last
 // WG_LOAD_MAX handshake messages with a valid mac1 (a ring), and when the
 // rate was last exceeded
@@ -53,6 +61,22 @@ static uint32_t get32_le(const uint8_t *p) {
 
 static void put64_le(uint8_t *p, uint64_t v) {
     for (int i = 0; i < 8; i++) p[i] = (uint8_t)(v >> (8 * i));
+}
+
+static uint64_t get64_le(const uint8_t *p) {
+    return (uint64_t)get32_le(p) | ((uint64_t)get32_le(p + 4) << 32);
+}
+
+// wg_hw_install, and our copy of the entry's receive key with it (#92)
+static int hw_install(int e, const wg_install_t *in) {
+    if (wg_hw_install(e, in) != 0) return -1;
+    if (in) {
+        rk[e].local_id = in->local_id;
+        memcpy(rk[e].key, in->recv_key, WG_KEY_LEN);
+    } else {
+        bare_wipe(&rk[e], sizeof(rk[e]));
+    }
+    return 0;
 }
 
 static uint64_t now_ms(void);
@@ -130,7 +154,8 @@ static int entry_alloc(int n) {
 // entry e back to the pool, its keys cleared first (zero: they are): 0, or
 // -1 when the data plane did not drain (still owned)
 static int entry_free(int e, int zero) {
-    if (zero && wg_hw_install(e, NULL) != 0) return -1;
+    if (zero && hw_install(e, NULL) != 0) return -1;
+    bare_wipe(&rk[e], sizeof(rk[e]));
     pool |= 1ull << e;
     owner[e] = 0;
     return 0;
@@ -200,6 +225,7 @@ void wg_session_init(void) {
     memset(&st, 0, sizeof(st));
     memset(owner, 0, sizeof(owner));
     memset(route_peer, 0, sizeof(route_peer));
+    bare_wipe(rk, sizeof(rk));
     pool         = ~1ull;  // 1 .. 63
     have_key     = 0;
     load_mode    = WG_LOAD_AUTO;
@@ -444,6 +470,18 @@ static int drop_next(wg_peer_t *p) {
     return 0;
 }
 
+// the responder's session in the next entry (PENDING, or RESERVED with its
+// keys: taken over by our initiation) confirmed by a packet on it (#85):
+// data, or a keepalive (#92). It also ends our attempt (the peer uses its
+// session); the switch follows at the next poll
+static void next_confirmed(wg_peer_t *p) {
+    if (p->next.state == WG_KP_RESERVED) {
+        hs_free(p);  // a late message 2 finds nothing
+        p->tm = (uint16_t)(p->tm & ~WG_TM_ATTEMPT);
+    }
+    p->next.state = WG_KP_CONFIRMED;
+}
+
 // The switch: peer n's routes move to the confirmed next entry, which
 // becomes cur; the old cur, if it had keys, becomes prev (a prev still there
 // goes first: three sessions are one too many), else goes back to the pool.
@@ -531,7 +569,7 @@ static int rx_init(const uint8_t *msg, const wg_endpoint_t *src,
     wg_cookie_add_mac2(&p->cookie, out, WG_MSG_RESP_LEN);
     install_fill(&in, &s, src);
     in.tag = p->cur.entry;  // the routes stay on cur until the switch
-    if (wg_hw_install(ent, &in) != 0) {  // no answer: the initiator retries
+    if (hw_install(ent, &in) != 0) {  // no answer: the initiator retries
         drop(&st.drop_hw);
         goto out;
     }
@@ -577,7 +615,7 @@ static int rx_resp(const uint8_t *msg, const wg_endpoint_t *src) {
 
     install_fill(&in, hs, src);
     in.tag = p->cur.entry;  // switch_next moves the routes and the tags
-    int rc = wg_hw_install(e, &in);
+    int rc = hw_install(e, &in);
     if (rc == 0) {
         uint32_t now = wg_timer_ms();
         handshake_done(p, src);
@@ -599,10 +637,88 @@ static int rx_resp(const uint8_t *msg, const wg_endpoint_t *src) {
     return rc;
 }
 
+int wg_replay_update(uint64_t *cnt, uint64_t *win, uint64_t c) {
+    uint64_t h = *cnt, w = *win;
+    if (c >= REJECT_AFTER_MESSAGES) return 0;
+    if (c > h) {  // the window shifts up to c (64 or more: cleared), c seen
+        *win = (c - h >= 64 ? 0 : w << (c - h)) | 1;
+        *cnt = c;
+        return 1;
+    }
+    if (h - c >= 64 || ((w >> (h - c)) & 1)) return 0;  // too old, or seen
+    *win = w | (1ull << (h - c));
+    return 1;
+}
+
+// A keepalive (#92): a transport message with an empty payload, the tag
+// alone. The data plane hands it to the CPU when its receiver index names an
+// entry (the disassembler's match); it never reaches the core. Its session:
+// the entry's (cur, next or prev of its peer), with keys. A replay is
+// rejected before any pause: the counter against the entry's window as read
+// without one (wg_hw_counters, twice, so a torn read is not trusted); the
+// window only moves forward, so a counter already seen or older than it is a
+// replay for good. Only a counter that looks new gets the tag check (over
+// nothing, under our copy of the session's receive key, nonce 4 zero bytes
+// and the counter), and then goes into the window under one pause
+// (wg_hw_recv_update), checked again there (the decryptor may have moved
+// it), as the decryptor does for data. Like any authenticated packet it
+// confirms a session: the responder's next one (switched at the next poll),
+// or ours to the responder (cur: no more confirmation keepalives); one on
+// the old entry while we wait for that means the responder did not get ours.
+// The poll counts it as received (WG_TM_KA_IN: t_recv, the new-handshake
+// timer stopped) but not as data: it arms no keepalive of ours. No roaming,
+// as for data: the endpoint changes only with a handshake
+static int rx_keepalive(const uint8_t *msg, size_t len) {
+    if (len != WG_MSG_KEEPALIVE_LEN) return drop(&st.drop_bad);  // before msg + 4 .. 15
+    uint8_t    nonce[CHACHA20POLY1305_NONCE_SIZE], pt[1];
+    uint64_t   cnt, win, sc, cnt2, win2;
+    uint32_t   r = get32_le(msg + 4);
+    uint64_t   c = get64_le(msg + 8);
+    int        e = (int)(r & (WG_ENTRIES - 1)), n = owner[e];
+    wg_peer_t *p = &peers[n];
+    if (!n || !p->used || !rk[e].local_id || rk[e].local_id != r) return drop(&st.drop_unknown);
+    wg_snap_t *s = e == p->cur.entry    ? &p->cur.snap
+                 : e == p->next.entry   ? &p->next.snap
+                 : e == p->prev.entry   ? &p->prev.snap : NULL;
+    if (!s) return drop(&st.drop_unknown);
+    if (c >= REJECT_AFTER_MESSAGES) return drop(&st.drop_replay);
+    wg_hw_counters(e, &sc, &cnt, &win);
+    wg_hw_counters(e, &sc, &cnt2, &win2);
+    if (cnt == cnt2 && win == win2 && !wg_replay_update(&cnt, &win, c)) {
+        return drop(&st.drop_replay);  // seen or too old: no pause
+    }
+    memset(nonce, 0, 4);
+    put64_le(nonce + 4, c);
+    if (chacha20poly1305_decrypt(pt, rk[e].key, nonce, msg + 16, 0, msg + 16, NULL, 0) != 0) {
+        return drop(&st.drop_bad);
+    }
+    int rc = wg_hw_recv_update(e, c, &cnt, &win);
+    if (rc < 0) return drop(&st.drop_hw);
+    if (rc == 0) return drop(&st.drop_replay);
+    // the window as found is the poll's last view (no data since): this
+    // keepalive alone moved it, so the poll must not take that for data
+    if ((uint32_t)cnt == s->recv && win == s->win) {
+        wg_replay_update(&cnt, &win, c);
+        s->recv = (uint32_t)cnt;
+        s->win  = win;
+    }
+    if (e == p->cur.entry) {
+        p->tm = (uint16_t)(p->tm & ~(WG_TM_CONFIRM | WG_TM_CONF_DUE));
+    } else if (e == p->next.entry) {
+        if (p->next.state == WG_KP_PENDING || p->next.state == WG_KP_RESERVED) next_confirmed(p);
+    } else if (p->tm & WG_TM_CONFIRM) {
+        p->tm = (uint16_t)(p->tm | WG_TM_CONF_DUE);
+    }
+    p->tm = (uint16_t)(p->tm | WG_TM_KA_IN);
+    st.keepalive_rx++;
+    return 0;
+}
+
 int wg_session_rx(const uint8_t *msg, size_t len, const wg_endpoint_t *src,
                   uint8_t *out, size_t *out_len, wg_endpoint_t *dst) {
     *out_len = 0;
     if (!have_key || len < 4 || (msg[1] | msg[2] | msg[3]) != 0) return drop(&st.drop_bad);
+    if (msg[0] == WG_MSG_DATA) return rx_keepalive(msg, len);  // other data: the data plane's
     if (msg[0] == WG_MSG_COOKIE) {
         // a cookie reply to our last message 1/2 to that peer: keep the
         // cookie for the next one (the retransmit), send nothing now
@@ -614,7 +730,7 @@ int wg_session_rx(const uint8_t *msg, size_t len, const wg_endpoint_t *src,
         return 0;
     }
     if (msg[0] != WG_MSG_INIT && msg[0] != WG_MSG_RESP) {
-        return drop(&st.drop_bad);  // WG_MSG_DATA is the data plane's: never here
+        return drop(&st.drop_bad);
     }
     // mac1 always, and under load mac2 before any DH work (cookie.c, as
     // wg_cookie_validate); a valid mac1 counts towards the load
@@ -780,7 +896,7 @@ static int send_keepalive(wg_peer_t *p, uint32_t now) {
 // which starts a handshake. Our copy of the send key goes too
 static void reject(wg_peer_t *p, uint32_t now) {
     if (hw_waiting(p, now)) return;
-    if (wg_hw_install(p->cur.entry, NULL) != 0) {
+    if (hw_install(p->cur.entry, NULL) != 0) {
         hw_failed(p, now);  // the keys stay: again after WG_HW_RETRY_MS
         return;
     }
@@ -813,6 +929,9 @@ static int poll_entry(int e, wg_snap_t *s, uint64_t *sc, uint64_t *rc) {
 static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
     uint64_t sc, rc;
     int      ev, sent, recv = 0, tx = 0;
+    // a keepalive since the last poll (#92, rx_keepalive): received, not data
+    int      ka_in = (p->tm & WG_TM_KA_IN) != 0;
+    p->tm = (uint16_t)(p->tm & ~WG_TM_KA_IN);
     // the old session: what is still in flight to it decrypts, as Linux's
     // previous keypair, until the next switch or its REJECT_AFTER_TIME (or a
     // new session that finds the pool empty: entry_get). Data on it while
@@ -835,11 +954,7 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
     if (p->next.state == WG_KP_PENDING || (p->next.state == WG_KP_RESERVED && p->next.local_id)) {
         if (poll_entry(p->next.entry, &p->next.snap, &sc, &rc) & EV_RECV) {
             recv = 1;
-            if (p->next.state == WG_KP_RESERVED) {
-                hs_free(p);  // a late message 2 finds nothing
-                p->tm = (uint16_t)(p->tm & ~WG_TM_ATTEMPT);
-            }
-            p->next.state = WG_KP_CONFIRMED;
+            next_confirmed(p);
         } else if (p->next.state == WG_KP_PENDING &&
                    now - p->next.t_start >= REJECT_AFTER_TIME_MS && !hw_waiting(p, now)) {
             if (drop_next(p) != 0) hw_failed(p, now);
@@ -868,10 +983,10 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
         if (!(p->tm & WG_TM_NH)) p->t_nh = now;
         p->tm = (uint16_t)((p->tm | WG_TM_SENT | WG_TM_NH) & ~(WG_TM_KA | WG_TM_CONF_DUE));
     }
-    if (recv) {  // data in: a keepalive unless we send (both in one poll: we did)
+    if (recv || ka_in) {  // data in: a keepalive unless we send (both in one poll: we did)
         p->t_recv = now;
         p->t_any  = now;
-        if (!sent && !(p->tm & WG_TM_KA)) {
+        if (recv && !sent && !(p->tm & WG_TM_KA)) {
             p->t_ka = now;
             p->tm   = (uint16_t)(p->tm | WG_TM_KA);
         }
@@ -899,7 +1014,7 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
     // (the rate limit, an unconfirmed responder session), they stay for a
     // later poll: the receive rekey for the next data in, the new-handshake
     // timer for the next poll
-    if (recv && (p->tm & WG_TM_INITIATOR) && !(p->tm & WG_TM_RXREKEY) &&
+    if ((recv || ka_in) && (p->tm & WG_TM_INITIATOR) && !(p->tm & WG_TM_RXREKEY) &&
         age >= REJECT_AFTER_TIME_MS - KEEPALIVE_TIMEOUT_MS - REKEY_TIMEOUT_MS) {
         int hs = want_handshake(n, p, now, 1);
         if (hs >= 0) p->tm = (uint16_t)(p->tm | WG_TM_RXREKEY);

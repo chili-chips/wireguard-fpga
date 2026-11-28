@@ -656,7 +656,9 @@ make -f MakefileVProc.mk run WG_E2E=1
 | `5c-reject` | `REJECT_AFTER_TIME`: keys cleared, the peer's data dropped; a LAN packet dropped by the zero-key rule, its `send_cnt` starts a handshake from the firmware |
 | `4e-initiator` | the firmware as initiator: installs on message 2, its keepalive confirms the session |
 | `5b-rekey-time` | the firmware rekeys at `REKEY_AFTER_TIME` while it sends; data goes on, none lost |
+| `7-keepalive-only` | the firmware initiates (`wg initiate`); the peer then sends only keepalives, every 3 s for 25 s, while the LAN sends to it ([#92](https://github.com/chili-chips/wireguard-fpga/issues/92)): the first confirms the session (no more confirmation keepalives), all count as received (no "sent, nothing back" handshake at 15 s), none answered with a keepalive; one replayed is dropped; the window holds their counters |
 | `6-cookie` | under load (`wg load on`): a cookie reply; the peer's next initiation with mac2 is answered |
+| `8-keepalive-confirms` | the responder session of `6-cookie`, pending, confirmed by the peer's keepalive alone: the routes switch to it |
 
 **Cost.** No waveform by default (`TRACE=0`; `TRACE=1` writes `wave.fst`, slower). The full run ends at 37 ms simulated, in about 11 min (Ryzen 9 6900HX, WSL2), plus the Verilator build. Too long for `run-sanity.sh`; `run-regression.sh` runs it (`cosim-e2e`).
 

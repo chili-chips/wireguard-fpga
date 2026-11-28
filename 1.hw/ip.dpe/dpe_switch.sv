@@ -50,7 +50,8 @@
 //
 //   - the disassembler finds WireGuard data packets of a known receiver
 //     index and gives them their peer; others pass the decryptor
-//     (bypass_stage);
+//     (bypass_stage); handshakes, and keepalives (the tag alone, tid = the
+//     entry, #92), go to the CPU (bypass_all);
 //   - the decryptor decrypts them with the peer's decrypt_key, dropping
 //     replays (the peer's replay window, recv_cnt and recv_win, #79);
 //   - the egress lookup routes every packet by its IPv4 destination: port,

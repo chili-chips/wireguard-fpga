@@ -47,9 +47,11 @@
 //   - a frame whose tag does not check out: the core holds the plaintext
 //     until its tag is checked (wait_to_verify), then flags it with
 //     decrypt_m_verified;
-//   - one too short to hold a block and a tag, a WireGuard keepalive (an
-//     empty payload: the tag alone) among them: the core would give no
-//     plaintext for it, so it never reaches the core;
+//   - one too short to hold a block and a tag: the core would give no
+//     plaintext for it, so it never reaches the core. A WireGuard keepalive
+//     (an empty payload: the tag alone) does not come here: the
+//     disassembler sends it to the CPU (#92), which checks it; a frame with
+//     the tag alone and another outer IPv4 length is dropped here;
 //   - one whose outer IPv4 length says more than the core takes
 //     (AEAD_MAX_PT_BYTES of plaintext): skipped before the core;
 //   - one longer than that in fact, whatever its IPv4 length says: the core
@@ -420,8 +422,9 @@ module dpe_wg_decryptor
               end
             end
             else if ((r.core_bytes == '0) & piped.tlast & ~piped.tkeep[WG_HDR_TAIL_BYTES]) begin
-              // one core beat in all, the tag alone (a keepalive): the core
-              // would give no plaintext, so the frame never reaches it
+              // one core beat in all, the tag alone (a keepalive goes to the
+              // CPU, so this one lies in its IPv4 length): the core would
+              // give no plaintext, so the frame never reaches it
               piped.tready = 1'b1;
               if (piped_hs) begin
                 r_next.feed = FEED_DONE;

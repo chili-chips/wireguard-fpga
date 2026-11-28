@@ -937,6 +937,28 @@ extern "C" int wg_hw_take_send_cnt(int n, uint64_t *cnt) {
    return 0;
 }
 
+// a keepalive's counter into entry n's replay window (#92): with the DPE
+// drained, no frame of the decryptor's is in flight, so the window is the
+// one it left; written back only when the counter is new
+extern "C" int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
+   if (!dpe_pause()) return -1;
+   uint64_t h = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_cnt_63_32) << 32) |
+                CSR_REG32(cryptokey_table.entry[n].recv_cnt_31_0);
+   uint64_t w = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_win_63_32) << 32) |
+                CSR_REG32(cryptokey_table.entry[n].recv_win_31_0);
+   *cnt = h;
+   *win = w;
+   int ok = wg_replay_update(&h, &w, c);
+   if (ok) {
+      CSR_REG32(cryptokey_table.entry[n].recv_cnt_63_32) = (uint32_t)(h >> 32);
+      CSR_REG32(cryptokey_table.entry[n].recv_cnt_31_0)  = (uint32_t)h;
+      CSR_REG32(cryptokey_table.entry[n].recv_win_63_32) = (uint32_t)(w >> 32);
+      CSR_REG32(cryptokey_table.entry[n].recv_win_31_0)  = (uint32_t)w;
+   }
+   dpe_resume();
+   return ok;
+}
+
 extern "C" void wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t len) {
    udp_send(dst, msg, (uint32_t)len);
 }
@@ -960,8 +982,9 @@ extern "C" int wg_hw_routes(uint64_t routes, uint64_t entries, int e) {
    return 0;
 }
 
-// A received UDP frame: a WireGuard handshake message to our IP and port goes
-// to wg_session_rx, and its answer out. True when it was one (consumed)
+// A received UDP frame: a WireGuard handshake message (or a keepalive, which
+// the data plane hands over, #92) to our IP and port goes to wg_session_rx,
+// and its answer out. True when it was one (consumed)
 static bool wg_udp_rx(const eth_raw_packet_t *pkt, uint8_t debug) {
    const uint8_t *f = pkt->payload, *ip = f + 14, *udp = f + 34;
    if (pkt->len < 42 || ip[0] != 0x45) return false;           // no IPv4 options
@@ -982,7 +1005,8 @@ static bool wg_udp_rx(const eth_raw_packet_t *pkt, uint8_t debug) {
    size_t         reply_len;
    int rc = wg_session_rx(udp + 8, ulen - 8, &src, reply, &reply_len, &dst);
    if (debug) {
-      uart_send(rc == 0 ? "<< WireGuard handshake from " : "<< WireGuard message dropped, from ");
+      uart_send(rc != 0 ? "<< WireGuard message dropped, from " :
+                udp[8] == WG_MSG_DATA ? "<< WireGuard keepalive from " : "<< WireGuard handshake from ");
       uart_send_ip(src.ip);
       uart_send("\r\n");
    }
@@ -1181,7 +1205,8 @@ static void wg_send_stats(void) {
       {ST(rx_init), " answered, "}, {ST(tx_init), " sent, "}, {ST(rx_resp), " answered to us, "},
       {ST(sessions), " sessions\r\n  Timers: "},
       {ST(rekeys), " rekeys, "}, {ST(retransmits), " retransmits, "}, {ST(gave_up), " gave up, "},
-      {ST(rejected), " keys rejected, "}, {ST(keepalive_tx), " keepalives sent\r\n  Session pool: "},
+      {ST(rejected), " keys rejected, "}, {ST(keepalive_tx), " keepalives sent, "},
+      {ST(keepalive_rx), " received\r\n  Session pool: "},
       {ST_POOL, " / 63 entries free, "}, {ST(switches), " switches, "}, {ST(retired), " retired, "},
       {ST(in_place), " in place (pool full)\r\n  Handshake slots: "},
       {ST_HS, " / "}, {ST_SLOTS, " free, "},

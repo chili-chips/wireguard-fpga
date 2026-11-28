@@ -6,6 +6,7 @@
 // directly with noise.c. The platform (wg_hw_*) is faked: the cryptokey
 // table entries it would write are kept here and checked.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "wg_session.h"
@@ -56,6 +57,17 @@ int wg_hw_take_send_cnt(int n, uint64_t *c) {
     if (hw_busy || take_busy) return -1;
     *c = hw_send_cnt[n]++;
     return 0;
+}
+// a keepalive to us (#92): its counter into the entry's window, as main.cpp
+// (counts its pauses); recv_race: the decryptor took c before the pause
+static int recv_busy, recv_pauses, recv_race;  // recv_busy: only it does not drain
+int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
+    recv_pauses++;
+    if (hw_busy || recv_busy) return -1;
+    if (recv_race) wg_replay_update(&hw_recv_cnt[n], &hw_recv_win[n], c);
+    *cnt = hw_recv_cnt[n];
+    *win = hw_recv_win[n];
+    return wg_replay_update(&hw_recv_cnt[n], &hw_recv_win[n], c);
 }
 // the routes' peer_idx (the session pool, #85), the entries' tags with them,
 // and the pauses that moved them
@@ -153,6 +165,22 @@ static int last_init(int e, int from) {
         if (is_init(i) && (le32(tx_msg[i] + 4) & 63) == (uint32_t)e) last = i;
     }
     return last;
+}
+// the message 1s the timers sent from tx_msg[from] on
+static int inits_from(int from) {
+    int k = 0;
+    for (int i = from; i < tx_n && i < TX_MAX; i++) k += is_init(i);
+    return k;
+}
+// a keepalive (#92) to receiver index rcv, counter c, under key: the tag over nothing
+static void make_keepalive(uint8_t m[WG_MSG_KEEPALIVE_LEN], const uint8_t key[32], uint32_t rcv,
+                           uint64_t c) {
+    uint8_t nn[12] = {0};
+    memset(m, 0, 16);
+    m[0] = WG_MSG_DATA;
+    for (int i = 0; i < 4; i++) m[4 + i] = (uint8_t)(rcv >> (8 * i));
+    for (int i = 0; i < 8; i++) m[8 + i] = nn[4 + i] = (uint8_t)(c >> (8 * i));
+    chacha20poly1305_encrypt(m + 16, m + 16, key, nn, NULL, 0, NULL, 0);
 }
 
 int main(void) {
@@ -939,6 +967,162 @@ int main(void) {
         check("... a late message 2 to peer 4 finds no slot (dropped: unknown)",
               wg_session_rx(m2, sizeof(m2), &src, out, &out_len, &dst) == -1
               && wg_stats()->drop_unknown == du + 1);
+    }
+
+    // 11. keepalives to us (#92): the data plane hands them to the CPU. The
+    // tag is checked with our copy of the session's receive key, the counter
+    // in its entry's replay window (moved as the decryptor would). One counts
+    // as received (it confirms a session, stops the new-handshake timer), not
+    // as data (no keepalive of ours for it)
+    {
+#define KRX(m) wg_session_rx((m), sizeof(m), &src, out, &out_len, &dst)
+        wg_session_init();
+        wg_set_private(dev_priv);
+        wg_set_load_mode(WG_LOAD_OFF);
+        memset(table_set, 0, sizeof(table_set));
+        memset(hw_tag, 0, sizeof(hw_tag));
+        memset(hw_route, 0, sizeof(hw_route));
+        memset(hw_send_cnt, 0, sizeof(hw_send_cnt));
+        memset(hw_recv_cnt, 0, sizeof(hw_recv_cnt));
+        memset(hw_recv_win, 0, sizeof(hw_recv_win));
+        tx_n = 0;
+        int kn = wg_peer_add(peer.pub, psk, &src);
+        tm_peer = kn;
+        hw_route[0] = wg_route_set(0, kn);
+        const wg_peer_t  *p = wg_peer(kn);
+        const wg_stats_t *s = wg_stats();
+        uint8_t ka[WG_MSG_KEEPALIVE_LEN], k3[WG_MSG_KEEPALIVE_LEN], e2[32];
+        key(e2, 0x64);
+        wg_handshake_t ph; memset(&ph, 0, sizeof(ph));
+        memcpy(ph.remote_static, dev_pub, 32); memcpy(ph.psk, psk, 32);
+        wg_create_initiation(&peer, &ph, 0xD001, e, ts1, m1);
+        check("keepalive: the peer initiates, we answer: pending",
+              KRX(m1) == 0 && wg_consume_response(&peer, &ph, out) == 0 && p->next.state == WG_KP_PENDING);
+        int      ne = next_of(kn), c0 = cur_of(kn);
+        uint32_t me = ph.remote_index;  // our index: its receiver
+        uint32_t kr = s->keepalive_rx, dr = s->drop_replay, db = s->drop_bad;
+        uint32_t du = s->drop_unknown, dh = s->drop_hw;
+        make_keepalive(ka, ph.send_key, me, 0);
+        check("a keepalive on the pending responder session: taken, nothing sent back, counter 0 in its window",
+              KRX(ka) == 0 && out_len == 0 && s->keepalive_rx == kr + 1 && hw_recv_cnt[ne] == 0
+              && hw_recv_win[ne] == 1 && p->next.state == WG_KP_CONFIRMED);
+        poll();
+        check("... it confirms the session: the routes switch to it",
+              cur_of(kn) == ne && hw_route[0] == ne && p->live && s->switches == 1 && tags_ok());
+        check("... received (t_recv), but not data: no keepalive of ours armed",
+              p->t_recv == wg_timer_ms() && (p->tm & WG_TM_RECV) && !(p->tm & WG_TM_KA));
+        check("the same keepalive again: a replay, dropped and counted, the window kept",
+              KRX(ka) == -1 && s->drop_replay == dr + 1 && hw_recv_cnt[ne] == 0 && hw_recv_win[ne] == 1
+              && s->keepalive_rx == kr + 1);
+        make_keepalive(ka, ph.send_key, me, 5);
+        ka[20] ^= 1;
+        check("a bad tag: dropped and counted (invalid), the window kept",
+              KRX(ka) == -1 && s->drop_bad == db + 1 && hw_recv_cnt[ne] == 0 && hw_recv_win[ne] == 1);
+        make_keepalive(ka, ph.send_key, me, 5);
+        make_keepalive(k3, ph.send_key, me, 3);
+        check("counters 5, then 3 (late, in the window): both taken, the window moved as the decryptor's",
+              KRX(ka) == 0 && hw_recv_cnt[ne] == 5 && hw_recv_win[ne] == 0x21
+              && KRX(k3) == 0 && hw_recv_cnt[ne] == 5 && hw_recv_win[ne] == 0x25);
+        check("... 3 again: a replay", KRX(k3) == -1 && s->drop_replay == dr + 2 && hw_recv_win[ne] == 0x25);
+        make_keepalive(ka, ph.send_key, me ^ 0x100, 6);
+        check("another index on the entry: unknown", KRX(ka) == -1 && s->drop_unknown == du + 1);
+        make_keepalive(ka, ph.send_key, (me & ~63u) | (uint32_t)c0, 6);
+        check("an entry without a session (the old keyless one, in the pool): unknown",
+              c0 != ne && KRX(ka) == -1 && s->drop_unknown == du + 2);
+        make_keepalive(ka, ph.send_key, me, REJECT_AFTER_MESSAGES);
+        check("counter REJECT_AFTER_MESSAGES: dropped as a replay, the window kept",
+              KRX(ka) == -1 && s->drop_replay == dr + 3 && hw_recv_cnt[ne] == 5);
+        make_keepalive(ka, ph.send_key, me, 6);
+        recv_busy = 1;
+        check("the data plane busy: dropped (counted), the window kept",
+              KRX(ka) == -1 && s->drop_hw == dh + 1 && hw_recv_cnt[ne] == 5);
+        recv_busy = 0;
+        check("... taken once it drains", KRX(ka) == 0 && hw_recv_cnt[ne] == 6 && s->keepalive_rx == kr + 4);
+        poll();
+        check("keepalives only since the last poll: no keepalive of ours armed", !(p->tm & WG_TM_KA));
+        wg_replay_update(&hw_recv_cnt[ne], &hw_recv_win[ne], 7);  // data from the peer (the decryptor)
+        make_keepalive(ka, ph.send_key, me, 8);
+        check("data, then a keepalive, in one poll: the keepalive taken", KRX(ka) == 0 && hw_recv_cnt[ne] == 8);
+        poll();
+        check("... the poll still sees the data: our keepalive timer armed", (p->tm & WG_TM_KA) != 0);
+
+        // we send, the peer answers only with keepalives: received, so no
+        // new handshake ("sent, nothing back" at 15 s); without them, one
+        uint64_t kc = 9;
+        int      tx0 = tx_n, ok = 1;
+        for (uint32_t t = 0; t < 30000; t += 250) {
+            hw_send_cnt[ne]++;
+            if (t % 2000 == 0) {
+                make_keepalive(ka, ph.send_key, me, kc++);
+                ok &= KRX(ka) == 0;
+            }
+            rtc_host_advance_ms(250);
+            wg_session_timers();
+            tag_bad += !tags_ok();
+        }
+        check("sending 30 s, the peer answers only with keepalives (every 2 s): no new handshake",
+              ok && inits_from(tx0) == 0 && !(p->tm & WG_TM_ATTEMPT) && s->rekeys == 0);
+        run_ms(16000, 1, 0);
+        int i1 = last_init(next_of(kn), tx0);
+        check("... the keepalives stop: a new handshake 15 s later (sent, nothing back)",
+              inits_from(tx0) == 1 && i1 >= 0 && s->rekeys == 1);
+
+        // our initiation: the switch on message 2, our keepalive confirms it to
+        // the responder; its keepalive on the new entry confirms it to us
+        wg_handshake_t r; memset(&r, 0, sizeof(r));
+        check("the peer answers our initiation: we switch on message 2, wait for its confirmation",
+              i1 >= 0 && wg_consume_initiation(&peer, &r, tx_msg[i1], is, ts) == 0
+              && (memcpy(r.psk, psk, 32), wg_create_response(&r, 0xD002, e2, m2) == 0)
+              && KRX(m2) == 0 && cur_of(kn) != ne && p->prev.entry == ne && (p->tm & WG_TM_CONFIRM));
+        int nw = cur_of(kn);
+        make_keepalive(ka, ph.send_key, me, kc++);
+        check("a keepalive on the old entry: taken, our confirmation keepalive due again",
+              KRX(ka) == 0 && (p->tm & WG_TM_CONF_DUE));
+        int txc = tx_n;
+        rtc_host_advance_ms(REKEY_TIMEOUT_MS);
+        wg_session_timers();
+        check("... sent again after REKEY_TIMEOUT (F1)", tx_n == txc + 1 && tx_len[txc] == WG_MSG_KEEPALIVE_LEN
+              && le32(tx_msg[txc] + 4) == 0xD002);
+        make_keepalive(ka, r.send_key, r.remote_index, 0);
+        check("the responder's keepalive on the new entry: confirmed, no more confirmation keepalives",
+              KRX(ka) == 0 && !(p->tm & (WG_TM_CONFIRM | WG_TM_CONF_DUE)) && hw_recv_cnt[nw] == 0
+              && hw_recv_win[nw] == 1);
+        make_keepalive(ka, ph.send_key, me, kc++);
+        txc = tx_n;
+        rtc_host_advance_ms(REKEY_TIMEOUT_MS);
+        ok = KRX(ka) == 0;
+        wg_session_timers();
+        check("... a late one on the old keys then sends nothing", ok && tx_n == txc && !(p->tm & WG_TM_CONF_DUE));
+        // a replay is dropped before any pause: a captured keepalive sent
+        // again (at line rate) must not pause the data plane each time
+        uint32_t dr2 = s->drop_replay;
+        int      rp  = recv_pauses;
+        make_keepalive(ka, r.send_key, r.remote_index, 100);
+        ok = KRX(ka) == 0;
+        check("a keepalive replayed (counter 100 twice): taken once, one pause only",
+              ok && KRX(ka) == -1 && recv_pauses == rp + 1 && s->drop_replay == dr2 + 1
+              && hw_recv_cnt[nw] == 100);
+        make_keepalive(ka, r.send_key, r.remote_index, 30);
+        check("... one older than the window (30 under 100): a replay, no pause",
+              KRX(ka) == -1 && recv_pauses == rp + 1 && s->drop_replay == dr2 + 2 && hw_recv_cnt[nw] == 100);
+        make_keepalive(ka, r.send_key, r.remote_index, 101);
+        recv_race = 1;
+        check("... the decryptor took its counter before the pause: a replay under the pause",
+              KRX(ka) == -1 && recv_pauses == rp + 2 && s->drop_replay == dr2 + 3 && hw_recv_cnt[nw] == 101);
+        recv_race = 0;
+        uint8_t *k4 = malloc(4);  // a short type-4 message: nothing read past its 4 bytes (ASan)
+        memcpy(k4, (const uint8_t[]){WG_MSG_DATA, 0, 0, 0}, 4);
+        uint32_t db2 = s->drop_bad;
+        check("a type-4 message of 4 bytes: dropped (invalid), no pause",
+              wg_session_rx(k4, 4, &src, out, &out_len, &dst) == -1 && s->drop_bad == db2 + 1
+              && recv_pauses == rp + 2);
+        free(k4);
+        check("peer removed: its keepalives find no session (our key copies wiped)",
+              wg_peer_remove(kn) == 0 && (make_keepalive(ka, r.send_key, r.remote_index, 1), KRX(ka) == -1)
+              && s->drop_unknown == du + 3);
+        wg_handshake_wipe(&r);
+        wg_handshake_wipe(&ph);
+#undef KRX
     }
 
     check("the tags followed every install and route switch (each poll)", tag_bad == 0 && tags_ok());

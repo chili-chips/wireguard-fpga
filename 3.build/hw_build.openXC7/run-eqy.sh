@@ -16,6 +16,20 @@
 # cannot prove a memory whose inputs differ: Yosys equiv has no SAT model for
 # it). Only "DONE (PASS" for every top is a pass.
 #
+# SAT time limit (#91, eqy#109): sat does not return on the route table's
+# longest-prefix match (u_mem.best_idx in lkup_egress and top), which SBY
+# proves in seconds. The sat strategy gets EQY's own "timeout" option (Yosys
+# "sat -timeout", per SAT call): on a timeout sat reports UNKNOWN and EQY runs
+# the next strategy, SBY, on that partition. EQY counts a partition as proved
+# only if its last strategy run says PASS, so a partition that SBY does not
+# prove either fails the top. This needs no second EQY pass and no edits to
+# EQY's generated files. The log lists each fallback ("sat: timeout", then
+# "using strategy 'sby'"). The sat limit applies per SAT call, so falling
+# back can take a few times EQY_SAT_TIMEOUT. The sby strategy has its own
+# limit (EQY_SBY_TIMEOUT, SBY's [options] timeout, per partition): an sby
+# timeout fails the partition. EQY_TIMEOUT bounds a whole top: when it runs out,
+# the top is FAILED, so a hang always ends (default 3 h; top passes in ~50 min).
+#
 # usage:  bash run-eqy.sh <gold 1.hw> <gate 1.hw>
 #   <gold 1.hw>, <gate 1.hw>  copies of 1.hw, e.g. before the change:
 #                             mkdir -p /tmp/gold && git archive HEAD 1.hw | tar -x -C /tmp/gold
@@ -27,6 +41,9 @@
 #                               gold-match old_name new_name
 #   EQY_DEPTH=<n>             induction depth of both strategies (default 3)
 #   EQY_JOBS=<n>              partitions proven at once (default: CPU count)
+#   EQY_SAT_TIMEOUT=<s>       time limit of one sat call, then sby (default 180; 0: none)
+#   EQY_SBY_TIMEOUT=<s>       time limit of one sby run, then FAILED (default 1800; 0: none)
+#   EQY_TIMEOUT=<s>           time limit of one top, then FAILED (default 10800; 0: none)
 #   GOLD_SOURCES=<sources.sh> the gold tree's sources.sh, as for run-leq.sh
 #
 # Both versions use the same generated CSR (3.build/csr_build/generated-files)
@@ -40,7 +57,7 @@
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/sources.sh"
-[ $# -eq 2 ] || { sed -n '19,30p' "$0"; exit 2; }
+[ $# -eq 2 ] || { sed -n '/^# usage:/,/^#   GOLD_SOURCES/p' "$0"; exit 2; }
 GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd)
 BLD=$(cd "$HERE/.." && pwd)
 EQY=${EQY:-eqy}
@@ -49,6 +66,9 @@ YOSYS_CONFIG=${YOSYS_CONFIG:-yosys-config}
 PYTHON=${PYTHON:-python3}
 DEPTH=${EQY_DEPTH:-3}
 JOBS=${EQY_JOBS:-$(nproc)}
+SAT_TIMEOUT=${EQY_SAT_TIMEOUT:-180}
+SBY_TIMEOUT=${EQY_SBY_TIMEOUT:-1800}
+TOP_TIMEOUT=${EQY_TIMEOUT:-10800}
 command -v "$EQY" >/dev/null || { echo "eqy not found (OSS CAD Suite bin on PATH, or EQY=)"; exit 2; }
 PLUGIN=""
 if [ -z "${YOSYS_ARGS+set}" ]; then  # as run-lint.sh: read_slang built in, or the plugin
@@ -86,16 +106,26 @@ prove() {  # the EQY run of one top ($TOP), in its own directory
     echo "[gate]"; [ -n "$PLUGIN" ] && echo "$PLUGIN"
     echo "$READ $(files "$GATE" gate)"; echo "$PREP"; echo
     [ -n "${EQY_EXTRA:-}" ] && { cat "$EQY_EXTRA"; echo; }
-    echo "[strategy sat]"; echo "use sat"; echo "depth $DEPTH"; echo
+    echo "[strategy sat]"; echo "use sat"; echo "depth $DEPTH"; echo "timeout $SAT_TIMEOUT"; echo
     echo "[strategy sby]"; echo "use sby"; echo "depth $DEPTH"; echo "engine smtbmc bitwuzla"
+    [ "$SBY_TIMEOUT" = 0 ] || echo "timeout $SBY_TIMEOUT"
   } > "$TOP.eqy"
-  local rc=0
-  "$EQY" -f -j "$JOBS" "$TOP.eqy" > eqy.log 2>&1 || rc=$?
-  grep -E "Failed to prove|Warning: Failed|ERROR|DONE \(" eqy.log | sed 's/^EQY [0-9:]* //' | tail -8
+  local rc=0 res=PASS
+  # timeout signals the whole process group: eqy, make, yosys and sby
+  timeout -k 30 "$TOP_TIMEOUT" "$EQY" -f -j "$JOBS" "$TOP.eqy" > eqy.log 2>&1 || rc=$?
+  # the sat timeouts and what sby made of them
+  grep -E "using strategy 'sat': timeout|using strategy 'sby'" eqy.log |
+    sed "s/^EQY *[0-9:]* \[[^]]*\] run: /  /" | tail -16
+  grep -E "Failed to prove|Warning: Failed|ERROR|DONE \(" eqy.log | sed 's/^EQY *[0-9:]* //' | tail -8
   echo "log: $PWD/eqy.log"
+  if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then  # timeout, or its kill -k 30
+    res="FAILED (EQY_TIMEOUT=$TOP_TIMEOUT s)"
+  elif [ $rc -ne 0 ] || ! grep -q 'DONE (PASS' eqy.log; then
+    res=FAILED
+  fi
   RESULT="$RESULT
-  $TOP: $([ $rc -eq 0 ] && grep -q 'DONE (PASS' eqy.log && echo PASS || echo FAILED)"
-  [ $rc -eq 0 ] && grep -q 'DONE (PASS' eqy.log
+  $TOP: $res"
+  [ "$res" = PASS ]
 }
 
 RESULT=""; fail=0

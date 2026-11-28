@@ -45,7 +45,7 @@
 //      peers, WireGuard from them, and frames it must drop or pass on. The
 //      links stall on both sides (dpe_tb_throttle), and outp for long
 //      during the 2032-byte hairpins.
-//   The output goes to output/sys_out.pcap, the tuser of each frame to
+//   The output goes to output/sys_out.pcap, the tuser and tid of each frame to
 //   output/sys_meta.txt; sys_check.py checks both (see the Makefile).
 //   3. At the end, over the CSR port: the no-key entry's send_cnt counted
 //      its dropped frames.
@@ -219,12 +219,13 @@ module tb
       .inp(to_pcap)
   );
 
-  // the tuser of each frame out
+  // the tuser (dst, bypass_all) and tid of each frame out
   int meta_fd;
   initial meta_fd = $fopen("sys_meta.txt", "w");
   always @(posedge clk) begin
     if (!rst && to_pcap.tvalid && to_pcap.tready && to_pcap.tlast) begin
-      $fwrite(meta_fd, "%0d %0d\n", to_pcap.tuser.dst, to_pcap.tuser.bypass_all);
+      $fwrite(meta_fd, "%0d %0d %0d\n", to_pcap.tuser.dst, to_pcap.tuser.bypass_all,
+              to_pcap.tid);
     end
   end
 

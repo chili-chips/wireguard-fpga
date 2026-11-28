@@ -48,7 +48,8 @@ cosim() {  # name, the line that must appear, make variables
 # the end-to-end WireGuard test (README.md "End-to-end WireGuard test"):
 # every check must print its PASS line
 E2E_CHECKS="0-config 1-handshake 4a-confirm-wait 2a-peer-to-lan 4b-confirmed 2b-lan-to-peer
-  3-replay 5a-keepalive 4c-rekey-peer 4d-retire 5c-reject 4e-initiator 5b-rekey-time 6-cookie"
+  3-replay 5a-keepalive 4c-rekey-peer 4d-keep 5c-reject 4e-initiator 5b-rekey-time
+  7-keepalive-only 6-cookie 8-keepalive-confirms"
 e2e() {  # name, make variables
   local n=$1 t0=$SECONDS ok=0 r c
   shift

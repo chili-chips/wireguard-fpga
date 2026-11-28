@@ -8,7 +8,8 @@ independent of the RTL.
 
   sys_check.py gen PLAIN.pcap IN.pcap   the bench's input
   sys_check.py check PLAIN.pcap OUT.pcap META.txt   the output: each frame
-      byte for byte, in order, and its tuser (dst, bypass_all) from META
+      byte for byte, in order, its tuser (dst, bypass_all) and, where a
+      case gives one, its tid from META
   sys_check.py perf PLAIN.pcap CASE N IN.pcap WANT.pcap   throughput input
       (make perf): N frames of CASE (enc1420, dec1420, mix1420, enc20, ...)
   sys_check.py same OUT.pcap WANT.pcap   the output, byte for byte
@@ -52,6 +53,15 @@ next sessions, #85); each case a frame in:
   nexthair on entry 4, to peer 2's network: decrypted, encrypted to peer 2
   nextspoof  on entry 5 (tag 2), inner source peer 1's: dropped
   next2    on entry 5, inner source peer 2's: through
+The keepalives (#92): a transport message with an empty payload, the tag
+alone (outer IPv4 length 60, 74 bytes):
+  ka       from peer 1: to the CPU as it came (bypass_all), tid its entry (1)
+  kanext   on entry 4 (peer 1's next session): to the CPU, tid 4
+  kaindex  a receiver index whose upper bits do not match: dropped
+  kacut    its last 4 bytes missing, the IPv4 length still 60: dropped
+  kalong   16 bytes more after the tag, the IPv4 length still 60: dropped
+  kalen    the tag alone, but an IPv4 length of 76: dropped (the decryptor)
+  then a dec1 frame: through
 Exit 0 when the output is as it should be."""
 import importlib.util
 import os
@@ -167,6 +177,9 @@ def scenario(plain_path):
     def dropped(c):  # the same frame in, nothing out
         return (c[0], None, 0, 0)
 
+    def keepalive(e, rcv_id=None):  # an empty payload from entry e's peer
+        return wg.wg_from_pt(b'', from_peer(e, rcv_id, ctr=rcv(e)))
+
     cases = []
     # back to back to one peer (enc1 enc1, hairpin enc2): the next packet
     # must read the count the last one wrote back. The plaintext's 1506-byte
@@ -273,6 +286,26 @@ def scenario(plain_path):
             inner = readdr(f, NET[2], LAN)
             fi = wg_in(inner, from_peer(5, ctr=rcv(5)))
             cases.append((fi, fi[:14] + wg.ip_packet(inner), ETH_3, 0))
+
+    # The keepalives (#92): to the CPU with their entry in tid, the firmware
+    # checks them; malformed ones are dropped in the data plane
+    for kind in ('ka', 'kanext', 'kaindex', 'kacut', 'kalong', 'kalen', 'ka', 'dec1'):
+        if kind in ('ka', 'kanext'):
+            e = 1 if kind == 'ka' else 4
+            fi = keepalive(e)
+            cases.append((fi, fi, CPU, 1, e))
+        elif kind == 'kaindex':
+            cases.append((keepalive(1, PEERS[1]['local_id'] ^ 0x100), None, 0, 0))
+        elif kind == 'kacut':
+            cases.append((keepalive(1)[:-4], None, 0, 0))
+        elif kind == 'kalong':
+            cases.append((keepalive(1) + bytes(range(16)), None, 0, 0))
+        elif kind == 'kalen':
+            fi = bytearray(keepalive(1))
+            fi[16:18] = (76).to_bytes(2, 'big')
+            cases.append((bytes(fi), None, 0, 0))
+        else:
+            cases.append(dec(1, rcv(1)))
     return cases
 
 
@@ -327,13 +360,17 @@ def main(mode, plain_path, *paths):
     if len(got) != len(want) or len(meta) != len(want):
         print(f'{len(got)} frames ({len(meta)} in META), want {len(want)}')
         return 1
-    for i, ((_, w, dst, ba), g, m) in enumerate(zip(want, got, meta)):
+    for i, (c, g, m) in enumerate(zip(want, got, meta)):
+        _, w, dst, ba = c[:4]
         if g != w:
             n = next((j for j in range(min(len(w), len(g))) if w[j] != g[j]), min(len(w), len(g)))
             print(f'frame {i}: differs at byte {n} (length {len(g)}, want {len(w)})')
             return 1
-        if m != (dst, ba):
+        if m[:2] != (dst, ba):
             print(f'frame {i}: dst {m[0]} bypass_all {m[1]}, want {dst} {ba}')
+            return 1
+        if len(c) > 4 and m[2] != c[4]:
+            print(f'frame {i}: tid {m[2]}, want {c[4]}')
             return 1
     print(f'{len(got)} frames, as they should be ({len(cases) - len(want)} dropped)')
     return 0
