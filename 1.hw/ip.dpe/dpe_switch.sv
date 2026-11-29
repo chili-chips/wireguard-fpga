@@ -80,14 +80,20 @@ module dpe_switch
     dpe_if.s_axis      inp,
     dpe_if.m_axis      outp,
     output logic       idle,
-    input  ipv4_addr_t wg_ip,    // this device's WireGuard address (csr.dpe.wg_ip)
-    input  udp_port_t  wg_port,  // the WireGuard listen port (csr.dpe.wg_port)
+    input  ipv4_addr_t wg_ip,     // this device's WireGuard address (csr.dpe.wg_ip)
+    input  udp_port_t  wg_port,   // the WireGuard listen port (csr.dpe.wg_port)
 
-    // the CSR routing_table and cryptokey_table regfiles (csr.rdl)
+    // the CSR routing_table, neighbor_table and cryptokey_table regfiles
+    // (csr.rdl), and the Ethernet ports' MACs (csr.ethernet)
     input  rt_cfg_t    rt_cfg,
     output rt_sta_t    rt_sta,
+    input  nb_cfg_t    nb_cfg,
+    output nb_sta_t    nb_sta,
     input  ck_cfg_t    ck_cfg,
-    output ck_sta_t    ck_sta
+    output ck_sta_t    ck_sta,
+    input  port_mac_t  port_mac,
+    input  port_ip_t   port_ip,   // and their IPv4 addresses (csr.eth_ip)
+    output drop_t      drop       // the egress lookup dropped a frame, and why (csr.dpe_drops)
 );
 
   dpe_if disassembled (
@@ -175,11 +181,16 @@ module dpe_switch
   lkup_egress #(
       .ENTRY_COUNT (64)
   ) u_egress (
-      .inp     (decrypted),
-      .outp    (routed),
-      .idle    (lkup_idle),
-      .csr_cfg (rt_cfg),
-      .csr_sta (rt_sta)
+      .inp      (decrypted),
+      .outp     (routed),
+      .idle     (lkup_idle),
+      .csr_cfg  (rt_cfg),
+      .csr_sta  (rt_sta),
+      .nb_cfg   (nb_cfg),
+      .nb_sta   (nb_sta),
+      .port_mac (port_mac),
+      .port_ip  (port_ip),
+      .drop     (drop)
   );
 
   dpe_wg_encryptor u_encryptor (

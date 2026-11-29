@@ -74,6 +74,11 @@ module imem #(
   (* ram_style = "block" *) logic [31:0] mem[NUM_WORDS];
 
 `else  // Gowin
+  // Vivado (this branch): ram_decomp "power" builds a depth that is not a power
+  // of two from wide, shallow blocks (1K x 36 a RAMB36), one per 4 KiB; its
+  // default, a 1- or 2-bit wide column per block, takes the next power of two
+  // (18K x 32: 32 RAMB36, not 18). Yosys (above) picks the 18 by cost
+  (* ram_decomp = "power" *)
   logic [31:0] mem[NUM_WORDS]  /* synthesis syn_ramstyle = "block_ram" */;
   //logic [31:0] mem [NUM_WORDS] /* synthesis syn_ramstyle = "distributed_ram" */;
 

@@ -123,7 +123,7 @@ To illustrate the operation of the system as a whole, we will follow the step-by
 - Encryption and tunneling of the ICMP Echo Request packet (from host A to host B via peer A)
 - Detunneling and decryption of the ICMP Echo Request packet (from host A to host B via peer B)
 
-A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own address and listen port, `wg_ip:wg_port` (CSR `csr.dpe.wg_ip` and `csr.dpe.wg_port`; the firmware sets them to the device IP and its WireGuard port, default 51820, at boot and after `config network`). WireGuard traffic to any other address passes through the router like any other packet.
+A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own address and listen port, `wg_ip:wg_port` (CSR `csr.dpe.wg_ip` and `csr.dpe.wg_port`; the firmware sets them to the address of the port WireGuard listens on and its WireGuard port, default 51820, at boot and after `config network`). WireGuard traffic to any other address passes through the router like any other packet.
 
 ![Example1](../0.doc/Wireguard/wireguard-fpga-muxed-Example-1-A-Handshake-Initiation.webp)
 
@@ -134,7 +134,7 @@ A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own a
 5. The IP Lookup Engine searches the routing table based on the destination IP address and determines the outgoing Ethernet interface, supplementing this information to the packet before forwarding it. Similar to the previous step, the WireGuard/UDP Packet Assembler and ChaCha20-Poly1305 Encryptor forward the packet without any additional processing.
 6. Based on the accompanying metadata, the Demultiplexer directs the packet to the corresponding Tx FIFO (to _if1_).
 7. Once the entire packet is stored in the Tx FIFO, it is dispatched to the MAC core of the outgoing interface _if1_, provided that the corresponding 1 Gbps link is active and ready.
-8. The 1G MAC writes its MAC address as the source address, calculates the FCS on the fly, adds it to the end of the Ethernet frame, and sends it to peer B.
+8. The 1G MAC calculates the FCS on the fly, adds it to the end of the Ethernet frame, and sends it to peer B. It leaves the addresses as they are: the CPU wrote them.
 
 ![Example23](../0.doc/Wireguard/wireguard-fpga-muxed-Example-2-3-B-Handshake-Initiation-Response.webp)
 
@@ -154,7 +154,7 @@ A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own a
 22. The IP Lookup Engine searches the routing table based on the destination IP address and determines the outgoing Ethernet interface, supplementing this information to the packet before forwarding it. Similar to the previous step, the WireGuard/UDP Packet Assembler and ChaCha20-Poly1305 Encryptor forward the packet without any additional processing.
 23. Based on the accompanying metadata, the Demultiplexer directs the packet to the corresponding Tx FIFO (toward _if1_).
 24. Once the entire packet is stored in the Tx FIFO, it is dispatched to the MAC core of the outgoing interface _if1_, provided that the corresponding 1 Gbps link is active and ready.
-25. The 1G MAC writes its MAC address as the source address, calculates the FCS on the fly, adds it to the end of the Ethernet frame, and sends it to peer A.
+25. The 1G MAC calculates the FCS on the fly, adds it to the end of the Ethernet frame, and sends it to peer A. It leaves the addresses as they are: the CPU wrote them.
 
 ![Example4](../0.doc/Wireguard/wireguard-fpga-muxed-Example-4-A-Handshake-Response.webp)
 
@@ -180,7 +180,7 @@ A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own a
 42. The WireGuard/UDP Packet Assembler adds WireGuard, UDP, IP, and Ethernet headers filled with the appropriate data to the encrypted packet and forwards it.
 43. Based on the accompanying metadata, the Demultiplexer directs the packet to the corresponding Tx FIFO (toward _if1_).
 44. Once the entire packet is stored in the Tx FIFO, it is sent to the MAC core of the outgoing interface _if1_, provided that the corresponding 1 Gbps link is active and ready.
-45. The 1G MAC writes its MAC address as the source, calculates the FCS on the fly, which it ultimately appends to the end of the Ethernet frame, and then sends it to peer B.
+45. The 1G MAC calculates the FCS on the fly, which it ultimately appends to the end of the Ethernet frame, and then sends it to peer B. The addresses are the assembler's: the peer's MAC from the cryptokey table, this device's as source.
 
 ![Example6](../0.doc/Wireguard/wireguard-fpga-muxed-Example-6-B-Transfer-Data.webp)
 
@@ -190,10 +190,10 @@ A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own a
 49. The Header Parser extracts important information from the packet header (including source/destination IP addresses and the type of WireGuard message) and supplements the extracted metadata to the packet before passing it along.
 50. The packet is UDP to `wg_ip:wg_port` and of type _Transport Data_, so the WireGuard/UDP Packet Disassembler knows that it is intended for this peer. It finds the session from the packet's receiver index ([below](#receiver-index-from-a-wireguard-packet-to-its-peer)) and forwards the packet, with that peer, for further processing. An unknown or stale index drops the packet.
 51. The ChaCha20-Poly1305 Decryptor decrypts the packet and, after verifying the authentication tag, forwards it further.
-52. The IP Lookup Engine now receives the decrypted plaintext user packet (_ICMP Echo Request_). After searching the cryptokey routing table based on the source IP address of the decrypted plaintext packet, a decision is made to accept or reject the packet. If the packet correspondingly routes, it is forwarded: the source's route must be encrypted and lead to the same peer the packet was decrypted for. Otherwise it is dropped.
+52. The IP Lookup Engine now receives the decrypted plaintext user packet (_ICMP Echo Request_). After searching the cryptokey routing table based on the source IP address of the decrypted plaintext packet, a decision is made to accept or reject the packet. If the packet correspondingly routes, it is forwarded: the source's route must be encrypted and lead to the same peer the packet was decrypted for. Otherwise it is dropped. Its route goes out of _if2_ as it is, so the IP Lookup Engine gives it the end-user host's MAC as destination and the port's as source ([Neighbor Table](#neighbor-table-from-a-route-to-a-mac)).
 53. Based on the accompanying metadata, the Demultiplexer directs the packet to the corresponding Tx FIFO (toward _if2_).
 54. Once the entire packet is stored in the Tx FIFO, it is sent to the MAC core of the outgoing interface _if2_, provided that the corresponding 1 Gbps link is active and ready.
-55. The 1G MAC writes its MAC address as the source, calculates the FCS on the fly, which it ultimately appends to the end of the Ethernet frame, and then sends it to the end-user host of peer B.
+55. The 1G MAC calculates the FCS on the fly, which it ultimately appends to the end of the Ethernet frame, and then sends it to the end-user host of peer B.
 
 ### Receiver Index: From a WireGuard Packet to Its Peer
 
@@ -223,6 +223,30 @@ Each entry has a key per direction: the encryptor uses `encrypt_key` and `send_c
 | **Distributed RAM (LUTRAM)** | A write port and as many read ports as needed, combinational read, small | LUTs: about 2.6k for the table |
 
 LUTRAM was selected. Each word is stored once, in a 64-entry RAM beside the block that reads it: the addresses, `encrypt_key` and `send_cnt` at the encryptor; `decrypt_key`, `recv_cnt` and `recv_win` at the decryptor; `local_id` at the disassembler. The CSR writes reach every RAM, a byte at a time, and reads back through a second read port. No data-plane block ever waits and no arbitration is needed (a CPU write to a counter in the clock of its write-back is posted to the next clock). Yosys mapped the table, then of 30 words, to about 1.9k LUTs as RAM and 0.7k as logic: about 2% of the XC7A200T's LUTs.
+
+### Neighbor Table: From a Route to a MAC
+
+A routed packet must go to the MAC of its next hop ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)). A decrypted packet comes out of the decryptor with the outer Ethernet header, this device's MAC as destination; a plain packet keeps its sender's header. The 1G MAC sends a frame as it is. So the IP Lookup Engine (`lkup_egress`) writes the addresses:
+
+- **The next hop.** A route has a `gateway` (`csr.routing_table.entry.gateway`, 0: directly connected). The next hop is the gateway, or else the packet's IPv4 destination.
+- **Free routes.** A routing entry takes part only when its `valid` bit is set (`dst` register, bit 8; a flop, clear after reset). No prefix and mask can say "nothing": 0/0 matches every address, so before the bit an unwritten entry caught everything after it.
+- **The table.** `csr.neighbor_table`: 64 entries of IPv4 address, MAC, a valid and a pending bit. The neighbor with address `a` is in entry `a[5:0]`; the address is the tag. Addresses and MACs are LUTRAM (a write port, the CPU's read port, the lookup's), the valid and pending bits flops, clear after reset. The firmware fills it from ARP, under the pause/drain handshake ([Ports, ARP and the neighbor table](../2.sw/README.md#ports-arp-and-the-neighbor-table)).
+- **Hit.** A frame routed out of an Ethernet port as it is (not encrypted, IPv4, not `bypass_all`) gets the neighbor's MAC as destination and its port's MAC (`csr.ethernet[n].mac`, one per port: each port is an interface of its own) as source: bytes 0 to 11 of its first beat, in the lookup's buffer.
+- **Miss.** No valid entry with that address: the frame goes to the CPU as it is. The firmware drops it, sends an ARP request and marks the entry pending (valid word bit 1, when the entry holds no neighbor in use).
+- **Pending.** Frames to a pending address are dropped in the lookup, so a burst to a host with no MAC yet does not flood the CPU's FIFO. The answer writes the entry valid; with no answer in 3 s the firmware clears it, and the next frame reaches the CPU again.
+- **Not rewritten.** Encrypted packets (the assembler builds their header from the cryptokey table), packets to the CPU, `bypass_all` frames, anything not IPv4.
+- **Ingress.** A frame in from an Ethernet port is routed only if sent to that port's MAC. To a group address (broadcast, multicast) it goes to the CPU; to another host's MAC it is dropped. A decrypted frame keeps the outer header its peer sent: to a group or another host's MAC it is dropped too, checked before its source, so it never reaches the CPU in the clear without the AllowedIPs check. The firmware no longer bridges eth1 and eth2.
+- **Our own addresses.** IPv4 to one of the ports' addresses (`csr.eth_ip`, the firmware writes them; 0: none) goes to the CPU, whatever the routes say. Without it, a frame to us that only a default route through a gateway covers would go back out to that gateway. A decrypted one is dropped after its source check (`own`): the device serves nothing through the tunnel, and the CPU's answer would leave in the clear.
+- **Drops, counted.** `csr.dpe_drops` counts the frames the lookup drops, by reason: `l2` (ingress), `pending`, `src` (a decrypted frame's inner source not its peer's), `own` (decrypted, to us). Free-running 32-bit counters from reset, wrapping; the firmware's `show drops` shows them since its last `clear drops`.
+- **Time.** The lookup takes a clock after the route (state `NBR`). A decrypted packet does it in the clock of its source check (`SRC`), so neither direction through the tunnel loses a clock; a plain routed frame takes one more. Whether a route has a gateway is a flop set when the gateway is written, so the next hop is a 2-way select after the gateway's LUTRAM read. The route table's 64 compares are registered and the first match is picked a clock later; the lookups start from the beats as they come in (the inner source with beat 1, the destination with beat 2), so their answers are there in `DECIDE` and `SRC` without a clock lost. In one clock, compares, select and decisions missed 80 MHz by 3 ns (Vivado `report_methodology`, `run-lint.sh methodology`); now 0 findings, throughput unchanged (217/316/207 clocks per 1420-byte frame).
+- **Not yet ([#93](https://github.com/chili-chips/wireguard-fpga/issues/93)):** a routed packet keeps its TTL and header checksum, and no ICMP Time Exceeded is sent. A routing loop circulates until the link drops it.
+
+Why this way:
+
+- **One read, one compare,** as for the receiver index: no search over 64 entries, no CAM.
+- **Small.** About 0.7k LUTs and 0.2k flops (Yosys `synth_xilinx` of `lkup_egress`), 0.5% of the XC7A200T's LUTs; the routes' gateways are LUTRAM too ([`ip.lkup`](ip.lkup/README.md)).
+- **No hash.** Neighbors on one subnet differ in their last bits, so `a[5:0]` spreads them.
+- **The cost:** two neighbors whose addresses share bits 5:0 (`.5` and `.69`) cannot both be in the table. They take turns, each turn one dropped packet and an ARP; the firmware asks at most once a second per next hop, keeps an entry in use against unasked ARPs, and a route's gateway against other hosts. A 2-way table is [#94](https://github.com/chili-chips/wireguard-fpga/issues/94).
 
 ### Random Numbers: Ring Oscillators
 

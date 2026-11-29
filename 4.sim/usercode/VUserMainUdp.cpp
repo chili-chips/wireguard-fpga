@@ -49,6 +49,12 @@ extern "C" {
 #define NODE4_IPV4_ADDR  0xc0a80104        // 192.168.1.4
 #define NODE4_UDP_PORT   0x0501            // UDP port 1281
 
+// The device: the senders' destination MAC, the MAC of the port each sends
+// to (the data plane routes only frames sent to it; models/bfm_uart.sv
+// writes them, as the firmware does: eth1's, then + 1 a port)
+#define DEV_MAC_ETH1     0xCCBACACA0001ULL  // CC:BA:CA:CA:00:01
+#define DEV_MAC_ETH3     0xCCBACACA0003ULL  // CC:BA:CA:CA:00:03
+
 #define PAYLOAD_LEN      64
 #define PKT_BUF_SIZE     (2*1024)
 
@@ -125,7 +131,7 @@ extern "C" void VUserMain1(void) {
     for (uint32_t i = 0; i < PAYLOAD_LEN; ++i) payload[0][i] = uint8_t(i);
 
     udpIpPg::udpConfig_t cfg;
-    cfg.mac_dst_addr = NODE2_MAC_ADDR;
+    cfg.mac_dst_addr = DEV_MAC_ETH1;  // to Node2, routed by the device
     cfg.ip_dst_addr  = NODE2_IPV4_ADDR;
     cfg.dst_port     = NODE2_UDP_PORT;
 
@@ -160,7 +166,7 @@ extern "C" void VUserMain3(void) {
     for (uint32_t i = 0; i < PAYLOAD_LEN; ++i) payload[1][i] = uint8_t(i);
 
     udpIpPg::udpConfig_t cfg;
-    cfg.mac_dst_addr = NODE4_MAC_ADDR;
+    cfg.mac_dst_addr = DEV_MAC_ETH3;  // to Node4, routed by the device
     cfg.ip_dst_addr  = NODE4_IPV4_ADDR;
     cfg.dst_port     = NODE4_UDP_PORT;
 

@@ -54,6 +54,31 @@
 //      tuser.bypass_stage is the route's encrypt flag inverted, for the
 //      encryptor after this stage. A frame that ends before its IPv4
 //      destination does goes to the CPU, peer 0, not encrypted.
+//
+//   4. Neighbor: a frame the route sends out of an Ethernet port as it is
+//      (not encrypted) goes to the MAC of its next hop, the route's gateway
+//      or (gateway 0) its IPv4 destination: the neighbor table (CSR, filled
+//      by the CPU from ARP) gives it, the port's own MAC (csr.ethernet) is
+//      the source. No entry for the next hop: the frame goes to the CPU as
+//      it is, which asks for the MAC (ARP) and marks the entry pending;
+//      frames to a pending next hop are dropped here until the CPU writes
+//      its MAC or gives up.
+//
+//   5. Ingress: a frame in from an Ethernet port is routed only when sent to
+//      that port's MAC; to a group address (broadcast, multicast) it goes to
+//      the CPU, to another host's MAC it is dropped. A decrypted frame keeps
+//      the outer header its peer sent: to a group or another host's MAC, it
+//      is dropped too (never to the CPU in the clear, past its source check).
+//
+//   6. Drops: a pulse on drop for each frame dropped, by reason (csr.dpe_drops
+//      counts them): ingress (l2), a pending next hop, a source check, a
+//      decrypted frame for this device (own).
+//
+//   7. Local: IPv4 to one of the ports' own addresses (port_ip, csr.eth_ip)
+//      goes to the CPU, whatever the routes say (a default route through a
+//      gateway would send it back out). Decrypted, it is dropped past its
+//      source check: the device serves nothing through the tunnel, and the
+//      CPU's answer would leave in the clear.
 //==========================================================================
 
 
@@ -65,26 +90,33 @@ module lkup_egress
 #(
     parameter int ENTRY_COUNT = 64
 ) (
-    dpe_if.s_axis   inp,
-    dpe_if.m_axis   outp,
-    output logic    idle,     // no frame in it
+    dpe_if.s_axis     inp,
+    dpe_if.m_axis     outp,
+    output logic      idle,      // no frame in it
 
     // the CSR routing_table regfile (csr.rdl): one port for the whole table
-    input  rt_cfg_t csr_cfg,
-    output rt_sta_t csr_sta
+    input  rt_cfg_t   csr_cfg,
+    output rt_sta_t   csr_sta,
+    // and the neighbor_table regfile
+    input  nb_cfg_t   nb_cfg,
+    output nb_sta_t   nb_sta,
+    input  port_mac_t port_mac,  // the Ethernet ports' MACs (csr.ethernet)
+    input  port_ip_t  port_ip,   // and their IPv4 addresses (csr.eth_ip; 0: none)
+    output drop_t     drop       // a frame dropped, by reason: a clock's pulse
 );
 
   // -----------------------------------------------------------
-  // CSR ACCESS: entry[addr[9:4]], its field at addr[3:2]
+  // CSR ACCESS: entry[addr[10:5]], its field at addr[4:2]
   // -----------------------------------------------------------
-  typedef enum logic [1:0] {
-    FIELD_PREFIX = 2'd0,  // entry.ip       (offset 0x0)
-    FIELD_MASK   = 2'd1,  // entry.mask     (offset 0x4)
-    FIELD_PEER   = 2'd2,  // entry.peer_idx (offset 0x8)
-    FIELD_DST    = 2'd3   // entry.dst      (offset 0xC)
+  typedef enum logic [2:0] {
+    FIELD_PREFIX  = 3'd0,  // entry.ip       (offset 0x00)
+    FIELD_MASK    = 3'd1,  // entry.mask     (offset 0x04)
+    FIELD_PEER    = 3'd2,  // entry.peer_idx (offset 0x08)
+    FIELD_DST     = 3'd3,  // entry.dst      (offset 0x0C)
+    FIELD_GATEWAY = 3'd4   // entry.gateway  (offset 0x10); 0x14 to 0x1C: none
   } rt_field_t;
 
-  localparam int ENTRY_W = $clog2(ENTRY_COUNT);  // 6: addr[9:4]
+  localparam int ENTRY_W = $clog2(ENTRY_COUNT);  // 6: addr[10:5]
 
   logic csr_wr, csr_rd;
   logic      [       ENTRY_W-1:0] mem_idx;
@@ -93,8 +125,8 @@ module lkup_egress
 
   assign csr_wr  = csr_cfg.req & csr_cfg.req_is_wr;
   assign csr_rd  = csr_cfg.req & ~csr_cfg.req_is_wr;
-  assign mem_idx = csr_cfg.addr[ENTRY_W+3:4];
-  assign field   = rt_field_t'(csr_cfg.addr[3:2]);
+  assign mem_idx = csr_cfg.addr[ENTRY_W+4:5];
+  assign field   = rt_field_t'(csr_cfg.addr[4:2]);
   assign wr_data = csr_cfg.wr_data;
 
   // the CPU writes one register of an entry: the fields it holds. The
@@ -103,15 +135,19 @@ module lkup_egress
   route_we_t we;
   route_t wdata, rdata;
   assign we = '{
+          valid: csr_wr & (field == FIELD_DST) & csr_cfg.wr_biten[8],
           prefix: csr_wr & (field == FIELD_PREFIX),
           mask: csr_wr & (field == FIELD_MASK),
+          gateway: csr_wr & (field == FIELD_GATEWAY),
           peer_idx: csr_wr & (field == FIELD_PEER) & csr_cfg.wr_biten[0],
           encrypt: csr_wr & (field == FIELD_PEER) & csr_cfg.wr_biten[8],
           dst: csr_wr & (field == FIELD_DST)
       };
   assign wdata = '{
+          valid: wr_data[8],
           prefix: wr_data,
           mask: wr_data,
+          gateway: wr_data,
           act: '{
               peer_idx: dpe_peer_idx_t'(wr_data),
               encrypt: wr_data[8],
@@ -140,24 +176,118 @@ module lkup_egress
   always_comb begin
     rd_data = '0;
     unique case (rd_field)
-      FIELD_PREFIX: rd_data = rdata.prefix;
-      FIELD_MASK:   rd_data = rdata.mask;
-      FIELD_PEER:   rd_data = CSR_DATA_WIDTH'({rdata.act.encrypt, rdata.act.peer_idx});
-      FIELD_DST:    rd_data = CSR_DATA_WIDTH'(rdata.act.dst);
-      default:      rd_data = '0;
+      FIELD_PREFIX:  rd_data = rdata.prefix;
+      FIELD_MASK:    rd_data = rdata.mask;
+      FIELD_PEER:    rd_data = CSR_DATA_WIDTH'({rdata.act.encrypt, rdata.act.peer_idx});
+      FIELD_DST:     rd_data = CSR_DATA_WIDTH'({rdata.valid, 5'd0, rdata.act.dst});
+      FIELD_GATEWAY: rd_data = rdata.gateway;
+      default:       rd_data = '0;
     endcase
   end
   assign csr_sta.wr_ack  = csr_wr;
   assign csr_sta.rd_ack  = rd_ack;
   assign csr_sta.rd_data = rd_data;
 
-  route_act_t route;  // what the entry the lookup picks for route_req_ip does
-  ipv4_addr_t route_req_ip;
+  // -----------------------------------------------------------
+  // NEIGHBOR TABLE: entry[addr[9:4]], its field at addr[3:2]. The neighbor
+  // with IPv4 address a is in entry a[5:0]: its address (the tag), MAC in
+  // LUTRAM, written by the CPU a word at a time, read by the CPU (on the
+  // write port) and the lookup (nh_ip, the next hop) at once; the valid
+  // flags in flops, clear after reset
+  // -----------------------------------------------------------
+  typedef enum logic [1:0] {
+    NB_IP     = 2'd0,  // entry.ip        (offset 0x0)
+    NB_MAC_HI = 2'd1,  // entry.mac_47_32 (offset 0x4)
+    NB_MAC_LO = 2'd2,  // entry.mac_31_0  (offset 0x8)
+    NB_VALID  = 2'd3   // entry.valid     (offset 0xC)
+  } nb_field_t;
+
+  logic nb_wr, nb_rd;
+  logic      [NB_ENTRY_W-1:0] nb_idx;
+  nb_field_t                  nb_field;
+  assign nb_wr    = nb_cfg.req & nb_cfg.req_is_wr;
+  assign nb_rd    = nb_cfg.req & ~nb_cfg.req_is_wr;
+  assign nb_idx   = nb_cfg.addr[NB_ENTRY_W+3:4];
+  assign nb_field = nb_field_t'(nb_cfg.addr[3:2]);
+
+  ipv4_addr_t        nb_ip    [NB_ENTRIES];  // LUTRAM, no reset
+  logic       [15:0] nb_mac_hi[NB_ENTRIES];
+  logic       [31:0] nb_mac_lo[NB_ENTRIES];
+  logic              nb_valid [NB_ENTRIES];  // flops
+  // pending (valid word bit 1): the CPU has asked for this address (ARP);
+  // until it answers, frames to it are dropped here, not sent to the CPU
+  logic              nb_pend  [NB_ENTRIES];
+
+  always_ff @(posedge inp.clk) begin
+    if (nb_wr && nb_field == NB_IP) begin
+      nb_ip[nb_idx] <= nb_cfg.wr_data;
+    end
+    if (nb_wr && nb_field == NB_MAC_HI) begin
+      nb_mac_hi[nb_idx] <= nb_cfg.wr_data[15:0];
+    end
+    if (nb_wr && nb_field == NB_MAC_LO) begin
+      nb_mac_lo[nb_idx] <= nb_cfg.wr_data;
+    end
+  end
+
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      for (int i = 0; i < NB_ENTRIES; i++) begin
+        nb_valid[i] <= 1'b0;
+        nb_pend[i]  <= 1'b0;
+      end
+    end
+    else if (nb_wr && nb_field == NB_VALID) begin
+      nb_valid[nb_idx] <= nb_cfg.wr_data[0];
+      nb_pend[nb_idx]  <= nb_cfg.wr_data[1];
+    end
+  end
+
+  // a read answers one clock later, as the routing table's
+  logic                      nb_rd_ack;
+  logic [CSR_DATA_WIDTH-1:0] nb_rd_data;
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      nb_rd_ack <= 1'b0;
+    end
+    else begin
+      nb_rd_ack <= nb_rd;
+    end
+  end
+  always_ff @(posedge inp.clk) begin
+    unique case (nb_field)
+      NB_IP:     nb_rd_data <= nb_ip[nb_idx];
+      NB_MAC_HI: nb_rd_data <= CSR_DATA_WIDTH'(nb_mac_hi[nb_idx]);
+      NB_MAC_LO: nb_rd_data <= nb_mac_lo[nb_idx];
+      NB_VALID:  nb_rd_data <= CSR_DATA_WIDTH'({nb_pend[nb_idx], nb_valid[nb_idx]});
+      default:   nb_rd_data <= '0;
+    endcase
+  end
+  assign nb_sta.wr_ack  = nb_wr;
+  assign nb_sta.rd_ack  = nb_rd_ack;
+  assign nb_sta.rd_data = nb_rd_data;
+
+  // what the entry the lookup picks for lookup_ip does, and its gateway when
+  // it has one. lkup_route_mem answers a clock after lookup_ip (its compares
+  // registered), so the lookups start as the addresses come in, from the
+  // beats themselves (COLLECT): the inner source with beat 1, its answer
+  // kept (src_peer, src_enc) the clock after; the destination with beat 2, its
+  // answer there in DECIDE. No clock is lost to the register
+  route_act_t    route;
+  logic          route_has_gw;
+  ipv4_addr_t    route_gw;
+  ipv4_addr_t    route_req_ip;  // the destination, once in
+  ipv4_addr_t    lookup_ip;
+  // the inner source's route, what SRC needs of it: its peer, through the tunnel
+  dpe_peer_idx_t src_peer;
+  logic          src_enc;
+  logic          src_pend;  // the lookup answers for the inner source now
 
   lkup_route_mem #(
       .ENTRY_COUNT (ENTRY_COUNT)
   ) u_mem (
       .clk (inp.clk),
+      .rst (inp.rst),
 
       .waddr (mem_idx),
       .we    (we),
@@ -166,10 +296,12 @@ module lkup_egress
       .raddr (mem_idx),
       .rdata (rdata),
 
-      .req_ip        (route_req_ip),
+      .req_ip        (lookup_ip),
       .rsp_hit       (  /*LINT:OK*/),  // a miss takes the defaults
       .rsp_route_idx (  /*LINT:OK*/),  // not needed: the entry comes with it
-      .rsp           (route)
+      .rsp           (route),
+      .rsp_has_gw    (route_has_gw),
+      .rsp_gateway   (route_gw)
   );
 
   // --------------------------------------------------------------------------
@@ -180,7 +312,8 @@ module lkup_egress
     IDLE,
     COLLECT,
     DECIDE,
-    SRC,      // a decrypted packet: is its inner source its peer's?
+    SRC,      // a decrypted packet: is its inner source its peer's? (and NBR)
+    NBR,      // to a neighbor: its MAC, or to the CPU
     DROP,     // no: drop it
     FLUSH,
     FWD
@@ -207,8 +340,16 @@ module lkup_egress
   // one that peer may use
   logic          decrypted;
   dpe_peer_idx_t from_peer;
-  ipv4_addr_t    src_ip;
   logic          last_in;  // the frame's last beat is in the buffer
+  // its Ethernet destination, for a frame in from an Ethernet port (l2_in;
+  // a decrypted one keeps its outer header): a group address (broadcast,
+  // multicast: to the CPU), the port's own MAC (routed), or another host's
+  // (dropped: a router takes only what is sent to it)
+  logic          l2_in;
+  logic          l2_group;
+  logic          l2_ours;
+  // its IPv4 destination is one of the ports' own addresses (with beat 2)
+  logic          to_us;
 
   typedef struct packed {
     dpe_data_t data;  // [144:17]
@@ -227,20 +368,85 @@ module lkup_egress
   logic  in_hs;
   assign in_hs = inp.tvalid & inp.tready;
 
+  // the neighbor step: a frame the route sends out of an Ethernet port as it
+  // is (not encrypted) goes to the MAC of its next hop, nh_ip (the route's
+  // gateway, or its IPv4 destination). nb_req: it does; looked up in NBR,
+  // or for a decrypted frame in SRC, the same clock as its source check (a
+  // frame that check drops loses its rewrite with it: no need to wait for it)
+  logic                        nb_req;
+  ipv4_addr_t                  nh_ip;
+  logic       [NB_ENTRY_W-1:0] nh_idx;
+  logic                        nb_tag;  // nh_ip's entry holds nh_ip
+  logic                        nb_hit;  // and is valid
+  logic                        nb_wait;  // or pending: the CPU waits for its MAC
+  mac_addr_t nb_mac, src_mac;
+  logic nb_apply;  // the step's clock, and nb_req: its MACs, the CPU, or dropped
+
+  assign nh_idx   = nh_ip[NB_ENTRY_W-1:0];
+  assign nb_tag   = nb_ip[nh_idx] == nh_ip;
+  assign nb_hit   = nb_valid[nh_idx] & nb_tag;
+  assign nb_wait  = ~nb_valid[nh_idx] & nb_pend[nh_idx] & nb_tag;
+  assign nb_mac   = {nb_mac_hi[nh_idx], nb_mac_lo[nh_idx]};
+  assign src_mac  = port_mac[eth_port(decided.dst)];
+  assign nb_apply = nb_req & ((state == NBR) | (state == SRC));
+
+  // the port_mac index of Ethernet port dst (1 to 4)
+  function automatic logic [$clog2(ETH_PORTS)-1:0] eth_port(dpe_addr_t dst);
+    return $clog2(ETH_PORTS)'(dst - DPE_ADDR_ETH_1);
+  endfunction
+
+  // a is one of the ports' own addresses (0: a port without one)
+  function automatic logic is_ours(ipv4_addr_t a);
+    logic ours = 1'b0;
+    for (int k = 0; k < ETH_PORTS; k++) begin
+      ours |= (port_ip[k] != '0) & (a == port_ip[k]);
+    end
+    return ours;
+  endfunction
+
+  // dst is one Ethernet port
+  function automatic logic one_port(dpe_addr_t dst);
+    return (dst >= DPE_ADDR_ETH_1) & (dst <= DPE_ADDR_ETH_4);
+  endfunction
+
   always_comb begin
     unique case (state)
-      IDLE, COLLECT:      inp.tready = 1'b1;
-      DECIDE, SRC, FLUSH: inp.tready = 1'b0;
-      DROP:               inp.tready = ~last_in;
-      FWD:                inp.tready = outp.tready;
-      default:            inp.tready = 1'b0;
+      IDLE, COLLECT:           inp.tready = 1'b1;
+      DECIDE, SRC, NBR, FLUSH: inp.tready = 1'b0;
+      DROP:                    inp.tready = ~last_in;
+      FWD:                     inp.tready = outp.tready;
+      default:                 inp.tready = 1'b0;
     endcase
   end
+
+  drop_t drop_next;  // the frame is dropped now, and why
+
+  // what the route lookup compares this clock: with beat 1 the inner source
+  // (all in it), with beat 2 the destination (its first half from beat 1),
+  // else the destination as held
+  always_comb begin
+    lookup_ip = route_req_ip;
+    if (state == COLLECT && in_beat == DA_HI_BEAT) begin
+      lookup_ip = {be16(inp.tdata, IPV4_SRC_OFFSET), be16(inp.tdata, IPV4_SRC_OFFSET + 2)};
+    end
+    else if (state == COLLECT && in_beat == DA_LO_BEAT) begin
+      lookup_ip = {route_req_ip[31:16], be16(inp.tdata, IPV4_DST_OFFSET + 2)};
+    end
+  end
+
+  // the frame's last beat goes (DROP, FLUSH, FWD back to IDLE): as the FSM
+  // below, spelled out, so that the buffer's reset does not wait for the
+  // route-driven decisions
+  logic frame_done;
+  assign frame_done = ((state == DROP) & (last_in | (in_hs & inp.tlast))) |
+      ((state == FLUSH) & outp.tready & beat_valid[buf_rd_ptr] & beat_buf[buf_rd_ptr].last) |
+      ((state == FWD) & in_hs & inp.tlast);
 
   always_comb begin
     state_next       = state;
     decided_next     = decided;
     flush_limit_next = flush_limit;
+    drop_next        = '0;
 
     unique case (state)
       IDLE: begin
@@ -280,15 +486,60 @@ module lkup_egress
         // before its IPv4 destination does takes the defaults: to the CPU,
         // never into the tunnel
         // Not IPv4 (ARP, ...): the defaults as well
-        decided_next = (da_ok & ipv4) ? route : ROUTE_DEFAULT;
-        state_next   = (decrypted & da_ok & ipv4) ? SRC : FLUSH;
+        // To one of our own addresses: the CPU, whatever the route
+        decided_next = (da_ok & ipv4 & ~to_us) ? route : ROUTE_DEFAULT;
+        // Decrypted, its outer header (as the peer sent it) to a group or
+        // another host's MAC: dropped, not to the CPU (it would reach the CPU
+        // in the clear without its source check)
+        if (decrypted && l2_in && (l2_group || !l2_ours)) begin
+          state_next   = DROP;
+          drop_next.l2 = 1'b1;
+        end
+        else if (decrypted && da_ok && ipv4) begin
+          state_next = SRC;
+        end
+        // In from a port to a group address: to the CPU; to another host's
+        // MAC: dropped
+        else if (l2_in && l2_group) begin
+          decided_next = ROUTE_DEFAULT;
+          state_next   = FLUSH;
+        end
+        else if (l2_in && !l2_ours) begin
+          state_next   = DROP;
+          drop_next.l2 = 1'b1;
+        end
+        else if (da_ok && ipv4 && !to_us && !route.encrypt && one_port(route.dst)) begin
+          state_next = NBR;
+        end
+        else begin
+          state_next = FLUSH;
+        end
       end
 
-      // route now answers for the inner source (route_req_ip, loaded in
-      // S_DECIDE): through the tunnel from that peer, or the packet goes
-      // (WireGuard's AllowedIPs)
+      // the inner source's route (src_peer, src_enc: looked up in COLLECT): through
+      // the tunnel from that peer, or the packet goes (WireGuard's AllowedIPs)
+      // (and a next hop the CPU waits for: dropped)
       SRC: begin
-        state_next = (route.encrypt & (route.peer_idx == from_peer)) ? FLUSH : DROP;
+        if (!(src_enc && src_peer == from_peer)) begin
+          state_next    = DROP;
+          drop_next.src = 1'b1;
+        end
+        else if (to_us) begin
+          state_next    = DROP;
+          drop_next.own = 1'b1;
+        end
+        else if (nb_apply && nb_wait) begin
+          state_next        = DROP;
+          drop_next.pending = 1'b1;
+        end
+        else begin
+          state_next = FLUSH;
+        end
+      end
+
+      NBR: begin
+        state_next        = nb_wait ? DROP : FLUSH;
+        drop_next.pending = nb_wait;
       end
 
       DROP: begin
@@ -319,6 +570,12 @@ module lkup_egress
       end
 
     endcase
+
+    // no MAC for the next hop: to the CPU as it is, which asks for it (ARP);
+    // already asked (pending): dropped, above
+    if (nb_apply && !nb_hit && !nb_wait) begin
+      decided_next = '{peer_idx: decided.peer_idx, encrypt: 1'b0, dst: DPE_ADDR_CPU};
+    end
   end
 
   always_ff @(posedge inp.clk) begin
@@ -331,6 +588,9 @@ module lkup_egress
       end
       decided          <= ROUTE_DEFAULT;
       route_req_ip     <= '0;
+      src_peer         <= '0;
+      src_enc          <= 1'b0;
+      src_pend         <= 1'b0;
       flush_limit      <= '0;
       frame_src        <= DPE_ADDR_CPU;
       frame_bypass_all <= 1'b0;
@@ -338,27 +598,48 @@ module lkup_egress
       ipv4             <= 1'b0;
       decrypted        <= 1'b0;
       from_peer        <= '0;
-      src_ip           <= '0;
       last_in          <= 1'b0;
+      nb_req           <= 1'b0;
+      nh_ip            <= '0;
+      l2_in            <= 1'b0;
+      l2_group         <= 1'b0;
+      l2_ours          <= 1'b0;
+      to_us            <= 1'b0;
     end
     else begin
       state       <= state_next;
       flush_limit <= flush_limit_next;
 
+      if (state == DECIDE) begin
+        nb_req <= da_ok & ipv4 & ~to_us & ~route.encrypt & one_port(route.dst);
+        nh_ip  <= route_has_gw ? route_gw : route_req_ip;
+      end
+      else if (state == IDLE) begin
+        nb_req <= 1'b0;
+      end
+
       if (state == IDLE && in_hs) begin
-        frame_src        <= inp.tuser.src;
+        frame_src <= inp.tuser.src;
         frame_bypass_all <= inp.tuser.bypass_all;
-        da_ok            <= 1'b0;
-        ipv4             <= be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4;
-        decrypted        <= ~inp.tuser.bypass_all & ~inp.tuser.bypass_stage;
-        from_peer        <= inp.tid;
+        da_ok <= 1'b0;
+        to_us <= 1'b0;
+        ipv4 <= be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4;
+        decrypted <= ~inp.tuser.bypass_all & ~inp.tuser.bypass_stage;
+        from_peer <= inp.tid;
+        // frame bytes 0 to 5: the destination MAC (bit 0 of byte 0: a group)
+        l2_in <= ~inp.tuser.bypass_all & one_port(inp.tuser.src);
+        l2_group <= inp.tdata[0];
+        l2_ours <= bswap48(inp.tdata[0+:$bits(mac_addr_t)]) == port_mac[eth_port(inp.tuser.src)];
       end
 
       if ((state == IDLE || state == COLLECT) && in_hs) begin
         last_in <= inp.tlast;
       end
-      if (state == DECIDE) begin
-        route_req_ip <= src_ip;  // the next lookup: the inner source
+      // the lookup's answer for the inner source (beat 1 a clock ago)
+      src_pend <= (state == COLLECT) & in_hs & (in_beat == DA_HI_BEAT);
+      if (src_pend) begin
+        src_peer <= route.peer_idx;
+        src_enc  <= route.encrypt;
       end
 
       if (state == IDLE) begin
@@ -385,11 +666,11 @@ module lkup_egress
 
         if (in_beat == DA_HI_BEAT) begin
           route_req_ip[31:16] <= be16(inp.tdata, IPV4_DST_OFFSET);
-          src_ip <= {be16(inp.tdata, IPV4_SRC_OFFSET), be16(inp.tdata, IPV4_SRC_OFFSET + 2)};
         end
         if (in_beat == DA_LO_BEAT) begin
           route_req_ip[15:0] <= be16(inp.tdata, IPV4_DST_OFFSET + 2);
           da_ok              <= inp.tkeep[(IPV4_DST_OFFSET+3)%BEAT_BYTES];
+          to_us              <= is_ours(lookup_ip);  // the destination, as it comes in
         end
       end
 
@@ -404,8 +685,11 @@ module lkup_egress
         end
       end
 
-      // Buffer reset after IDLE
-      if (state_next == IDLE) begin
+      // Buffer reset when the frame ends (to IDLE). Not "state_next == IDLE":
+      // that compare waits for the route-driven decisions of every state,
+      // while only DROP, FLUSH and FWD return to IDLE (and in IDLE the buffer
+      // is empty already)
+      if (frame_done) begin
         for (int i = 0; i < BUF_BEATS; i++) begin
           beat_valid[i] <= 1'b0;
         end
@@ -423,6 +707,11 @@ module lkup_egress
       beat_buf[0].data <= inp.tdata;
       beat_buf[0].keep <= inp.tkeep;
       beat_buf[0].last <= inp.tlast;
+    end
+    // to a neighbor: its MAC the destination, the port's the source (frame
+    // bytes 0 to 5 and 6 to 11, network order)
+    if (!inp.rst && nb_apply && nb_hit) begin
+      beat_buf[0].data[0+:2*$bits(mac_addr_t)] <= {bswap48(src_mac), bswap48(nb_mac)};
     end
     if (!inp.rst && state == COLLECT && in_hs) begin
       beat_buf[in_beat].data <= inp.tdata;
@@ -456,6 +745,16 @@ module lkup_egress
       };
   assign outp.tid = decided.peer_idx;
   assign idle = state == IDLE;
+
+  // the drop pulses, a clock later (csr.dpe_drops: a counter's increment)
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      drop <= '0;
+    end
+    else begin
+      drop <= drop_next;
+    end
+  end
 
 endmodule
 

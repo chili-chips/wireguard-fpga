@@ -107,6 +107,7 @@ make                             # -> build_artifacts.slang/top.bit
 ```
 
 The default `1.hw/top.filelist` builds the real `dpe_switch`, which does not route on openXC7 yet ([#68](https://github.com/chili-chips/wireguard-fpga/issues/68)). For a bitstream today, select `dpe_switch.DUMMY.sv` there.
+The DUMMY switch is a fixed crossbar (no routing, neighbor table or ingress filter): eth3 and eth4 are crossed, eth1 and eth2 go to the CPU. Since #82 the firmware no longer bridges eth1 and eth2, so a DUMMY bitstream forwards nothing between them.
 
 - The frontend is `read_slang`: Yosys reads the SystemVerilog directly. `make FRONTEND=sv2v` converts it with sv2v first.
 - The sources come from `1.hw/top.filelist`, the list Vivado, `4.sim` and `run-lint.sh` use (`run-lint.sh` and `run-leq.sh` also take each DPE block inside `dpe_switch` as a top of its own: `BLOCK_TOPS` in `sources.sh`). The CPU is the one it lists: eduBOS5 by default, PicoRV32 as the alternative.

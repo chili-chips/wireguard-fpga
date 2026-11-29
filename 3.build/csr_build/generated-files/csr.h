@@ -12,12 +12,12 @@ extern "C" {
 
 // mem - wireguard::imem
 typedef struct __attribute__ ((__packed__)) {
-    uint32_t mem[16384];
+    uint32_t mem[18432];
 } wireguard__imem_t;
 
 // mem - wireguard::dmem
 typedef struct __attribute__ ((__packed__)) {
-    uint32_t mem[16384];
+    uint32_t mem[14336];
 } wireguard__dmem_t;
 
 // reg - csr::cpu_fifo::rx::data_31_0
@@ -808,6 +808,79 @@ typedef struct __attribute__ ((__packed__)) {
     csr__flash__status_t status;
 } csr__flash_t;
 
+// reg - csr::dpe_drops::l2
+#define CSR__DPE_DROPS__L2__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__L2__COUNT_bp 0
+#define CSR__DPE_DROPS__L2__COUNT_bw 32
+#define CSR__DPE_DROPS__L2__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__l2_t;
+
+// reg - csr::dpe_drops::pending
+#define CSR__DPE_DROPS__PENDING__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__PENDING__COUNT_bp 0
+#define CSR__DPE_DROPS__PENDING__COUNT_bw 32
+#define CSR__DPE_DROPS__PENDING__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__pending_t;
+
+// reg - csr::dpe_drops::src
+#define CSR__DPE_DROPS__SRC__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__SRC__COUNT_bp 0
+#define CSR__DPE_DROPS__SRC__COUNT_bw 32
+#define CSR__DPE_DROPS__SRC__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__src_t;
+
+// reg - csr::dpe_drops::own
+#define CSR__DPE_DROPS__OWN__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__OWN__COUNT_bp 0
+#define CSR__DPE_DROPS__OWN__COUNT_bw 32
+#define CSR__DPE_DROPS__OWN__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__own_t;
+
+// regfile - csr::dpe_drops
+typedef struct __attribute__ ((__packed__)) {
+    csr__dpe_drops__l2_t l2;
+    csr__dpe_drops__pending_t pending;
+    csr__dpe_drops__src_t src;
+    csr__dpe_drops__own_t own;
+} csr__dpe_drops_t;
+
+// reg - csr::eth_ip::ip
+#define CSR__ETH_IP__IP__IP_bm 0xffffffff
+#define CSR__ETH_IP__IP__IP_bp 0
+#define CSR__ETH_IP__IP__IP_bw 32
+#define CSR__ETH_IP__IP__IP_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t ip :32;
+    } f;
+    uint32_t w;
+} csr__eth_ip__ip_t;
+
+// regfile - csr::eth_ip
+typedef struct __attribute__ ((__packed__)) {
+    csr__eth_ip__ip_t ip;
+} csr__eth_ip_t;
+
 // reg - csr::routing_table::entry::ip
 #define CSR__ROUTING_TABLE__ENTRY__IP__IP_bm 0xffffffff
 #define CSR__ROUTING_TABLE__ENTRY__IP__IP_bp 0
@@ -852,13 +925,30 @@ typedef union {
 #define CSR__ROUTING_TABLE__ENTRY__DST__DST_bm 0x7
 #define CSR__ROUTING_TABLE__ENTRY__DST__DST_bp 0
 #define CSR__ROUTING_TABLE__ENTRY__DST__DST_bw 3
+#define CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm 0x100
+#define CSR__ROUTING_TABLE__ENTRY__DST__VALID_bp 8
+#define CSR__ROUTING_TABLE__ENTRY__DST__VALID_bw 1
+#define CSR__ROUTING_TABLE__ENTRY__DST__VALID_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t dst :3;
-        uint32_t :29;
+        uint32_t :5;
+        uint32_t valid :1;
+        uint32_t :23;
     } f;
     uint32_t w;
 } csr__routing_table__entry__dst_t;
+
+// reg - csr::routing_table::entry::gateway
+#define CSR__ROUTING_TABLE__ENTRY__GATEWAY__IP_bm 0xffffffff
+#define CSR__ROUTING_TABLE__ENTRY__GATEWAY__IP_bp 0
+#define CSR__ROUTING_TABLE__ENTRY__GATEWAY__IP_bw 32
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t ip :32;
+    } f;
+    uint32_t w;
+} csr__routing_table__entry__gateway_t;
 
 // regfile - csr::routing_table::entry
 typedef struct __attribute__ ((__packed__)) {
@@ -866,12 +956,77 @@ typedef struct __attribute__ ((__packed__)) {
     csr__routing_table__entry__mask_t mask;
     csr__routing_table__entry__peer_idx_t peer_idx;
     csr__routing_table__entry__dst_t dst;
-} csr__routing_table__entry_t;
+    csr__routing_table__entry__gateway_t gateway;
+    uint8_t RESERVED_14_1f[0xc];
+} csr__routing_table__entry__stride20_t;
 
 // regfile - csr::routing_table
 typedef struct __attribute__ ((__packed__)) {
-    csr__routing_table__entry_t entry[64];
+    csr__routing_table__entry__stride20_t entry[64];
 } csr__routing_table_t;
+
+// reg - csr::neighbor_table::entry::ip
+#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bm 0xffffffff
+#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bp 0
+#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bw 32
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t ip :32;
+    } f;
+    uint32_t w;
+} csr__neighbor_table__entry__ip_t;
+
+// reg - csr::neighbor_table::entry::mac_47_32
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bm 0xffff
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bp 0
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bw 16
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t mac :16;
+        uint32_t :16;
+    } f;
+    uint32_t w;
+} csr__neighbor_table__entry__mac_47_32_t;
+
+// reg - csr::neighbor_table::entry::mac_31_0
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bm 0xffffffff
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bp 0
+#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bw 32
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t mac :32;
+    } f;
+    uint32_t w;
+} csr__neighbor_table__entry__mac_31_0_t;
+
+// reg - csr::neighbor_table::entry::valid
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bm 0x1
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bp 0
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bw 1
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bm 0x2
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bp 1
+#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bw 1
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t valid :1;
+        uint32_t pending :1;
+        uint32_t :30;
+    } f;
+    uint32_t w;
+} csr__neighbor_table__entry__valid_t;
+
+// regfile - csr::neighbor_table::entry
+typedef struct __attribute__ ((__packed__)) {
+    csr__neighbor_table__entry__ip_t ip;
+    csr__neighbor_table__entry__mac_47_32_t mac_47_32;
+    csr__neighbor_table__entry__mac_31_0_t mac_31_0;
+    csr__neighbor_table__entry__valid_t valid;
+} csr__neighbor_table__entry_t;
+
+// regfile - csr::neighbor_table
+typedef struct __attribute__ ((__packed__)) {
+    csr__neighbor_table__entry_t entry[64];
+} csr__neighbor_table_t;
 
 // reg - csr::cryptokey_table::entry::local_mac_47_32
 #define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__MAC_bm 0xffff
@@ -1293,18 +1448,22 @@ typedef struct __attribute__ ((__packed__)) {
     csr__rtc_t rtc;
     uint8_t RESERVED_11c_13f[0x24];
     csr__flash_t flash;
-    uint8_t RESERVED_14c_3ff[0x2b4];
+    uint8_t RESERVED_14c_15f[0x14];
+    csr__dpe_drops_t dpe_drops;
+    csr__eth_ip_t eth_ip[4];
+    uint8_t RESERVED_180_7ff[0x680];
     csr__routing_table_t routing_table;
-    uint8_t RESERVED_800_1fff[0x1800];
+    csr__neighbor_table_t neighbor_table;
+    uint8_t RESERVED_1400_1fff[0xc00];
     csr__cryptokey_table_t cryptokey_table;
 } csr_t;
 
 // addrmap - wireguard
 typedef struct __attribute__ ((__packed__)) {
     wireguard__imem_t imem;
-    uint8_t RESERVED_10000_fffffff[0xfff0000];
+    uint8_t RESERVED_12000_fffffff[0xffee000];
     wireguard__dmem_t dmem;
-    uint8_t RESERVED_10010000_1fffffff[0xfff0000];
+    uint8_t RESERVED_1000e000_1fffffff[0xfff2000];
     csr_t csr;
 } wireguard_t;
 

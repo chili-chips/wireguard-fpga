@@ -49,6 +49,12 @@ for lineno,line in enumerate(infile):
 
 print("Length:", length)
 
+# the loader takes up to 65535 words (a 16-bit length); the image must fit
+# IMEM (soc_pkg.sv: IMEM_BYTES), or its end is lost
+from soc_mem import IMEM_BYTES
+if length * 4 > IMEM_BYTES or length > 0xFFFF:
+    raise SystemExit(f"Error: {length} words do not fit IMEM ({IMEM_BYTES // 4} words)")
+
 ot = ComPort.write(struct.pack('B', int(C_SOP)))         #Send C_SOP to FPGA
 print("SOP:   ", hex(C_SOP))
 

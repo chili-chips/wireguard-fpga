@@ -17,10 +17,16 @@ PKRDLRTL  = $(GENDIR)/
 PKRDLHTML = $(GENDIR)/html/
 PKRDLMD   = $(GENDIR)/$(RDLWGTOP).md
 
+# The CPU memories (imem, dmem) in the memory map: their sizes in words, from
+# the one place they are set, 1.hw/ip.infra/soc_pkg.sv (IMEM_BYTES, DMEM_BYTES)
+MEMSRC    = ../1.hw/ip.infra/soc_pkg.sv soc_mem.py
+MEMDEFS   = $(shell python3 -c "from soc_mem import *; print(f\"-D IMEM_WORDS={IMEM_BYTES // 4} -D DMEM_WORDS={DMEM_BYTES // 4}\")")
+
 all: $(PKRDLHDR) $(PKRDLTOP) rtl $(PKRDLHTML) $(PKRDLMD)
 
-$(PKRDLHDR): $(RDLSRC)
-	@peakrdl c-header $^ -b ltoh -o $@
+# each output also depends on the memory sizes (MEMSRC)
+$(PKRDLHDR): $(RDLSRC) $(MEMSRC)
+	@peakrdl c-header $< $(MEMDEFS) -b ltoh -o $@
 
 # csr_top.h: the struct of the SOC address map in csr.h, so csr_regs.h takes
 # the CSR base address from csr.h too
@@ -28,14 +34,14 @@ $(PKRDLTOP): MakefileCSR
 	@printf '%s\n' '#ifndef _CSR_TOP_H_' '#define _CSR_TOP_H_' \
 	               '#define CSR_TOP_T  $(RDLWGTOP)_t' '#endif' > $@
 
-rtl: $(RDLSRC)
-	@peakrdl regblock $^ -o $(GENDIR)/ --cpuif passthrough --top $(RDLCSRTOP)
+rtl: $(RDLSRC) $(MEMSRC)
+	@peakrdl regblock $< $(MEMDEFS) -o $(GENDIR)/ --cpuif passthrough --top $(RDLCSRTOP)
 
-$(PKRDLHTML): $(RDLSRC)
-	@peakrdl html $^ -o $@ --top $(RDLWGTOP)
+$(PKRDLHTML): $(RDLSRC) $(MEMSRC)
+	@peakrdl html $< $(MEMDEFS) -o $@ --top $(RDLWGTOP)
 
-$(PKRDLMD): $(RDLSRC)
-	@peakrdl markdown $^ -o $@ --top $(RDLWGTOP)
+$(PKRDLMD): $(RDLSRC) $(MEMSRC)
+	@peakrdl markdown $< $(MEMDEFS) -o $@ --top $(RDLWGTOP)
 
 # clean keeps the generated files: they are checked in (except html/), so builds need no
 # peakrdl. clean-all deletes them too; make -f MakefileCSR writes them again.

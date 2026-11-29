@@ -79,7 +79,9 @@ def main():
     ap.add_argument('--frames', type=int, default=5)
     ap.add_argument('--interval-us', type=int, default=1000)
     ap.add_argument('--src-mac', default='D8:9E:F3:88:7E:C3')
-    ap.add_argument('--dst-mac', default='90:32:4B:07:0B:D1')
+    # the device's eth1 (VUserMainPcap.cpp DEV_MAC_ETH1): it routes only
+    # frames sent to its port's MAC (#82), on to Node2 (90:32:4B:07:0B:D1)
+    ap.add_argument('--dst-mac', default='CC:BA:CA:CA:00:01')
     ap.add_argument('--src-ip',  default='192.168.25.8')
     ap.add_argument('--dst-ip',  default='192.168.152.1')
     ap.add_argument('--sport', type=int, default=40000)

@@ -45,10 +45,15 @@
 //   and muxing of data returned by the Slaves.
 //--------------------------------------------------------------------------
 // Address Decoding is as follows:
-//  0x1000_0000 - 0x1FFF_FFFF - DMEM. For 32kB DMEM, use ADDR_STACK=0x1000_8000
+//  0x1000_0000 - 0x1FFF_FFFF - DMEM (soc_pkg DMEM_BYTES, 56 KiB: the stack top at
+//                              DMEM_BASE + DMEM_BYTES, 0x1000_E000)
 //  0x2000_0000 - 0x3FFF_FFFF - CSR
 //
-//  This shows total allocation. Actual resources take much less, and alias
+//  This shows total allocation. Actual resources take much less: DMEM decodes
+//  its address up to the next power of two of its size. Past its end, below
+//  that (0x1000_E000 - 0x1000_FFFF), reads and writes are
+//  undefined (a write may be lost, or land anywhere in DMEM); only addresses
+//  above it alias into DMEM
 //==========================================================================
 
 module soc_fabric

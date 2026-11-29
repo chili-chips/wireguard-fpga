@@ -361,10 +361,13 @@ static void key_words(const uint8_t key[32], uint32_t w[8]) {
 
 // ---- console input ----
 
-// a prompt, then wait for the answer line
+static uint32_t net_ms(void);
+
+// a prompt, then wait for the answer line (the neighbors' clock, net_ms,
+// kept up meanwhile: an answer can take longer than its counter's wrap)
 static void ask(const char *prompt, char *buf) {
    uart_send(prompt);
-   while (!uart_recv(buf));
+   while (!uart_recv(buf)) net_ms();
 }
 
 static bool is_empty(const char *buf) { return buf[0] == '\n' || buf[0] == '\0'; }
@@ -501,24 +504,46 @@ static const cli_field_t ck_fields[] = {
 #define CK_WORDS  32  // words of a cryptokey table entry
 #define CK_KEYED  26  // the words up to the keys: the counters follow
 
-// the routing table entry: ip, mask, peer_idx, dst
+// the routing table entry: ip, mask, peer_idx, dst (and valid), gateway. A
+// free entry (valid 0, as after reset) matches no address
 static const cli_field_t rt_fields[] = {
    {"IP",                    "Destination IP address",                     0, F_IP,   0, 0, 0, 0},
    {"Mask",                  "Subnet mask",                                1, F_IP,   0, 0, 0, 0},
    {"Peer index",            " (0-63; a WireGuard peer if Encrypt is 1)",  2, F_PEER, 0, 0, 0, 63},
    {"Encrypt",               " (0/1: through the tunnel to the peer)",     2, F_DEC,  8, 0, 0, 1},
    {"Destination interface", " (0-7)",                                     3, F_IFC,  0, 0, 0, 7},
+   {"Gateway",               " (0.0.0.0: directly connected)",             4, F_IP,   0, 0, 0, 0},
+   {"Valid",                 " (0/1: 0 frees the entry)",                  3, F_DEC,  8, 0, 0, 1},
+};
+#define RT_WORDS  5  // the words of a routing table entry
+
+// the neighbor table entry: ip, mac (2 words), valid (1: valid, 2: pending,
+// asked for); then the firmware's port and age (s; of a valid one)
+static const cli_field_t nb_fields[] = {
+   {"IP",      NULL, 0, F_IP,  0, 0, 0, 0},
+   {"MAC",     NULL, 1, F_MAC, 0, 0, 0, 0},
+   {"Valid",   NULL, 3, F_DEC, 0, 0, 0, 3},
+   {"Port",    NULL, 4, F_IFC, 0, 0, 0, 7},
+   {"Age (s)", NULL, 5, F_DEC, 0, 0, 0, 0xFFFF},
 };
 
-// the network configuration, as net_words
+// the network configuration, as net_words: each port's address and subnet
+// mask (0.0.0.0: none), the MAC (port 1's; the others count up), the port
+// WireGuard listens on and its UDP port
 static const cli_field_t net_fields[] = {
-   {"IP address",        NULL,         0, F_IP,     0, 0, 0, 0},
-   {"Subnet mask",       NULL,         1, F_IP,     0, 0, 0, 0},
-   {"MAC address",       NULL,         2, F_MACGEN, 0, 0, 0, 0},
-   {"Default gateway",   NULL,         4, F_IP,     0, 0, 0, 0},
-   {"Default interface", " (0-7)",     5, F_IFC,    0, 0, 0, 7},
-   {"WireGuard port",    " (1-65535)", 6, F_DEC,    0, 0, 1, 0xFFFF},
+   {"eth1 IP address",  NULL,         0, F_IP,     0, 0, 0, 0},
+   {"eth1 subnet mask", NULL,         1, F_IP,     0, 0, 0, 0},
+   {"eth2 IP address",  NULL,         2, F_IP,     0, 0, 0, 0},
+   {"eth2 subnet mask", NULL,         3, F_IP,     0, 0, 0, 0},
+   {"eth3 IP address",  NULL,         4, F_IP,     0, 0, 0, 0},
+   {"eth3 subnet mask", NULL,         5, F_IP,     0, 0, 0, 0},
+   {"eth4 IP address",  NULL,         6, F_IP,     0, 0, 0, 0},
+   {"eth4 subnet mask", NULL,         7, F_IP,     0, 0, 0, 0},
+   {"MAC address",      NULL,         8, F_MACGEN, 0, 0, 0, 0},
+   {"WireGuard on eth", " (1-4)",    10, F_DEC,    0, 0, 1, 4},
+   {"WireGuard port",   " (1-65535)",11, F_DEC,    0, 0, 1, 0xFFFF},
 };
+#define NET_WORDS 12
 
 #define N_FIELDS(t)  ((int)(sizeof(t) / sizeof((t)[0])))
 
@@ -529,7 +554,8 @@ static_assert(offsetof(csr__cryptokey_table__entry_t, encrypt_key_255_224) == 4 
 static_assert(offsetof(csr__cryptokey_table__entry_t, decrypt_key_255_224) == 4 * 18, "csr.rdl");
 static_assert(offsetof(csr__cryptokey_table__entry_t, send_cnt_63_32) == 4 * CK_KEYED, "csr.rdl");
 static_assert(sizeof(csr__cryptokey_table__entry_t) == 4 * CK_WORDS, "csr.rdl");
-static_assert(offsetof(csr__routing_table__entry_t, dst) == 4 * 3, "csr.rdl");
+static_assert(offsetof(csr__routing_table__entry__stride20_t, gateway) == 4 * 4, "csr.rdl");
+static_assert(offsetof(csr__neighbor_table__entry_t, valid) == 4 * 3, "csr.rdl");
 
 // a CSR word by its byte address
 #ifdef VPROC
@@ -655,22 +681,151 @@ static void edit_fields(const cli_field_t *f, int n, uint32_t *v, char *buf) {
 // ---- network ----
 
 // The data plane takes IPv4 UDP to wg_ip:wg_port as WireGuard for this device:
-// the device's own address and its WireGuard listen port
+// the address of the port WireGuard listens on, and its listen port. Each
+// Ethernet port's MAC (csr.ethernet): what the data plane routes (a frame
+// to it) and the source of a packet routed to a neighbor out of it
+// and each port's address (csr.eth_ip): IPv4 to it goes to the CPU.
+// old: the configuration the data plane had (NULL at boot): the sessions
+// installed with it (cryptokey entries whose local MAC is a port's old one)
+// get the new local MAC, address and port, their peer tag kept, so their
+// packets do not leave with addresses the ingress filter no longer takes.
 // The DPE pauses while they change: no packet sees half of them. False: the
 // DPE did not drain, nothing written
-bool set_wg_addr(const net_config_t* config) {
+static void ck_write(int e, const uint32_t *v, int n);
+static uint32_t ck_addr(int n);
+bool set_wg_addr(const net_config_t* config, const net_config_t* old) {
+   uint32_t hi[NET_PORTS], lo[NET_PORTS], ohi[NET_PORTS], olo[NET_PORTS];
+   for (int k = 0; k < NET_PORTS; k++) {
+      uint8_t mac[6];
+      net_port_mac(config, (uint8_t)(DPE_ADDR_ETH_1 + k), mac);
+      mac_words(mac, &hi[k], &lo[k]);
+      if (old) {
+         net_port_mac(old, (uint8_t)(DPE_ADDR_ETH_1 + k), mac);
+         mac_words(mac, &ohi[k], &olo[k]);
+      }
+   }
    if (!dpe_pause()) return false;
-   CSR_REG32(dpe.wg_ip) = ip_word(config->ip);
+   CSR_REG32(dpe.wg_ip) = net_wg_ip(config);
    CSR_SET(dpe.wg_port, CSR__DPE__WG_PORT__PORT, config->wg_port);
+   for (int k = 0; k < NET_PORTS; k++) {
+      CSR_REG32(ethernet[k].mac_47_32) = hi[k];
+      CSR_REG32(ethernet[k].mac_31_0)  = lo[k];
+      CSR_REG32(eth_ip[k].ip) = net_port_ip(config, (uint8_t)(DPE_ADDR_ETH_1 + k));
+   }
+   // the installed sessions (local port set: entry 0 is never one)
+   for (int e = 1; old && e < WG_ENTRIES; e++) {
+      uint32_t v[4];
+      csr_read_words(ck_addr(e), v, 4);
+      if (v[3] == 0) continue;
+      for (int k = 0; k < NET_PORTS; k++) {
+         if (v[0] != ohi[k] || v[1] != olo[k]) continue;
+         v[0] = hi[k];
+         v[1] = lo[k];
+         v[2] = net_wg_ip(config);
+         v[3] = (v[3] & (uint32_t)CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG_bm) |
+                CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__PORT, config->wg_port);
+         ck_write(e, v, 4);
+         break;
+      }
+   }
    dpe_resume();
    return true;
 }
 
+// a gratuitous ARP out of each port in ports (bit k: port k + 1) that has
+// an address: its neighbors learn its MAC (at boot, after config network)
+static void garp_ports(unsigned ports) {
+   for (uint8_t k = 0; k < NET_PORTS; k++) {
+      if (((ports >> k) & 1) && net_garp(&net_config, &eth_packet_tx, (uint8_t)(DPE_ADDR_ETH_1 + k))) {
+         eth_send_packet(&eth_packet_tx);
+      }
+   }
+}
+
+// ---- the neighbor table (#82, network.c: the ARP cache) ----
+
+// the neighbors' clock: ms since boot from the cycle counter, monotonic (a
+// clock set does not move it; not scaled, unlike the WireGuard timers in
+// the end-to-end co-simulation). Called at least once a second (the main
+// loop), well within the counter's wrap (53 s at 80 MHz)
+static uint32_t net_ms(void) {
+   static uint32_t last, ms, rest;  // the cycles counted, in ms and the rest
+   const uint32_t  per_ms = CPU_FREQ_HZ / 1000u;
+   uint32_t        now = cycles(), d = now - last;
+   last = now;
+   ms += d / per_ms;
+   rest += d % per_ms;
+   if (rest >= per_ms) {
+      rest -= per_ms;
+      ms++;
+   }
+   return ms;
+}
+
+extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
+   uint32_t hi, lo;
+   mac_words(mac, &hi, &lo);
+   if (!dpe_pause()) return -1;
+   if (valid != NET_NBR_INVALID) {
+      CSR_REG32(neighbor_table.entry[e].ip)        = ip;
+      CSR_REG32(neighbor_table.entry[e].mac_47_32) = hi;
+      CSR_REG32(neighbor_table.entry[e].mac_31_0)  = lo;
+   }
+   CSR_REG32(neighbor_table.entry[e].valid) = (uint32_t)valid;
+   dpe_resume();
+   return 0;
+}
+
+// all entries invalid: after a reboot of the CPU alone the data plane may
+// still hold neighbors this firmware does not know (and would not age).
+// False: the DPE did not drain
+static bool nbr_reset(void) {
+   if (!dpe_pause()) return false;
+   for (int e = 0; e < NET_NBR_ENTRIES; e++) CSR_REG32(neighbor_table.entry[e].valid) = 0;
+   dpe_resume();
+   return true;
+}
+
+// routing table entry r is taken (valid): free ones match nothing
+static bool rt_valid(int r) {
+   return CSR_GET(routing_table.entry[r].dst, CSR__ROUTING_TABLE__ENTRY__DST__VALID) != 0;
+}
+
+extern "C" int net_hw_gateway(uint32_t ip) {
+   for (int r = 0; r < 64; r++) {
+      if (rt_valid(r) && CSR_REG32(routing_table.entry[r].gateway) == ip) return 1;
+   }
+   return 0;
+}
+
+// the data plane's route for dst (lkup_route_mem: the first taken entry
+// that matches), read on the CPU's port: out of an Ethernet port, not
+// encrypted
+extern "C" int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port) {
+   for (int r = 0; r < 64; r++) {
+      if (!rt_valid(r)) continue;
+      uint32_t mask = CSR_REG32(routing_table.entry[r].mask);
+      if ((dst & mask) != (CSR_REG32(routing_table.entry[r].ip) & mask)) continue;
+      uint32_t d  = CSR_GET(routing_table.entry[r].dst, CSR__ROUTING_TABLE__ENTRY__DST__DST);
+      uint32_t gw = CSR_REG32(routing_table.entry[r].gateway);
+      if (CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT) ||
+          d < DPE_ADDR_ETH_1 || d > DPE_ADDR_ETH_4) {
+         return 0;
+      }
+      *next_hop = gw ? gw : dst;
+      *port     = (uint8_t)d;
+      return 1;
+   }
+   return 0;  // no route: to the CPU
+}
+
 void init_network(net_config_t* config) {
+   // eth1 192.168.1.98/24, WireGuard on it; eth2 to eth4 without an address
    static const net_config_t def = {
-      {192, 168, 1, 98}, {255, 255, 255, 0}, {0xCC, 0xBA, 0xCA, 0xCA, 0x00, 0x01},
-      {192, 168, 1, 254}, 1, 0};
-   if (ip_word(config->ip) == 0) {
+      {{{192, 168, 1, 98}, {255, 255, 255, 0}}}, {0xCC, 0xBA, 0xCA, 0xCA, 0x00, 0x01},
+      DPE_ADDR_ETH_1, 0};
+   static const uint8_t no_mac[6] = {0};
+   if (memcmp(config->mac, no_mac, 6) == 0) {  // not set: the defaults
       uint16_t port = config->wg_port;
       *config = def;
       config->wg_port = port;
@@ -678,82 +833,119 @@ void init_network(net_config_t* config) {
    if (config->wg_port == 0) {
       config->wg_port = 51820;
    }
-   set_wg_addr(config);
+   for (int k = 0; !set_wg_addr(config, NULL); k++) {
+      if (k == 2) {
+         uart_send("Network: the DPE did not drain; address and port MACs not set\r\n");
+         break;
+      }
+   }
 }
 
 // the network configuration as words, for net_fields
-static void net_words(const net_config_t *c, uint32_t v[7]) {
-   v[0] = ip_word(c->ip);
-   v[1] = ip_word(c->sub_mask);
-   mac_words(c->mac, &v[2], &v[3]);
-   v[4] = ip_word(c->def_gw);
-   v[5] = c->def_if;
-   v[6] = c->wg_port;
+static void net_words(const net_config_t *c, uint32_t v[NET_WORDS]) {
+   for (int k = 0; k < NET_PORTS; k++) {
+      v[2 * k]     = ip_word(c->ifc[k].ip);
+      v[2 * k + 1] = ip_word(c->ifc[k].sub_mask);
+   }
+   mac_words(c->mac, &v[8], &v[9]);
+   v[10] = c->wg_ifc;
+   v[11] = c->wg_port;
 }
 
 void show_network(net_config_t* config) {
-   uint32_t v[7];
+   uint32_t v[NET_WORDS];
    net_words(config, v);
    uart_send("Network configuration:\r\n");
    show_fields(net_fields, N_FIELDS(net_fields), v, -1);
+   for (uint8_t k = 0; k < NET_PORTS; k++) {  // the ports' MACs
+      uint8_t mac[6];
+      net_port_mac(config, (uint8_t)(DPE_ADDR_ETH_1 + k), mac);
+      uart_send("  eth");
+      uart_send_dec(k + 1u);
+      uart_send(" MAC:          ");
+      uart_send_mac(mac);
+      uart_send("\r\n");
+   }
 }
 
 void config_network(net_config_t* config) {
-   char           buf[UART_RXBUF_SIZE];
-   uint32_t       v[7];
-   const uint32_t old_ip = ip_word(config->ip);  // the IP and port the DPE has
-   const uint16_t old_port = config->wg_port;
+   char               buf[UART_RXBUF_SIZE];
+   uint32_t           v[NET_WORDS];
+   const net_config_t old = *config;  // what the DPE has
 
    uart_send("Enter new network configuration:\r\n");
    net_words(config, v);
    edit_fields(net_fields, N_FIELDS(net_fields), v, buf);
-   word_ip(v[0], config->ip);
-   word_ip(v[1], config->sub_mask);
-   words_mac(v[2], v[3], config->mac);
-   word_ip(v[4], config->def_gw);
-   config->def_if  = (uint8_t)v[5];
-   config->wg_port = (uint16_t)v[6];
-   if (set_wg_addr(config)) {
-      uart_send("Network configuration updated.\r\n");
-   } else {
-      // the firmware keeps what the data plane uses
-      word_ip(old_ip, config->ip);
-      config->wg_port = old_port;
-      uart_send("Network configuration updated, but not the IP address and WireGuard port.\r\n");
+   // each port's address and mask (net_ifc_check)
+   for (int k = 0; k < NET_PORTS; k++) {
+      int bad = net_ifc_check(v[2 * k], v[2 * k + 1]);
+      if (bad) {
+         uart_send("Network configuration not updated: eth");
+         uart_send_dec((uint32_t)k + 1u);
+         uart_send(bad == 1 ? ": a subnet mask must be contiguous, and not 0.0.0.0 with an address.\r\n"
+                            : ": the address is its subnet's network or broadcast address.\r\n");
+         return;
+      }
    }
-
+   for (int k = 0; k < NET_PORTS; k++) {
+      word_ip(v[2 * k], config->ifc[k].ip);
+      word_ip(v[2 * k + 1], config->ifc[k].sub_mask);
+   }
+   words_mac(v[8], v[9], config->mac);
+   if (v[10] >= DPE_ADDR_ETH_1 && v[10] <= DPE_ADDR_ETH_4) config->wg_ifc = (uint8_t)v[10];
+   config->wg_port = (uint16_t)v[11];
+   if (!set_wg_addr(config, &old)) {
+      *config = old;  // the firmware keeps what the data plane uses
+      uart_send("Network configuration not updated: the DPE did not drain.\r\n");
+      return;
+   }
+   uart_send("Network configuration updated.\r\n");
+   if (net_wg_ip(config) == 0) uart_send("  (WireGuard's port has no IP address)\r\n");
+   // a port whose address, mask or MAC changed: a gratuitous ARP; neighbors
+   // no longer on their port's subnet forgotten
+   unsigned changed = 0;
+   for (int k = 0; k < NET_PORTS; k++) {
+      if (memcmp(&old.ifc[k], &config->ifc[k], sizeof(net_ifc_t)) != 0 ||
+          memcmp(old.mac, config->mac, 6) != 0) {
+         changed |= 1u << k;
+      }
+   }
+   garp_ports(changed);
+   if (net_nbr_recheck(config, &net_arp_cache) < 0) uart_send("  (neighbors not rechecked)\r\n");
    show_network(config);
 }
 
 // ---- routing table ----
 
-static void rt_read(int i, uint32_t v[4]) {
-   csr_read_words(CSR_ADDR(routing_table.entry[i]), v, 4);
+static void rt_read(int i, uint32_t v[RT_WORDS]) {
+   csr_read_words(CSR_ADDR(routing_table.entry[i]), v, RT_WORDS);
 }
 
 void show_routes_entry(int i) {
-   uint32_t v[4];
+   uint32_t v[RT_WORDS];
    rt_read(i, v);
    show_fields(rt_fields, N_FIELDS(rt_fields), v, i);
 }
 
-// The CPU reads the tables on a port of their own: no pause for reading
+// The CPU reads the tables on a port of their own: no pause for reading.
+// The taken entries (valid; free ones match nothing)
 void show_routes(void) {
    uart_send("Routing table:\r\n");
    for (int i = 0; i < 64; i++) {
-      show_routes_entry(i);
+      if (rt_valid(i)) show_routes_entry(i);
    }
 }
 
 // The prompts run with the DPE running; it pauses only for the writes
 void config_routes(void) {
    char     buf[UART_RXBUF_SIZE];
-   uint32_t e = 0, v[4];
+   uint32_t e = 0, v[RT_WORDS];
 
    uart_send("Enter new routing table entry:\r\n");
    ask("  Entry index (0-63) [0]: ", buf);
    str_parse_uint32(buf, &e, 0, 63);
    rt_read((int)e, v);
+   v[3] |= CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm;  // a free entry: taken, unless 0 is entered
 
    // a WireGuard peer (wg show) with Encrypt 1: the route follows its
    // sessions (#85), peer_idx = its current entry; else peer_idx as entered
@@ -774,13 +966,75 @@ void config_routes(void) {
    CSR_REG32(routing_table.entry[e].peer_idx) =
       CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX, hw_idx) |
       CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, encrypt);
-   CSR_SET(routing_table.entry[e].dst, CSR__ROUTING_TABLE__ENTRY__DST__DST, v[3]);
+   CSR_REG32(routing_table.entry[e].gateway) = v[4];
+   // dst and valid in one word, last: the entry takes part with all its fields
+   CSR_REG32(routing_table.entry[e].dst) =
+      v[3] & (CSR__ROUTING_TABLE__ENTRY__DST__DST_bm | CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm);
    dpe_resume();
    wg_route_set((int)e, wp ? (int)peer_idx : 0);
 
    uart_send("Routing table entry updated.\r\n");
 
    show_routes_entry((int)e);
+}
+
+// ---- neighbor table ----
+
+// the valid entries: the data plane's words, the firmware's port and age
+void show_neighbors(void) {
+   uint32_t v[6], now = net_ms();
+   uart_send("Neighbor table:\r\n");
+   for (int e = 0; e < NET_NBR_ENTRIES; e++) {
+      csr_read_words(CSR_ADDR(neighbor_table.entry[e]), v, 4);
+      if (!(v[3] & 3u)) continue;  // valid or pending
+      v[4] = net_arp_cache.e[e].port;
+      v[5] = (v[3] & NET_NBR_VALID) ? (now - net_arp_cache.e[e].seen) / 1000u : 0;
+      show_fields(nb_fields, N_FIELDS(nb_fields), v, e);
+   }
+}
+
+// ---- the data plane's drops (csr.dpe_drops) ----
+
+// the counters are free-running (they wrap at 2^32): shown as the frames
+// dropped since the last "clear drops" (or the data plane's reset)
+// The last: the firmware's own count of the frames it dropped for a next hop
+// off its port's subnet (no ARP: nobody to ask)
+#define N_DROPS 5
+static uint32_t drops_base[N_DROPS];
+
+static void drops_read(uint32_t d[N_DROPS]) {
+   d[0] = CSR_REG32(dpe_drops.l2);
+   d[1] = CSR_REG32(dpe_drops.pending);
+   d[2] = CSR_REG32(dpe_drops.src);
+   d[3] = CSR_REG32(dpe_drops.own);
+   d[4] = net_arp_cache.no_link;
+}
+
+static void cmd_show_drops(const char *) {
+   static const char *const why[N_DROPS] = {
+      "  Not sent to us (ingress):     ", "  To a pending neighbor:        ",
+      "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
+      "  CPU: next hop off its subnet: "};
+   uint32_t d[N_DROPS];
+   drops_read(d);
+   uart_send("Frames the data plane dropped:\r\n");
+   for (int k = 0; k < N_DROPS; k++) {
+      uart_send(why[k]);
+      uart_send_dec(d[k] - drops_base[k]);
+      uart_send("\r\n");
+   }
+}
+
+static void cmd_clear_drops(const char *) { drops_read(drops_base); }
+
+// "neighbor clear <entry>": forget one (the next packet to it asks again)
+static void neighbor_clear(const char *arg) {
+   uint32_t e = 0;
+   if (*arg != ' ' || !str_parse_uint32(arg + 1, &e, 0, NET_NBR_ENTRIES - 1)) {
+      uart_send("  Usage: neighbor clear <entry 0-63>\r\n");
+   } else {
+      uart_send(net_nbr_clear(&net_arp_cache, (int)e) == 0 ? "  Cleared.\r\n" : "  Not cleared.\r\n");
+   }
 }
 
 // ---- cryptokey table ----
@@ -857,8 +1111,10 @@ extern "C" int wg_hw_install(int n, const wg_install_t *in) {
    uint32_t v[CK_WORDS] = {0};  // the counters 0
    int      rc = -1;
    if (in) {
-      mac_words(net_config.mac, &v[0], &v[1]);
-      v[2] = ip_word(net_config.ip);
+      uint8_t mac[6];  // the MAC of the port the peer's endpoint is on
+      net_port_mac(&net_config, in->remote.ifc, mac);
+      mac_words(mac, &v[0], &v[1]);
+      v[2] = net_wg_ip(&net_config);
       v[3] = CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__PORT, net_config.wg_port) |
              CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, in->tag);
       v[4] = in->local_id;
@@ -884,7 +1140,7 @@ static void udp_send(const wg_endpoint_t *dst, const uint8_t *data, uint32_t len
    uint8_t *f = eth_packet_tx.payload;
    uint32_t ip_len = 20 + 8 + len;
    memcpy(f, dst->mac, 6);
-   memcpy(f + 6, net_config.mac, 6);
+   net_port_mac(&net_config, dst->ifc, f + 6);  // out of the endpoint's port
    f[12] = 0x08; f[13] = 0x00;
    uint8_t *ip = f + 14;
    memset(ip, 0, 20);
@@ -893,7 +1149,7 @@ static void udp_send(const wg_endpoint_t *dst, const uint8_t *data, uint32_t len
    ip[6] = 0x40;                       // DF
    ip[8] = 64;                         // TTL
    ip[9] = 17;                         // UDP
-   memcpy(ip + 12, net_config.ip, 4);
+   word_ip(net_wg_ip(&net_config), ip + 12);  // from the address WireGuard listens on
    memcpy(ip + 16, dst->ip, 4);
    uint16_t c = net_calculate_checksum(ip, 20);
    ip[10] = (uint8_t)(c >> 8); ip[11] = (uint8_t)c;
@@ -991,7 +1247,7 @@ static bool wg_udp_rx(const eth_raw_packet_t *pkt, uint8_t debug) {
    uint32_t ip_len = ((uint32_t)ip[2] << 8) | ip[3];
    if (ip_len < 28 || ip_len > pkt->len - 14) return false;
    if (net_calculate_checksum(ip, 20) != 0 || (ip[6] & 0x3F) != 0 || ip[7] != 0) return false;
-   if (memcmp(ip + 16, net_config.ip, 4) != 0) return false;
+   if (ip_word(ip + 16) != net_wg_ip(&net_config)) return false;
    uint16_t dport = (uint16_t)((udp[2] << 8) | udp[3]);
    uint32_t ulen  = ((uint32_t)udp[4] << 8) | udp[5];
    if (dport != net_config.wg_port || ulen < 8 || ulen > ip_len - 20) return false;
@@ -1349,6 +1605,7 @@ static void cmd_show_network(const char *)    { show_network(&net_config); }
 static void cmd_config_network(const char *)  { config_network(&net_config); }
 static void cmd_show_routes(const char *)     { show_routes(); }
 static void cmd_config_routes(const char *)   { config_routes(); }
+static void cmd_show_nb(const char *)         { show_neighbors(); }
 static void cmd_show_ck(const char *)         { show_cryptokeys(); }
 static void cmd_config_ck(const char *)       { config_cryptokeys(); }
 static void cmd_wg_key(const char *)          { wg_cli_key(); }
@@ -1387,6 +1644,10 @@ static const struct {
    {"config network",        "Configure network settings",                      cmd_config_network},
    {"show routes",           "Show routing table",                              cmd_show_routes},
    {"config routes",         "Configure routing table entry",                   cmd_config_routes},
+   {"show neighbors",        "Show neighbor table (ARP cache)",                 cmd_show_nb},
+   {"neighbor clear <e>",    "Forget a neighbor (its next packet: an ARP)",     neighbor_clear},
+   {"show drops",            "Frames the data plane dropped, by reason",        cmd_show_drops},
+   {"clear drops",           "Count the drops from 0 again",                    cmd_clear_drops},
    {"show cryptokeys",       "Show cryptokey table",                            cmd_show_ck},
    {"config cryptokeys",     "Configure cryptokey table entry",                 cmd_config_ck},
    {"wg key",                "Set or make our WireGuard private key",           cmd_wg_key},
@@ -1471,6 +1732,13 @@ int main(void) {
       uart_send("Clock: no flash, starts at 2026-01-01 (clock set)\r\n");
    }
    init_network(&net_config);
+   for (int k = 0; !nbr_reset(); k++) {
+      if (k == 2) {
+         uart_send("Neighbors: the DPE did not drain; old entries may stay (show neighbors)\r\n");
+         break;
+      }
+   }
+   garp_ports(0xF);    // each port's address and MAC, to its neighbors
    wg_session_init();  // no key yet: wg key
    show_network(&net_config);
 
@@ -1488,6 +1756,18 @@ int main(void) {
       // rekeys, retransmits, keepalives, keys rejected. Never blocks (a
       // handshake initiation: 2 X25519)
       if (wg_session_timers()) stack_scrub();
+      // the neighbors' ages (#82), once a second: a few asked again, others
+      // forgotten
+      static uint32_t nbr_tick;
+      if (cycles() - nbr_tick >= CPU_FREQ_HZ) {
+         nbr_tick = cycles();
+         for (int k = 0; k < NET_NBR_AGE_ASKS &&
+                         net_nbr_age(&net_config, &net_arp_cache, &eth_packet_tx, net_ms());
+              k++) {
+            eth_send_packet(&eth_packet_tx);
+            debug_packet(">>", NET_PROTO_ARP, eth_packet_tx.len);
+         }
+      }
       // Receive Ethernet packet for CPU FIFO
       if (eth_receive_packet(&eth_packet_rx)) {
          bool consumed = false;  // a WireGuard handshake: not forwarded below
@@ -1500,7 +1780,8 @@ int main(void) {
             case NET_PROTO_UNKNOWN:
                break;
             case NET_PROTO_ARP:
-               reply = net_process_arp(&net_config, &net_arp_cache, &eth_packet_rx, &eth_packet_tx);
+               reply = net_process_arp(&net_config, &net_arp_cache, &eth_packet_rx, &eth_packet_tx,
+                                       net_ms());
                break;
             case NET_PROTO_ICMP:
                reply = net_process_icmp(&net_config, &eth_packet_rx, &eth_packet_tx);
@@ -1509,18 +1790,23 @@ int main(void) {
                consumed = wg_udp_rx(&eth_packet_rx, debug_enabled);
                break;
          }
+         // not for us, routed out of a port: the data plane had no MAC for
+         // its next hop (#82). Dropped; an ARP request for it goes out
+         if (!consumed && !reply) {
+            uint8_t miss = net_nbr_miss(&net_config, &net_arp_cache, &eth_packet_rx,
+                                        &eth_packet_tx, net_ms());
+            consumed = miss != 0;
+            reply    = miss == 2;
+            if (reply) protocol = NET_PROTO_ARP;
+         }
          if (reply) {
             eth_send_packet(&eth_packet_tx);
             debug_packet(">>", protocol, eth_packet_tx.len);
          }
 
-         if (consumed) {
-            // answered (or dropped) by the WireGuard handshake
-         } else if (eth_packet_rx.src == DPE_ADDR_ETH_1 || eth_packet_rx.src == DPE_ADDR_ETH_2) {
-            eth_packet_rx.dst = eth_packet_rx.src == DPE_ADDR_ETH_1 ? DPE_ADDR_ETH_2 : DPE_ADDR_ETH_1;
-            eth_packet_rx.bypass_all = 1;
-            eth_send_packet(&eth_packet_rx);
-         }
+         // the rest ends here: the data plane routes (#82), the CPU does not
+         // bridge ports
+         (void)consumed;
          stack_scrub();
       } else {
          CSR_RMW(gpio, CSR__GPIO__LED2, 0);

@@ -38,7 +38,7 @@ module soc_cpu
   import soc_pkg::*;
 #(
     parameter logic [31:0] ADDR_RESET     = 32'h0000_0000,
-    parameter int          NUM_WORDS_IMEM = 8192
+    parameter int          NUM_WORDS_IMEM = IMEM_WORDS
 ) (
     soc_if.MST       bus,
 

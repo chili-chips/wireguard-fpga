@@ -57,6 +57,10 @@ extern "C" {
 #include "PcapIO.h"
 #include "PcapReplay.h"
 
+extern "C" {
+#include "mem.h"
+}
+
 using pcapreplay::Manager;
 using RxRecorderCtx = pcapreplay::Manager::RxRecorderCtx;
 
@@ -111,6 +115,25 @@ static void WaitFlowDone(udpIpPg &pUdp, const std::atomic<bool> &tx_done,
 #define NODE4_IPV4_ADDR  0xc0a80104        // 192.168.1.4
 #define NODE4_UDP_PORT   0x0501            // UDP port 1281
 
+// The device: the replayed frames' destination MAC, the MAC of the port each
+// node sends to (the data plane routes only frames sent to it, #82;
+// models/bfm_uart.sv writes them as the firmware does: eth1's, then + 1 a
+// port). It sends them on to the receiver's MAC (its neighbor entry)
+#define DEV_MAC_ETH1     0xCCBACACA0001ULL  // CC:BA:CA:CA:00:01
+#define DEV_MAC_ETH3     0xCCBACACA0003ULL  // CC:BA:CA:CA:00:03
+
+// Set to 1 in the shared mem_model memory by models/bfm_uart.sv once its
+// UART bus writes have filled the routing and neighbor tables (as in
+// VUserMainUdp.cpp)
+#define ROUTES_DONE_ADDR 0x50001000ULL
+#define SHARED_MEM_NODE  0
+
+static void waitRoutes(udpIpPg& pUdp, uint32_t node) {
+    VPrint("Node%u: waiting for the routes (models/bfm_uart.sv)...\n", node);
+    while (ReadRamWord(ROUTES_DONE_ADDR, 1, SHARED_MEM_NODE) == 0) pUdp.UdpVpSendIdle(100);
+    VPrint("Node%u: routes in\n", node);
+}
+
 static constexpr uint64_t NODE1_INIT_TICKS  = 1;
 static constexpr uint64_t NODE3_INIT_TICKS  = 1;
 static constexpr uint64_t NODE1_INIT_NS     = NODE1_INIT_TICKS * pcapreplay::GMII_TICK_NS;
@@ -122,6 +145,7 @@ static constexpr uint64_t NODE3_INIT_NS     = NODE3_INIT_TICKS * pcapreplay::GMI
 extern "C" void VUserMain1(void) {
     VPrint("Node1: PCAP replay init\n");
     udpIpPg pUdp(1, NODE1_IPV4_ADDR, NODE1_MAC_ADDR, NODE1_UDP_PORT);
+    waitRoutes(pUdp, 1);
 
     // Small initial idle to let the system settle
     for (uint64_t i = 0; i < NODE1_INIT_TICKS; ++i) {
@@ -141,7 +165,7 @@ extern "C" void VUserMain1(void) {
     if (!merge2p.empty() && merge2p != "0")
         g_merge_node2.init(merge2p);
     Manager::ReplayPcap(pUdp, in1.c_str(), rewrite,
-                        NODE1_MAC_ADDR, NODE2_MAC_ADDR,
+                        NODE1_MAC_ADDR, DEV_MAC_ETH1,  // to Node2, routed by the device
                         NODE1_IPV4_ADDR, NODE2_IPV4_ADDR,
                         (uint16_t)NODE2_UDP_PORT,
                         &tx1,
@@ -188,6 +212,7 @@ extern "C" void VUserMain2(void) {
 extern "C" void VUserMain3(void) {
     VPrint("Node3: PCAP replay init\n");
     udpIpPg pUdp(3, NODE3_IPV4_ADDR, NODE3_MAC_ADDR, NODE3_UDP_PORT);
+    waitRoutes(pUdp, 3);
 
     for (uint64_t i = 0; i < NODE3_INIT_TICKS; ++i) {
         pUdp.UdpVpSendIdle(1); // ~2ms
@@ -206,7 +231,7 @@ extern "C" void VUserMain3(void) {
     if (!merge4p.empty() && merge4p != "0")
         g_merge_node4.init(merge4p);
     Manager::ReplayPcap(pUdp, in3.c_str(), rewrite,
-                        NODE3_MAC_ADDR, NODE4_MAC_ADDR,
+                        NODE3_MAC_ADDR, DEV_MAC_ETH3,  // to Node4, routed by the device
                         NODE3_IPV4_ADDR, NODE4_IPV4_ADDR,
                         (uint16_t)NODE4_UDP_PORT,
                         &tx3,

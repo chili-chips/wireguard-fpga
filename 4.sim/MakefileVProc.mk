@@ -26,7 +26,10 @@ CPU              = vproc
 # verilator, or janushdl (jhdl, 0.21 or later): it loads the same DPI-C
 # models as a shared library (--sv-lib) and compiles the HDL at each run
 SIM              = verilator
-TIMEOUTUS        = 10000
+# the firmware boots in about 16 ms (the flash scan and its first mark, then
+# its first prompt), after which bfm_uart writes the routes: the UDP tests
+# end at about 20 ms
+TIMEOUTUS        = 50000
 DISABLE_SIM_CTRL = 1
 # BUILD=ISS only. 1: bus credit and no fetch/load wait states (as openPCIE),
 # for the measured eduBOS5 table (rv32_timing_config.h): the ISS then ends
@@ -490,7 +493,7 @@ help:
 	@$(info $(SPC) $(SPC) BUILD:            Select build type from DEFAULT or ISS (default DEFAULT))
 	@$(info $(SPC) $(SPC) CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc))
 	@$(info $(SPC) $(SPC) SIM:              verilator or janushdl; janushdl has the run target only (default verilator))
-	@$(info $(SPC) $(SPC) TIMEOUTUS:        Test bench timeout period in microseconds (default 10000))
+	@$(info $(SPC) $(SPC) TIMEOUTUS:        Test bench timeout period in microseconds (default 50000))
 	@$(info $(SPC) $(SPC) DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled))
 	@$(info $(SPC) $(SPC) ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1))
 	@$(info $(SPC) $(SPC) UART_TICK_CLKS:     UART time base in clocks-1; 7 = 10x the hardware speed, 79 = hardware (default 7))

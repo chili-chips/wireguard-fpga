@@ -27,6 +27,12 @@ except Exception as e:
 
 print(f"Bin file size: {len(bin_contents)} bytes")
 
+# the image must fit IMEM (soc_pkg.sv: IMEM_BYTES); the linker checks it too
+from soc_mem import IMEM_BYTES
+if len(bin_contents) > IMEM_BYTES:
+    print(f"Error: the image ({len(bin_contents)} bytes) is bigger than IMEM ({IMEM_BYTES} bytes)")
+    sys.exit(-1)
+
 
 hex_values = []
 while len(bin_contents) != 0:

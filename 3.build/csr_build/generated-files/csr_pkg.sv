@@ -319,10 +319,55 @@ package csr_pkg;
     } csr__flash__in_t;
 
     typedef struct {
+        logic incr;
+    } csr__dpe_drops__l2__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__l2__count__in_t count;
+    } csr__dpe_drops__l2__in_t;
+
+    typedef struct {
+        logic incr;
+    } csr__dpe_drops__pending__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__pending__count__in_t count;
+    } csr__dpe_drops__pending__in_t;
+
+    typedef struct {
+        logic incr;
+    } csr__dpe_drops__src__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__src__count__in_t count;
+    } csr__dpe_drops__src__in_t;
+
+    typedef struct {
+        logic incr;
+    } csr__dpe_drops__own__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__own__count__in_t count;
+    } csr__dpe_drops__own__in_t;
+
+    typedef struct {
+        csr__dpe_drops__l2__in_t l2;
+        csr__dpe_drops__pending__in_t pending;
+        csr__dpe_drops__src__in_t src;
+        csr__dpe_drops__own__in_t own;
+    } csr__dpe_drops__in_t;
+
+    typedef struct {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__routing_table__external__in_t;
+
+    typedef struct {
+        logic rd_ack;
+        logic [31:0] rd_data;
+        logic wr_ack;
+    } csr__neighbor_table__external__in_t;
 
     typedef struct {
         logic rd_ack;
@@ -340,7 +385,9 @@ package csr_pkg;
         csr__trng__in_t trng;
         csr__rtc__in_t rtc;
         csr__flash__in_t flash;
+        csr__dpe_drops__in_t dpe_drops;
         csr__routing_table__external__in_t routing_table;
+        csr__neighbor_table__external__in_t neighbor_table;
         csr__cryptokey_table__external__in_t cryptokey_table;
     } csr__in_t;
 
@@ -680,12 +727,32 @@ package csr_pkg;
     } csr__flash__out_t;
 
     typedef struct {
+        logic [31:0] value;
+    } csr__eth_ip__ip__ip__out_t;
+
+    typedef struct {
+        csr__eth_ip__ip__ip__out_t ip;
+    } csr__eth_ip__ip__out_t;
+
+    typedef struct {
+        csr__eth_ip__ip__out_t ip;
+    } csr__eth_ip__out_t;
+
+    typedef struct {
+        logic req;
+        logic [10:0] addr;
+        logic req_is_wr;
+        logic [31:0] wr_data;
+        logic [31:0] wr_biten;
+    } csr__routing_table__external__out_t;
+
+    typedef struct {
         logic req;
         logic [9:0] addr;
         logic req_is_wr;
         logic [31:0] wr_data;
         logic [31:0] wr_biten;
-    } csr__routing_table__external__out_t;
+    } csr__neighbor_table__external__out_t;
 
     typedef struct {
         logic req;
@@ -706,7 +773,9 @@ package csr_pkg;
         csr__trng__out_t trng;
         csr__rtc__out_t rtc;
         csr__flash__out_t flash;
+        csr__eth_ip__out_t eth_ip[4];
         csr__routing_table__external__out_t routing_table;
+        csr__neighbor_table__external__out_t neighbor_table;
         csr__cryptokey_table__external__out_t cryptokey_table;
     } csr__out_t;
 endpackage

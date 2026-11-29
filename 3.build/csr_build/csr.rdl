@@ -852,7 +852,76 @@ addrmap csr {
       } status;
    } flash @ 0x0140;
 
-   // 0x014C to 0x03FF: free
+   regfile dpe_drops {
+      name = "csr.dpe_drops";
+      desc = "Frames the egress lookup (lkup_egress) dropped, by reason: free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)";
+
+      reg {
+         name = "csr.dpe_drops.l2";
+         desc = "In from an Ethernet port to another host's MAC (the ingress filter: a router takes only what is sent to it), or decrypted with a group or foreign outer destination";
+
+         field {
+            name = "csr.dpe_drops.l2.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } l2;
+
+      reg {
+         name = "csr.dpe_drops.pending";
+         desc = "To a next hop whose neighbor entry is pending (the CPU asked for its MAC, no answer yet)";
+
+         field {
+            name = "csr.dpe_drops.pending.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } pending;
+
+      reg {
+         name = "csr.dpe_drops.src";
+         desc = "Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel)";
+
+         field {
+            name = "csr.dpe_drops.src.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } src;
+
+      reg {
+         name = "csr.dpe_drops.own";
+         desc = "Decrypted for one of this device's own addresses (eth_ip): the device serves nothing through the tunnel, and its answer would leave in the clear";
+
+         field {
+            name = "csr.dpe_drops.own.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } own;
+   } dpe_drops @ 0x0160;
+
+   regfile eth_ip {
+      name = "csr.eth_ip[0..3]";
+      desc = "Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say";
+
+      reg {
+         name = "csr.eth_ip[0..3].ip";
+         desc = "Port k + 1's IPv4 address; 0 (the reset value): none";
+
+         field {
+            name = "csr.eth_ip[0..3].ip.ip[31:0]";
+            sw = rw;
+            hw = r;
+         } ip[31:0] = 0;
+      } ip;
+   } eth_ip[4] @ 0x0170;
+
+   // 0x0180 to 0x07FF: free
 
    external regfile routing_table {
       name = "csr.routing_table";
@@ -911,9 +980,93 @@ addrmap csr {
                sw = rw;
                hw = r;
             } dst[2:0];
+
+            field {
+               name = "csr.routing_table.entry[0..63].dst.valid";
+               desc = "1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address";
+               sw = rw;
+               hw = r;
+            } valid[8:8] = 0;
          } dst;
-      } entry[64];
-   } routing_table @ 0x0400;
+
+         reg {
+            name = "csr.routing_table.entry[0..63].gateway";
+            desc = "Next Hop";
+
+            field {
+               name = "csr.routing_table.entry[0..63].gateway.ip[31:0]";
+               desc = "IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination";
+               sw = rw;
+               hw = r;
+            } ip[31:0];
+         } gateway;
+      } entry[64] += 0x20;  // 8 words: entry = addr[10:5], word = addr[4:2]
+   } routing_table @ 0x0800;  // external: aligned to its size
+
+   external regfile neighbor_table {
+      name = "csr.neighbor_table";
+      desc = "Neighbor Table: the MACs of the next hops (an ARP cache); a neighbor is in entry IPv4 address bits 5:0";
+
+      regfile entry {
+         name = "csr.neighbor_table.entry[0..63]";
+         desc = "Neighbor Table Entry";
+
+         reg {
+            name = "csr.neighbor_table.entry[0..63].ip";
+            desc = "IP Address";
+
+            field {
+               name = "csr.neighbor_table.entry[0..63].ip.ip[31:0]";
+               desc = "IPv4 address of the neighbor; its bits 5:0 are the entry";
+               sw = rw;
+               hw = r;
+            } ip[31:0];
+         } ip;
+
+         reg {
+            name = "csr.neighbor_table.entry[0..63].mac_47_32";
+            desc = "Neighbor MAC Address";
+
+            field {
+               name = "csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]";
+               desc = "Neighbor MAC Address (upper word)";
+               sw = rw;
+               hw = r;
+            } mac[15:0];
+         } mac_47_32;
+
+         reg {
+            name = "csr.neighbor_table.entry[0..63].mac_31_0";
+            desc = "Neighbor MAC Address";
+
+            field {
+               name = "csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]";
+               desc = "Neighbor MAC Address (lower word)";
+               sw = rw;
+               hw = r;
+            } mac[31:0];
+         } mac_31_0;
+
+         reg {
+            name = "csr.neighbor_table.entry[0..63].valid";
+            desc = "Entry Valid";
+
+            field {
+               name = "csr.neighbor_table.entry[0..63].valid.valid";
+               desc = "1: the entry holds a neighbor; 0 (after reset): empty";
+               sw = rw;
+               hw = r;
+            } valid[0:0];
+
+            field {
+               name = "csr.neighbor_table.entry[0..63].valid.pending";
+               desc = "1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again";
+               sw = rw;
+               hw = r;
+            } pending[1:1];
+         } valid;
+      } entry[64] += 0x10;  // 4 words: entry = addr[9:4], word = addr[3:2]
+   } neighbor_table @ 0x1000;
 
    external regfile cryptokey_table {
       name = "csr.cryptokey_table";
@@ -1305,14 +1458,14 @@ addrmap wireguard {
    external mem imem {
       name = "imem";
       desc = "CPU Program Memory";
-      mementries = 16384;
+      mementries = `IMEM_WORDS;  // MakefileCSR: from soc_pkg.sv, IMEM_BYTES / 4
       memwidth = 32;
    } imem @ 0x0000_0000;
 
    external mem dmem {
       name = "dmem";
       desc = "CPU Data Memory";
-      mementries = 16384;
+      mementries = `DMEM_WORDS;  // MakefileCSR: from soc_pkg.sv, DMEM_BYTES / 4
       memwidth = 32;
    } dmem @ 0x1000_0000;
 

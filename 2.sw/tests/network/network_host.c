@@ -1,0 +1,470 @@
+// SPDX-FileCopyrightText: 2026 Chili.CHIPS
+//
+// SPDX-License-Identifier: BSD-3-Clause
+
+// Host test of 2.sw/app/network.c: the ports as interfaces (an address,
+// subnet and MAC each: ARP, ICMP, the source of what the device sends) and
+// the ARP cache, the data plane's neighbor table (#82). The platform
+// (net_hw_*) is faked: the neighbor entries it would write and the routes it
+// would read are kept here.
+#include <stdio.h>
+#include <string.h>
+#include "network.h"
+
+static int fails, checks;
+static void check(const char *what, int ok) {
+    checks++;
+    if (!ok) { fprintf(stderr, "FAIL %s\n", what); fails++; }
+}
+
+// ---- the fake platform ----
+static struct { uint32_t ip; uint8_t mac[6]; int valid; } hw[NET_NBR_ENTRIES];
+static int hw_writes, hw_busy;
+int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
+    if (hw_busy) return -1;
+    hw_writes++;
+    if (valid) {
+        hw[e].ip = ip;
+        memcpy(hw[e].mac, mac, 6);
+    }
+    hw[e].valid = valid;
+    return 0;
+}
+// 10.0.0.0/8 via 192.168.2.1 out of port 1; 192.168.2.0/24 on port 1,
+// 192.168.1.0/24 on port 2; 172.20.0.0/16 out of port 3 (no address);
+// 172.16.0.0/12 encrypted; the rest to the CPU
+static int net_route_calls;
+int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port) {
+    net_route_calls++;
+    if ((dst >> 24) == 10)                  { *next_hop = 0xC0A80201u; *port = 1; return 1; }
+    if ((dst & 0xFFFFFF00u) == 0xC0A80200u) { *next_hop = dst;         *port = 1; return 1; }
+    if ((dst & 0xFFFFFF00u) == 0xC0A80100u) { *next_hop = dst;         *port = 2; return 1; }
+    if ((dst >> 28) == 0xE)                 { *next_hop = dst;         *port = 2; return 1; }
+    if ((dst >> 16) == 0xAC14u)             { *next_hop = dst;         *port = 3; return 1; }
+    return 0;
+}
+// 192.168.2.1, the 10/8 route's gateway
+int net_hw_gateway(uint32_t ip) { return ip == 0xC0A80201u; }
+
+// port 1: 192.168.2.98/24, port 2: 192.168.1.98/24, ports 3 and 4: none;
+// WireGuard on port 1
+static net_config_t    cfg = {{{{192, 168, 2, 98}, {255, 255, 255, 0}},
+                               {{192, 168, 1, 98}, {255, 255, 255, 0}}},
+                              {0xCC, 0xBA, 0xCA, 0xCA, 0x00, 0x01}, 1, 51820};
+static net_arp_cache_t cache;
+static eth_raw_packet_t rx, tx;
+
+static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+// an ARP (oper 1 request, 2 reply) from sha/spa for tpa, in on port
+static void arp(int oper, const uint8_t sha[6], uint32_t spa, uint32_t tpa, uint8_t port) {
+    uint8_t *f = rx.payload;
+    memset(&rx, 0, sizeof(rx));
+    memcpy(f, oper == 1 ? BCAST : cfg.mac, 6);
+    memcpy(f + 6, sha, 6);
+    f[12] = 0x08; f[13] = 0x06;
+    const uint8_t h[8] = {0, 1, 8, 0, 6, 4, 0, (uint8_t)oper};
+    memcpy(f + 14, h, 8);
+    memcpy(f + 22, sha, 6);
+    for (int k = 0; k < 4; k++) f[28 + k] = (uint8_t)(spa >> (24 - 8 * k));
+    for (int k = 0; k < 4; k++) f[38 + k] = (uint8_t)(tpa >> (24 - 8 * k));
+    rx.len = 60;
+    rx.src = port;
+}
+
+// an IPv4 frame to dst, in on port
+static void ipv4(uint32_t dst, uint8_t port) {
+    uint8_t *f = rx.payload;
+    memset(&rx, 0, sizeof(rx));
+    f[12] = 0x08; f[13] = 0x00; f[14] = 0x45;
+    for (int k = 0; k < 4; k++) f[30 + k] = (uint8_t)(dst >> (24 - 8 * k));
+    rx.len = 64;
+    rx.src = port;
+}
+
+static uint32_t word_at(const uint8_t *p) {
+    return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+}
+
+// port's MAC: cfg.mac, its last byte + (port - 1)
+static void mac_of(uint8_t port, uint8_t m[6]) {
+    memcpy(m, cfg.mac, 6);
+    m[5] = (uint8_t)(m[5] + port - 1);
+}
+
+// tx is an ARP request for ip out of port, from that port's MAC and address
+static int is_request(uint32_t ip, uint8_t port) {
+    const uint8_t *f = tx.payload;
+    uint8_t m[6];
+    mac_of(port, m);
+    return tx.dst == port && tx.bypass_all && tx.len == 60 && memcmp(f, BCAST, 6) == 0 &&
+           memcmp(f + 6, m, 6) == 0 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1 &&
+           memcmp(f + 22, m, 6) == 0 && word_at(f + 28) == net_port_ip(&cfg, port) &&
+           word_at(f + 38) == ip;
+}
+
+// an ICMP echo request to dst from 192.168.1.5 (its MAC A), in on port
+static void echo(uint32_t dst, uint8_t port, const uint8_t mac[6]) {
+    uint8_t *f = rx.payload;
+    memset(&rx, 0, sizeof(rx));
+    memcpy(f, cfg.mac, 6);
+    memcpy(f + 6, mac, 6);
+    f[12] = 0x08; f[13] = 0x00;
+    uint8_t *ip = f + 14;
+    ip[0] = 0x45; ip[3] = 28 + 8; ip[8] = 64; ip[9] = 1;
+    for (int k = 0; k < 4; k++) ip[12 + k] = (uint8_t)(0xC0A80105u >> (24 - 8 * k));
+    for (int k = 0; k < 4; k++) ip[16 + k] = (uint8_t)(dst >> (24 - 8 * k));
+    uint16_t c = net_calculate_checksum(ip, 20);
+    ip[10] = (uint8_t)(c >> 8); ip[11] = (uint8_t)c;
+    uint8_t *icmp = ip + 20;
+    icmp[0] = 8; icmp[4] = 0x12; icmp[6] = 0x34;
+    for (int k = 8; k < 16; k++) icmp[k] = (uint8_t)k;
+    c = net_calculate_checksum(icmp, 16);
+    icmp[2] = (uint8_t)(c >> 8); icmp[3] = (uint8_t)c;
+    rx.len = 14 + 36 < 60 ? 60 : 14 + 36;
+    rx.src = port;
+}
+
+static int learnt(uint32_t ip, const uint8_t mac[6]) {
+    int e = (int)(ip & 63);
+    return hw[e].valid == NET_NBR_VALID && hw[e].ip == ip && memcmp(hw[e].mac, mac, 6) == 0 &&
+           cache.e[e].valid == NET_NBR_VALID && cache.e[e].ip == ip;
+}
+
+// entry ip[5:0] pending for ip, here and in the data plane
+static int pending(uint32_t ip) {
+    int e = (int)(ip & 63);
+    return hw[e].valid == NET_NBR_PENDING && hw[e].ip == ip &&
+           cache.e[e].valid == NET_NBR_PENDING && cache.e[e].ip == ip;
+}
+
+int main(void) {
+    const uint8_t A[6] = {0x02, 0, 0, 0, 0, 0x0A}, A2[6] = {0x02, 0, 0, 0, 0, 0xA2};
+    const uint8_t B[6] = {0x02, 0, 0, 0, 0, 0x0B}, G[6] = {0x02, 0, 0, 0, 0, 0x01};
+    const uint32_t IP_A = 0xC0A80105u, IP_B = 0xC0A80145u;  // .5 and .69: both entry 5
+    // US: port 2's address (192.168.1.98), US1 port 1's (192.168.2.98); GW: entry 1
+    const uint32_t US = 0xC0A80162u, US1 = 0xC0A80262u, GW = 0xC0A80201u;
+    uint8_t m1[6], m2[6];
+    mac_of(1, m1);
+    mac_of(2, m2);
+    uint32_t t = 1000;
+
+    // ---- learning ----
+    arp(1, A, IP_A, US, 2);
+    check("a request for port 2's address: answered out of port 2, from its MAC and address",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 1 && tx.dst == 2 &&
+          memcmp(tx.payload, A, 6) == 0 && memcmp(tx.payload + 6, m2, 6) == 0 &&
+          memcmp(tx.payload + 22, m2, 6) == 0 && word_at(tx.payload + 28) == US &&
+          memcmp(tx.payload + 32, A, 6) == 0 && word_at(tx.payload + 38) == IP_A);
+    check("... and its sender learnt (entry 5, port 2)", learnt(IP_A, A) && cache.e[5].port == 2 &&
+          hw_writes == 1);
+    arp(1, A, IP_A, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t + 500);
+    check("the same again: no write, its time refreshed", hw_writes == 1 && cache.e[5].seen == t + 500);
+    arp(2, A2, IP_A, 0xC0A80163u, 2);
+    check("a reply to another host from a neighbor we hold: not answered",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 0);
+    check("... but its new MAC taken", learnt(IP_A, A2) && hw_writes == 2);
+    arp(1, B, IP_B, 0xC0A80163u, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a request to another host, an unknown sender: not learnt", learnt(IP_A, A2) && hw_writes == 2);
+    arp(2, B, IP_B, US, 2);
+    check("a reply to us from .69 that we did not ask for: .5 (entry 5, fresh) stays",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 0 && learnt(IP_A, A2) && hw_writes == 2);
+    ipv4(IP_B, 1);
+    check("a frame to .69: a request (entry 5 not pending, .5 in use)",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 2 && is_request(IP_B, 2) && hw_writes == 2);
+    arp(2, B, IP_B, US, 2);
+    check("its reply: learnt in .5's place",
+          net_process_arp(&cfg, &cache, &rx, &tx, t + 10) == 0 && learnt(IP_B, B) && hw_writes == 3);
+    arp(1, A, 0, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a probe (sender 0.0.0.0): not learnt", hw_writes == 3 && !cache.e[0].valid);
+    arp(1, BCAST, 0xC0A80107u, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a broadcast sender MAC: not learnt", hw_writes == 3 && !cache.e[7].valid);
+    arp(1, A, US, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a sender with our address: not learnt", hw_writes == 3 && !cache.e[US & 63].valid);
+    arp(1, A, 0xC0A80108u, US, 0);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("from the CPU port: not learnt", hw_writes == 3 && !cache.e[8].valid);
+    arp(1, A, 0xC0A80109u, US, 2);
+    rx.len = 41;
+    check("a frame too short for ARP: ignored",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 0 && !cache.e[9].valid);
+    arp(1, A, 0xC0A8010Bu, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a sender whose route leads out of another port: not learnt", !cache.e[11].valid);
+    arp(1, A, 0x0808080Cu, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a sender with no route of ours (8.8.8.12): not learnt", !cache.e[12].valid);
+    arp(1, A, 0x0A00000Du, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("a sender behind a gateway (10.0.0.13): not learnt", !cache.e[13].valid && hw_writes == 3);
+    arp(1, A, 0xC0A80111u, US1, 2);
+    check("a request in on port 2 for port 1's address: not answered, not learnt",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 0 && !cache.e[17].valid);
+    arp(1, A, 0xAC140012u, 0xAC140001u, 3);
+    check("on a port without an address (3): no answer, nothing learnt",
+          net_process_arp(&cfg, &cache, &rx, &tx, t) == 0 && !cache.e[18].valid && hw_writes == 3);
+    hw_busy = 1;
+    arp(1, A, 0xC0A8010Au, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    check("the DPE does not drain: not learnt (asked again next time)", !cache.e[10].valid);
+    hw_busy = 0;
+
+    // ---- misses ----
+    ipv4(0x0A000005u, 2);
+    check("to 10.0.0.5 (via 192.168.2.1, port 1), no MAC: an ARP request for the gateway",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 2 && is_request(GW, 1));
+    check("... its entry (1) pending: the data plane drops the next frames", pending(GW));
+    ipv4(0x0A000006u, 2);
+    check("... another on its way meanwhile: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t + 999) == 1);
+    check("... and a second later (pending)", net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1000) == 1);
+    arp(2, G, GW, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, t + 1100);
+    check("the gateway answers: learnt (entry 1, port 1)", learnt(GW, G) && cache.e[1].port == 1);
+    ipv4(0x0A000007u, 2);
+    check("a frame that was on its way meanwhile: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1);
+    ipv4(0xC0A80145u, 1);
+    hw[5].valid = 0;  // as if the frame came before .69's entry was valid
+    check("to .69, its entry valid here: no request", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1);
+    hw[5].valid = 1;
+    ipv4(0xC0A80105u, 1);
+    check("to .5 (entry 5 holds .69): a request for .5 out of port 2",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1300) == 2 && is_request(IP_A, 2) && learnt(IP_B, B));
+    ipv4(US1, 1);
+    int rc = net_route_calls;
+    check("to us: not a miss (no route read)", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0 &&
+          net_route_calls == rc);
+    ipv4(0xAC100001u, 1);
+    check("routed to the CPU or encrypted: not a miss", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0);
+    ipv4(US1, 2);
+    rc = net_route_calls;
+    check("to port 1's address, in on port 2: not a miss either", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0 &&
+          net_route_calls == rc);
+    ipv4(0xC0A80233u, 2);
+    rx.payload[0] = 0xFF;  // to the Ethernet broadcast address
+    check("an Ethernet group destination: dropped, no request, no route read",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && net_route_calls == rc);
+    ipv4(0xE00000FBu, 2);  // 224.0.0.251 (mDNS)
+    check("an IPv4 multicast destination: dropped, no route read",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && net_route_calls == rc);
+    ipv4(0xC0A802FFu, 2);  // port 1's subnet's broadcast, from port 2
+    check("another port's subnet broadcast: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && net_route_calls == rc);
+    {
+        uint32_t nl = cache.no_link;  // (after the gateway is learnt, t + 1100)
+        ipv4(0xAC140006u, 1);  // routed out of port 3, which has no address; entry 6: free
+        check("out of a port without an address: dropped, no request, pending, counted",
+              net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1 && pending(0xAC140006u) &&
+              cache.no_link == nl + 1);
+        check("... the pending entry has the route's port (show neighbors)",
+              cache.e[0xAC140006u & 63].port == 3);
+        check("... the next frame to it: dropped in the data plane, not here",
+              net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1 && cache.no_link == nl + 1);
+        ipv4(0xAC140001u, 1);  // entry 1: the gateway, in use
+        check("... another one whose entry is in use: dropped, counted, not pending (#94)",
+              net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1 && learnt(GW, G) &&
+              cache.no_link == nl + 2);
+    }
+    arp(1, A, IP_A, US, 2);
+    check("ARP: not a miss", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0);
+
+    // ---- ICMP: to any of our addresses, from it, out of the port it came in on ----
+    echo(US1, 2, A);
+    check("an echo to port 1's address, in on port 2: answered from it, out of port 2",
+          net_process_icmp(&cfg, &rx, &tx) == 1 && tx.dst == 2 && memcmp(tx.payload, A, 6) == 0 &&
+          memcmp(tx.payload + 6, m2, 6) == 0 && word_at(tx.payload + 26) == US1 &&
+          word_at(tx.payload + 30) == 0xC0A80105u && tx.payload[34] == 0 &&
+          net_calculate_checksum(tx.payload + 14, 20) == 0 &&
+          net_calculate_checksum(tx.payload + 34, 16) == 0);
+    echo(0xC0A80163u, 2, A);
+    check("an echo to another address: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
+    echo(US, 0, A);
+    check("an echo from the CPU port: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
+
+    // ---- the ports ----
+    check("our addresses: each port's", net_our_ip(&cfg, US) == 2 && net_our_ip(&cfg, US1) == 1 &&
+          net_our_ip(&cfg, 0) == 0 && net_our_ip(&cfg, 0xC0A80163u) == 0);
+    check("on link: a port's subnet, not its own or broadcast address, not another port's",
+          net_on_link(&cfg, 2, IP_A) && !net_on_link(&cfg, 1, IP_A) && !net_on_link(&cfg, 2, 0xC0A80100u) &&
+          !net_on_link(&cfg, 2, 0xC0A801FFu) && !net_on_link(&cfg, 3, 0xAC140005u) &&
+          !net_on_link(&cfg, 0, IP_A));
+    check("the WireGuard address: port 1's", net_wg_ip(&cfg) == US1);
+    check("a gratuitous ARP out of port 1: for its own address, from its MAC",
+          net_garp(&cfg, &tx, 1) == 1 && is_request(US1, 1));
+    check("... none out of a port without an address", net_garp(&cfg, &tx, 3) == 0);
+    {
+        uint8_t m4[6];
+        net_port_mac(&cfg, 4, m4);
+        check("port 4's MAC: the last byte + 3", m4[5] == (uint8_t)(cfg.mac[5] + 3) &&
+              memcmp(m4, cfg.mac, 5) == 0);
+    }
+    ipv4(0x0A000005u, 2);
+    rx.len = 33;
+    check("an IPv4 frame without its whole destination: not a miss",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0);
+
+    // ---- ages: the gateway heard from at g0, .69 a minute later ----
+    uint32_t g0 = t + 1100, b0 = g0 + 60000;
+    arp(2, B, IP_B, US, 2);
+    net_process_arp(&cfg, &cache, &rx, &tx, b0);
+    check("4 min less 1 ms: nothing", net_nbr_age(&cfg, &cache, &tx, g0 + NET_NBR_REFRESH_MS - 1) == 0);
+    memset(&tx, 0, sizeof(tx));
+    check("4 min, not heard from: asked again (unicast port)",
+          net_nbr_age(&cfg, &cache, &tx, g0 + NET_NBR_REFRESH_MS) == 1 && is_request(GW, 1));
+    check("... not again before NET_NBR_RETRY_MS",
+          net_nbr_age(&cfg, &cache, &tx, g0 + NET_NBR_REFRESH_MS + NET_NBR_RETRY_MS - 1) == 0);
+    check("... then again", net_nbr_age(&cfg, &cache, &tx, g0 + NET_NBR_REFRESH_MS + NET_NBR_RETRY_MS) == 1);
+    arp(2, G, GW, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, g0 + NET_NBR_REFRESH_MS + 5);
+    int w = hw_writes;
+    check("its answer: the age starts over, no write", cache.e[1].seen == g0 + NET_NBR_REFRESH_MS + 5 &&
+          hw_writes == w && net_nbr_age(&cfg, &cache, &tx, g0 + NET_NBR_REFRESH_MS + 6) == 0);
+    // .69 (entry 5, heard at b0): 5 min, and the gateway (refreshed) stays
+    hw_busy = 1;
+    net_nbr_age(&cfg, &cache, &tx, b0 + NET_NBR_AGE_MS);
+    check("5 min, the DPE does not drain: still valid", cache.e[5].valid && hw[5].valid);
+    hw_busy = 0;
+    net_nbr_age(&cfg, &cache, &tx, b0 + NET_NBR_AGE_MS);
+    check("5 min: forgotten, in the data plane too", !cache.e[5].valid && !hw[5].valid && learnt(GW, G));
+
+    // ---- the CLI ----
+    check("neighbor clear 1", net_nbr_clear(&cache, 1) == 0 && !cache.e[1].valid && !hw[1].valid);
+    hw_busy = 1;
+    arp(2, G, GW, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    hw_busy = 0;
+    net_process_arp(&cfg, &cache, &rx, &tx, t);
+    hw_busy = 1;
+    check("... not cleared when the DPE does not drain", net_nbr_clear(&cache, 1) == -1 && learnt(GW, G));
+    hw_busy = 0;
+
+    // ---- collisions, budgets, pending (#82 review), from T on ----
+    uint32_t T = 10000000u;
+    const uint8_t C[6] = {0x02, 0, 0, 0, 0, 0x0C};
+    arp(2, G, GW, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, T);
+    ipv4(0xC0A80241u, 2);  // 192.168.2.65: entry 1, the gateway's
+    check("a frame to .2.65 (entry 1 holds the gateway): a request, no pending",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 2 && is_request(0xC0A80241u, 1) && learnt(GW, G));
+    arp(2, C, 0xC0A80241u, US1, 1);
+    net_process_arp(&cfg, &cache, &rx, &tx, T + 5);
+    check("... its reply: the gateway keeps its entry", learnt(GW, G));
+    arp(1, C, 0xC0A80141u, US, 2);  // 192.168.1.65: entry 1 too
+    net_process_arp(&cfg, &cache, &rx, &tx, T + NET_NBR_REFRESH_MS);
+    check("a request to us once the gateway is stale: learnt in its place",
+          learnt(0xC0A80141u, C));
+
+    T += 2 * NET_NBR_AGE_MS;  // all stale; the buckets full
+    for (uint32_t k = 0; k < NET_NBR_WR_BURST + 1; k++) {
+        uint8_t m[6] = {0x02, 0, 0, 0, 1, (uint8_t)k};
+        arp(1, m, 0xC0A80114u + k, US, 2);  // .20 to .28: entries 20 to 28
+        net_process_arp(&cfg, &cache, &rx, &tx, T);
+    }
+    check("9 new neighbors at once: 8 written (the write budget), the 9th not",
+          cache.e[20].valid == NET_NBR_VALID && cache.e[27].valid == NET_NBR_VALID &&
+          cache.e[28].valid == NET_NBR_INVALID);
+    T += 2000;  // the budgets full again
+    // the request budget spent on next hops whose entries hold neighbors in
+    // use (192.168.2.20 to .27: entries 20 to 27, no pending), then one more:
+    // no request, but pending all the same (the write budget is left)
+    {
+        int a = 0;
+        for (uint32_t k = 0; k < NET_ARP_TX_BURST; k++) {
+            ipv4(0xC0A80214u + k, 1);
+            a += net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 2;
+        }
+        ipv4(0xC0A80132u, 2);  // 192.168.1.50: entry 50, free
+        check("past the request budget: no request, the entry pending",
+              a == (int)NET_ARP_TX_BURST && net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 1 &&
+              pending(0xC0A80132u) && cache.e[20].valid == NET_NBR_VALID);
+    }
+    T += 2000;
+    int asked = 0;
+    for (uint32_t k = 0; k < NET_ARP_TX_BURST + 1; k++) {
+        ipv4(0xC0A80128u + k, 1);  // .40 to .48
+        asked += net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 2;
+    }
+    check("9 next hops at once: 8 requests (the request budget), all pending",
+          asked == (int)NET_ARP_TX_BURST && pending(0xC0A80128u) && pending(0xC0A8012Fu) &&
+          cache.e[48].valid == NET_NBR_INVALID);
+    ipv4(0xC0A80128u, 1);
+    check("... a frame to a pending one later: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, T + 1500) == 1);
+    net_nbr_age(&cfg, &cache, &tx, T + NET_NBR_PEND_MS - 1);
+    check("... pending for less than 3 s: kept", pending(0xC0A80128u));
+    while (net_nbr_age(&cfg, &cache, &tx, T + NET_NBR_PEND_MS)) {}
+    check("... no answer in 3 s: cleared, here and in the data plane",
+          cache.e[40].valid == NET_NBR_INVALID && hw[40].valid == NET_NBR_INVALID &&
+          cache.e[47].valid == NET_NBR_INVALID);
+    T += 10000;
+    ipv4(0xC0A801FFu, 1);
+    check("to our subnet's broadcast: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 1 && cache.e[63].valid == NET_NBR_INVALID);
+    ipv4(0xE0000005u, 1);
+    check("to a multicast next hop: dropped, no request", net_nbr_miss(&cfg, &cache, &rx, &tx, T) == 1);
+
+    // two stale neighbors (.20, .21, heard at T - 10 s - 2 s): asked one per call
+    uint32_t ts = T - 12000 + NET_NBR_REFRESH_MS;
+    memset(&tx, 0, sizeof(tx));
+    int a1 = net_nbr_age(&cfg, &cache, &tx, ts) == 1 && is_request(0xC0A80114u, 2);
+    int a2 = net_nbr_age(&cfg, &cache, &tx, ts) == 1 && is_request(0xC0A80115u, 2);
+    check("aging: the stale neighbors asked one per call, each in turn", a1 && a2);
+
+    // ---- config network moves port 2 to 192.168.5.0/24: its neighbors go ----
+    {
+        ipv4(0xAC140007u, 1);  // out of port 3 (no address): entry 7 pending now
+        net_nbr_miss(&cfg, &cache, &rx, &tx, ts);
+        int on2 = 0, on1 = 0, pend = 0;
+        for (int e = 0; e < NET_NBR_ENTRIES; e++) {
+            if (cache.e[e].valid == NET_NBR_VALID) {
+                if (cache.e[e].port == 2) on2++;
+                if (cache.e[e].port == 1) on1++;
+            }
+            if (cache.e[e].valid == NET_NBR_PENDING) pend++;
+        }
+        cfg.ifc[1].ip[2] = 5;
+        int k = net_nbr_recheck(&cfg, &cache);
+        int left2 = 0, left1 = 0, pend_left = 0;
+        for (int e = 0; e < NET_NBR_ENTRIES; e++) {
+            if (cache.e[e].valid == NET_NBR_VALID) {
+                if (cache.e[e].port == 2) left2++;
+                if (cache.e[e].port == 1) left1++;
+            }
+            if (cache.e[e].valid == NET_NBR_PENDING) pend_left++;
+        }
+        check("a port's subnet changed: its neighbors forgotten, the other ports' kept",
+              on2 > 0 && k == on2 && left2 == 0 && left1 == on1);
+        check("... pending entries kept (they end on their own), even off every subnet",
+              pend > 0 && pend_left == pend && pending(0xAC140007u));
+        cfg.ifc[1].ip[2] = 1;
+    }
+
+    // ---- config network: a port's address and mask ----
+    check("address check: /24 host, none (0/0), /31 and /32 ends: accepted",
+          net_ifc_check(0xC0A80162u, 0xFFFFFF00u) == 0 && net_ifc_check(0, 0) == 0 &&
+          net_ifc_check(0xC0A80100u, 0xFFFFFFFEu) == 0 &&
+          net_ifc_check(0xC0A80101u, 0xFFFFFFFEu) == 0 &&
+          net_ifc_check(0xC0A801FFu, 0xFFFFFFFFu) == 0);
+    check("address check: a non-contiguous mask, or 0 with an address: refused (1)",
+          net_ifc_check(0xC0A80162u, 0xFFFF00FFu) == 1 && net_ifc_check(0xC0A80162u, 0) == 1);
+    check("address check: the subnet's network or broadcast address: refused (2)",
+          net_ifc_check(0xC0A80100u, 0xFFFFFF00u) == 2 &&
+          net_ifc_check(0xC0A801FFu, 0xFFFFFF00u) == 2 &&
+          net_ifc_check(0xC0A80104u, 0xFFFFFFFCu) == 2 &&
+          net_ifc_check(0xC0A80105u, 0xFFFFFFFCu) == 0);
+
+    fprintf(stderr, "%s %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
+    return fails;
+}
+
+// -----------------------------------------------------------------------------
+// Project:     WireGuard-FPGA
+// Description: NLnet-funded open-source implementation
+// Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
+// -----------------------------------------------------------------------------

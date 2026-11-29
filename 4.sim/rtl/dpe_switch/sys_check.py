@@ -62,6 +62,25 @@ alone (outer IPv4 length 60, 74 bytes):
   kalong   16 bytes more after the tag, the IPv4 length still 60: dropped
   kalen    the tag alone, but an IPv4 length of 76: dropped (the decryptor)
   then a dec1 frame: through
+The neighbor table (#82): a frame routed out of a port as it is (plain,
+dec, transit) leaves with its next hop's MAC as destination, the port's as
+source (tb.sv writes NBRS and PORT_MAC); no entry for the next hop: to the
+CPU as it came:
+  port     to wg_ip, another port: to the CPU (one of this device's own
+           addresses, csr.eth_ip: tb.sv PORT_IP)
+  nbmiss   LAN to 172.16.0.74: another neighbor (172.16.0.10) in its entry
+  gw       LAN to 198.51.100.7: through the gateway 172.16.0.1 (route 5)
+  decgw    from peer 1 to 198.51.100.8: decrypted, through the gateway
+Ingress: every frame comes in on eth2 to eth2's MAC (PORT_MAC[2]), except:
+  notus    plain, to eth3's MAC: dropped (not sent to this port)
+  bcast    plain, to ff:ff:ff:ff:ff:ff: to the CPU as it came
+  decnotus from peer 1, its outer header to another host's MAC: dropped
+  decbcast from peer 1, its outer header to broadcast: dropped (not to the CPU)
+           after the decryptor
+Local: IPv4 to this device's own address (US, eth1's) goes to the CPU:
+  lanus    LAN to 192.168.1.98: to the CPU (route 3 would send it to eth2)
+  decus    from peer 1, its source, to 192.168.1.98: dropped (own: the device
+           serves nothing through the tunnel)
 Exit 0 when the output is as it should be."""
 import importlib.util
 import os
@@ -110,6 +129,13 @@ PEERS = {  # the cryptokey table entries (tb.sv)
             enc=bytes(32), dec=bytes(32)),
 }
 LAN = ip(172, 16, 0, 10)  # a host behind this device (172.16.0.0/12, ETH_3)
+GW_NET = ip(198, 51, 100, 7)  # behind the LAN router 172.16.0.1 (route 5, ETH_3)
+GW = ip(172, 16, 0, 1)
+# the neighbor table (tb.sv): next hop -> MAC, in entry address[5:0]
+NBRS = {LAN: bytes.fromhex('02AA0000100A'), ip(172, 16, 5, 5): bytes.fromhex('02AA00000505'),
+        ip(192, 168, 1, 77): bytes.fromhex('02AA0000014D'), GW: bytes.fromhex('02AA00000001')}
+PORT_MAC = {k: bytes.fromhex('02005E1000') + bytes([k]) for k in (1, 2, 3, 4)}  # csr.ethernet
+GW_ROUTES = {GW_NET[:3]: GW}  # 198.51.100.0/24 via 172.16.0.1
 NET = {1: ip(10, 1, 0, 5), 2: ip(10, 2, 0, 7)}  # in each peer's network
 NOKEY_NET = ip(10, 3, 0, 9)  # routed to entry 3, no session (tb.sv NOKEY_E)
 
@@ -118,6 +144,15 @@ def readdr(frame, src, dst):  # the frame with another IPv4 source, destination
     f = bytearray(frame)
     f[26:30], f[30:34] = src, dst
     return bytes(f)
+
+
+def at_port(frame, port=2):  # sent to port's MAC (tb.sv: every frame in on eth2)
+    return PORT_MAC[port] + frame[6:]
+
+
+def to_nbr(frame, port):  # out of port to its next hop: its MAC, the port's
+    nh = GW_ROUTES.get(frame[30:33], frame[30:34])
+    return NBRS[nh] + PORT_MAC[port] + frame[12:]
 
 
 def to_peer(n, cnt):  # wg_check's peer dict: this device to peer n
@@ -138,6 +173,11 @@ def from_peer(n, rcv=None, dst_ip=None, port=None, ctr=RCV_CNT):  # peer n to th
 def wg_in(inner, p):  # a WireGuard data frame around an IPv4 packet
     pkt = wg.ip_packet(inner)
     return wg.wg_from_pt(pkt + bytes(wg.padded_len(len(pkt)) - len(pkt)), p)
+
+
+# the frames the egress lookup drops, by reason (csr.dpe_drops: l2, pending,
+# src), as scenario() makes them; tb.sv counts its drop pulses
+EGRESS_DROPS = {'l2': 0, 'pending': 0, 'src': 0, 'own': 0}
 
 
 def scenario(plain_path):
@@ -167,12 +207,12 @@ def scenario(plain_path):
         if bad:
             fi[-1] ^= 0x80
             return (bytes(fi), None, 0, 0)
-        return (bytes(fi), bytes(fi[:14]) + wg.ip_packet(f), ETH_3, 0)
+        return (bytes(fi), to_nbr(bytes(fi[:14]) + wg.ip_packet(f), ETH_3), ETH_3, 0)
 
     def dec_on(e, ctr):  # dec() on entry e, inner source peer 1's
         f = readdr(pick(), NET[1], LAN)
         fi = wg_in(f, from_peer(e, ctr=ctr))
-        return (fi, fi[:14] + wg.ip_packet(f), ETH_3, 0)
+        return (fi, to_nbr(fi[:14] + wg.ip_packet(f), ETH_3), ETH_3, 0)
 
     def dropped(c):  # the same frame in, nothing out
         return (c[0], None, 0, 0)
@@ -202,15 +242,17 @@ def scenario(plain_path):
             cases.append((fi, enc(n, fi), ETH_1 if n == 1 else ETH_4, 0))
         elif kind == 'plain':
             fi = readdr(f, LAN, ip(172, 16, 5, 5))
-            cases.append((fi, fi, ETH_3, 0))
+            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
         elif kind in ('dec1', 'dec2'):
             n = int(kind[-1])
             fi = wg_in(readdr(f, NET[n], LAN), from_peer(n, ctr=rcv(n)))
-            cases.append((fi, fi[:14] + wg.ip_packet(readdr(f, NET[n], LAN)), ETH_3, 0))
+            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(readdr(f, NET[n], LAN)), ETH_3), ETH_3,
+                          0))
         elif kind == 'hairpin':
             inner = readdr(f, NET[1], NET[2])
             cases.append((wg_in(inner, from_peer(1, ctr=rcv(1))), enc(2, inner), ETH_4, 0))
         elif kind == 'spoof':
+            EGRESS_DROPS['src'] += 1
             cases.append((wg_in(readdr(f, NET[1], LAN), from_peer(2, ctr=rcv(2))), None, 0, 0))
         elif kind == 'index':
             other = PEERS[1]['local_id'] ^ 0x100  # entry 1, other upper bits
@@ -226,14 +268,15 @@ def scenario(plain_path):
             cases.append((bytes(fi), bytes(fi), CPU, 1))
         elif kind == 'transit':  # to peer 2's address, through this device
             fi = wg_in(readdr(f, NET[1], LAN), from_peer(1, dst_ip=PEERS[2]['ip'], ctr=rcv(1)))
-            cases.append((fi, fi, ETH_2, 0))
+            cases.append((fi, to_nbr(fi, ETH_2), ETH_2, 0))
         elif kind == 'arp':  # WireGuard to us but for its EtherType: to the CPU
             fi = bytearray(wg_in(readdr(f, NET[1], LAN), from_peer(1, ctr=rcv(1))))
             fi[12:14] = b'\x08\x06'
             cases.append((bytes(fi), bytes(fi), CPU, 0))
-        elif kind == 'port':  # to wg_ip, another port: not WireGuard, routed
+        elif kind == 'port':  # to wg_ip, another port: not WireGuard; this
+            # device's own address (csr.eth_ip): to the CPU
             fi = wg_in(readdr(f, NET[1], LAN), from_peer(1, port=US['port'] + 1, ctr=rcv(1)))
-            cases.append((fi, fi, ETH_2, 0))
+            cases.append((fi, fi, CPU, 0))
 
     # The replay window (#79), after the others (their frames stay the same)
     for kind in ('replay', 'ooo', 'old', 'badtag', 'limit'):
@@ -276,16 +319,17 @@ def scenario(plain_path):
         if kind == 'next':
             inner = readdr(f, NET[1], LAN)
             fi = wg_in(inner, from_peer(4, ctr=rcv(4)))
-            cases.append((fi, fi[:14] + wg.ip_packet(inner), ETH_3, 0))
+            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
         elif kind == 'nexthair':
             inner = readdr(f, NET[1], NET[2])
             cases.append((wg_in(inner, from_peer(4, ctr=rcv(4))), enc(2, inner), ETH_4, 0))
         elif kind == 'nextspoof':
+            EGRESS_DROPS['src'] += 1
             cases.append((wg_in(readdr(f, NET[1], LAN), from_peer(5, ctr=rcv(5))), None, 0, 0))
         elif kind == 'next2':
             inner = readdr(f, NET[2], LAN)
             fi = wg_in(inner, from_peer(5, ctr=rcv(5)))
-            cases.append((fi, fi[:14] + wg.ip_packet(inner), ETH_3, 0))
+            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
 
     # The keepalives (#92): to the CPU with their entry in tid, the firmware
     # checks them; malformed ones are dropped in the data plane
@@ -306,6 +350,63 @@ def scenario(plain_path):
             cases.append((bytes(fi), None, 0, 0))
         else:
             cases.append(dec(1, rcv(1)))
+
+    # The neighbor table (#82): a miss to the CPU as it came, a gateway route
+    for kind in ('nbmiss', 'gw', 'decgw', 'plain'):
+        f = pick()
+        if kind == 'nbmiss':
+            fi = readdr(f, LAN, ip(172, 16, 0, 74))
+            cases.append((fi, fi, CPU, 0, 0))
+        elif kind == 'gw':
+            fi = readdr(f, LAN, GW_NET)
+            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+        elif kind == 'decgw':
+            inner = readdr(f, NET[1], GW_NET[:3] + bytes([8]))
+            fi = wg_in(inner, from_peer(1, ctr=rcv(1)))
+            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
+        else:
+            fi = readdr(f, LAN, ip(172, 16, 5, 5))
+            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+
+    # Every frame so far to eth2's MAC: one that leaves as it came, too
+    def to_eth2(c):
+        fi = at_port(c[0])
+        return (fi, fi if c[1] == c[0] else c[1]) + tuple(c[2:])
+    cases = [to_eth2(c) for c in cases]
+
+    # Ingress (#82): to another port's MAC, broadcast, a decrypted frame to
+    # another host's MAC or to broadcast (dropped: never to the CPU in the
+    # clear, past its source check)
+    for kind in ('notus', 'bcast', 'decnotus', 'decbcast', 'plain'):
+        f = pick()
+        if kind == 'notus':
+            EGRESS_DROPS['l2'] += 1
+            cases.append((at_port(readdr(f, LAN, ip(172, 16, 5, 5)), 3), None, 0, 0))
+        elif kind == 'bcast':
+            fi = b'\xff' * 6 + readdr(f, LAN, ip(172, 16, 5, 5))[6:]
+            cases.append((fi, fi, CPU, 0, 0))
+        elif kind in ('decnotus', 'decbcast'):
+            fi = wg_in(readdr(f, NET[1], LAN), from_peer(1, ctr=rcv(1)))
+            dmac = bytes.fromhex('001122334455') if kind == 'decnotus' else b'\xff' * 6
+            EGRESS_DROPS['l2'] += 1
+            cases.append((dmac + fi[6:], None, 0, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+
+    # Local (review of #82): IPv4 to one of this device's own addresses
+    for kind in ('lanus', 'decus', 'plain'):
+        f = pick()
+        if kind == 'lanus':
+            fi = at_port(readdr(f, LAN, US['ip']))
+            cases.append((fi, fi, CPU, 0, 0))
+        elif kind == 'decus':
+            fi = at_port(wg_in(readdr(f, NET[1], US['ip']), from_peer(1, ctr=rcv(1))))
+            EGRESS_DROPS['own'] += 1
+            cases.append((fi, None, 0, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
     return cases
 
 
@@ -328,10 +429,11 @@ def perf_frames(plain_path, case, n):
             pkt = inner(NET[1], LAN)
             f = wg_in(pkt, from_peer(1, ctr=rcnt))  # each its own counter: no replay
             rcnt += 1
-            frames.append((f, f[:14] + wg.ip_packet(pkt)))  # outer Ethernet, inner IPv4
+            # outer Ethernet (to the LAN host's MAC), inner IPv4
+            frames.append((at_port(f), to_nbr(f[:14] + wg.ip_packet(pkt), ETH_3)))
         else:
             pkt = inner(LAN, NET[1])
-            frames.append((pkt, wg.wg_frame(pkt, to_peer(1, cnt))))
+            frames.append((at_port(pkt), wg.wg_frame(pkt, to_peer(1, cnt))))
             cnt += 1
     return frames
 
@@ -372,7 +474,15 @@ def main(mode, plain_path, *paths):
         if len(c) > 4 and m[2] != c[4]:
             print(f'frame {i}: tid {m[2]}, want {c[4]}')
             return 1
-    print(f'{len(got)} frames, as they should be ({len(cases) - len(want)} dropped)')
+    if len(paths) > 2:  # the egress lookup's drops by reason (tb.sv: sys_drops.txt)
+        with open(paths[2]) as f:
+            n = [int(x) for x in f.read().split()]
+        w = [EGRESS_DROPS[k] for k in ('l2', 'pending', 'src', 'own')]
+        if n != w:
+            print(f'egress drops (l2 pending src own) {n}, want {w}')
+            return 1
+    print(f'{len(got)} frames, as they should be ({len(cases) - len(want)} dropped; '
+          f'egress drops counted: {EGRESS_DROPS})')
     return 0
 
 

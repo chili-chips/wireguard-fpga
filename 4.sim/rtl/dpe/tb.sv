@@ -89,6 +89,8 @@ module tb;
       .from_csr(from_csr),
       .to_csr_dpe(),
       .to_csr_routing_table(),
+      .to_csr_neighbor_table(),
+      .to_csr_dpe_drops(),
       .to_csr_cryptokey_table(),
       .from_port(from_port),
       .to_port(to_port)

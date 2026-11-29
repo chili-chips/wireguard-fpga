@@ -39,8 +39,9 @@
 // Description:
 //   dpe_switch system bench: the whole WireGuard data path, the ChaCha20-
 //   Poly1305 cores in it.
-//   1. Both tables over their CSR ports (routing_table, cryptokey_table),
-//      as the firmware writes them; wg_ip:wg_port as csr.dpe gives them.
+//   1. The tables over their CSR ports (routing_table, neighbor_table,
+//      cryptokey_table), as the firmware writes them; wg_ip:wg_port as
+//      csr.dpe gives them, the ports' MACs as csr.ethernet.
 //   2. Frames from output/sys_in.pcap (sys_check.py gen): plaintext to the
 //      peers, WireGuard from them, and frames it must drop or pass on. The
 //      links stall on both sides (dpe_tb_throttle), and outp for long
@@ -78,11 +79,23 @@ module tb
 
   rt_cfg_t rt_cfg;
   rt_sta_t rt_sta;
+  nb_cfg_t nb_cfg;
+  nb_sta_t nb_sta;
   ck_cfg_t ck_cfg;
   ck_sta_t ck_sta;
 
+  // the Ethernet ports' MACs (csr.ethernet, sys_check.py: PORT_MAC):
+  // port k + 1 is 02:00:5e:10:00:0(k + 1)
+  port_mac_t port_mac;
+  for (genvar k = 0; k < ETH_PORTS; k++) begin : g_port_mac
+    assign port_mac[k] = 48'h0200_5E10_0000 | 48'(k + 1);
+  end
+
   // this device: csr.dpe.wg_ip, wg_port (sys_check.py: US)
   localparam ipv4_addr_t WG_IP = 32'hC0A8_0162;  // 192.168.1.98
+  // the ports' own addresses (csr.eth_ip): eth1 has WG_IP, the others none
+  port_ip_t port_ip;
+  assign port_ip = '{'0, '0, '0, WG_IP};
   localparam udp_port_t WG_PORT = 16'd51820;
   localparam logic [47:0] MAC = 48'hCCBA_CACA_0001;
 
@@ -119,6 +132,8 @@ module tb
 
   dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'hACE1)) stall_in (.inp(to_thr), .outp(to_dut));
 
+  drop_t drop;  // the egress lookup dropped a frame, and why
+
   dpe_switch dut (
       .inp    (to_dut),
       .outp   (from_dut),
@@ -127,9 +142,26 @@ module tb
       .wg_port(WG_PORT),
       .rt_cfg (rt_cfg),
       .rt_sta (rt_sta),
+      .nb_cfg (nb_cfg),
+      .nb_sta (nb_sta),
       .ck_cfg (ck_cfg),
-      .ck_sta (ck_sta)
+      .ck_sta (ck_sta),
+      .port_mac (port_mac),
+      .port_ip  (port_ip),
+      .drop     (drop)
   );
+
+  // the egress lookup's drops, by reason (csr.dpe_drops): sys_drops.txt at
+  // the end, "l2 pending src own", for sys_check.py
+  int    n_drop[4] = '{0, 0, 0, 0};
+  always @(posedge clk) begin
+    if (!rst) begin
+      if (drop.l2) n_drop[0]++;
+      if (drop.pending) n_drop[1]++;
+      if (drop.src) n_drop[2]++;
+      if (drop.own) n_drop[3]++;
+    end
+  end
 
   dpe_if throttled (.clk(clk), .rst(rst));
   dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'h1D2C)) stall_out (.inp(from_dut), .outp(throttled));
@@ -252,11 +284,11 @@ module tb
   //------------------------------------------------------------------
   int errors = 0;
 
-  // routing_table: entry[addr[9:4]], field addr[3:2]: 0 ip, 1 mask,
-  // 2 peer_idx (encrypt in bit 8), 3 dst
+  // routing_table: entry[addr[10:5]], field addr[4:2]: 0 ip, 1 mask,
+  // 2 peer_idx (encrypt in bit 8), 3 dst, 4 gateway
   task automatic rt_write(int e, int field, logic [31:0] data);
     @(negedge clk);
-    rt_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 10'({6'(e), 2'(field), 2'b00}),
+    rt_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 11'({6'(e), 3'(field), 2'b00}),
                wr_data: data, wr_biten: '1};
     #3ns;
     if (!rt_sta.wr_ack) begin
@@ -268,11 +300,34 @@ module tb
   endtask
 
   task automatic route(int e, logic [31:0] prefix, logic [31:0] mask, int peer, logic encrypt,
-                       dpe_addr_t dst);
+                       dpe_addr_t dst, logic [31:0] gateway = '0);
     rt_write(e, 0, prefix);
     rt_write(e, 1, mask);
     rt_write(e, 2, {23'd0, encrypt, 8'(peer)});
-    rt_write(e, 3, 32'(dst));
+    rt_write(e, 3, {23'd0, 1'b1, 5'd0, dst});  // valid (bit 8)
+    rt_write(e, 4, gateway);
+  endtask
+
+  // neighbor_table: entry[addr[9:4]], field addr[3:2]: 0 ip, 1 MAC 47:32,
+  // 2 MAC 31:0, 3 valid; neighbor a in entry a[5:0] (sys_check.py: NBRS)
+  task automatic nb_write(int e, int field, logic [31:0] data);
+    @(negedge clk);
+    nb_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 10'({6'(e), 2'(field), 2'b00}),
+               wr_data: data, wr_biten: '1};
+    #3ns;
+    if (!nb_sta.wr_ack) begin
+      $display("ERROR: neighbor_table entry %0d field %0d: no wr_ack", e, field);
+      errors++;
+    end
+    @(negedge clk);
+    nb_cfg.req = 1'b0;
+  endtask
+
+  task automatic neighbor(logic [31:0] ip, logic [47:0] mac);
+    nb_write(int'(ip[5:0]), 0, ip);
+    nb_write(int'(ip[5:0]), 1, 32'(mac[47:32]));
+    nb_write(int'(ip[5:0]), 2, mac[31:0]);
+    nb_write(int'(ip[5:0]), 3, 32'd1);
   endtask
 
   // cryptokey_table: entry[addr[12:7]], word addr[6:2] (lkup_pkg ck_word_t)
@@ -346,6 +401,7 @@ module tb
 
   initial begin
     rt_cfg  = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
+    nb_cfg  = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
     ck_cfg  = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
     rst     = 1'b1;
     rst_src = 1'b1;
@@ -354,13 +410,22 @@ module tb
     rst = 1'b0;
 
     // 1. the tables. Routes: first match wins; the unused entries are host
-    // routes nothing here uses (the table has no reset)
+    // host routes nothing here uses (the table resets free: these are taken)
     route(0, 32'h0A01_0000, 32'hFFFF_0000, 1, 1'b1, DPE_ADDR_ETH_1);  // 10.1/16: peer 1
     route(1, 32'h0A02_0000, 32'hFFFF_0000, 2, 1'b1, DPE_ADDR_ETH_4);  // 10.2/16: peer 2
     route(2, 32'hAC10_0000, 32'hFFF0_0000, 0, 1'b0, DPE_ADDR_ETH_3);  // 172.16/12: LAN
     route(3, 32'hC0A8_0100, 32'hFFFF_FF00, 0, 1'b0, DPE_ADDR_ETH_2);  // 192.168.1/24
     route(4, 32'h0A03_0000, 32'hFFFF_0000, NOKEY_E, 1'b1, DPE_ADDR_ETH_2);  // 10.3/16: no key
-    for (int e = 5; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
+    // 198.51.100/24 through the LAN router 172.16.0.1 (sys_check.py: GW_ROUTES);
+    // first match wins, so before 172.16/12 would not matter: no overlap
+    route(5, 32'hC633_6400, 32'hFFFF_FF00, 0, 1'b0, DPE_ADDR_ETH_3, 32'hAC10_0001);
+    for (int e = 6; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
+    // the next hops' MACs (sys_check.py: NBRS); 172.16.0.74 shares entry 10
+    // with 172.16.0.10, 192.168.1.98 (this device) has none
+    neighbor(32'hAC10_000A, 48'h02AA_0000_100A);  // 172.16.0.10, the LAN host
+    neighbor(32'hAC10_0505, 48'h02AA_0000_0505);  // 172.16.5.5
+    neighbor(32'hC0A8_014D, 48'h02AA_0000_014D);  // 192.168.1.77
+    neighbor(32'hAC10_0001, 48'h02AA_0000_0001);  // 172.16.0.1, the LAN router
 
     // peers: our receiver index has the entry in its low 6 bits; the other
     // entries' indexes match no packet here
@@ -395,6 +460,11 @@ module tb
     end while (!idle || to_dut.tvalid || from_dut.tvalid || to_pcap.tvalid);
     repeat (2) @(negedge clk);
     $fclose(meta_fd);
+    begin
+      automatic int drops_fd = $fopen("sys_drops.txt", "w");
+      $fwrite(drops_fd, "%0d %0d %0d %0d\n", n_drop[0], n_drop[1], n_drop[2], n_drop[3]);
+      $fclose(drops_fd);
+    end
     $display("outp holds: %0d; the core's decrypt output waited %0d clocks in them", holds,
              dec_held);
     if (PERF) begin

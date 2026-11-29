@@ -45,12 +45,14 @@ module dpe
   import dpe_pkg::*;
   import lkup_pkg::*;
 (
-    input  csr__out_t     from_csr,
-    output csr__dpe__in_t to_csr_dpe,
-    output rt_sta_t       to_csr_routing_table,
-    output ck_sta_t       to_csr_cryptokey_table,
-    dpe_if.s_axis         from_port             [DPE_PORTS],  // CPU, Ethernet 1 to 4
-    dpe_if.m_axis         to_port               [DPE_PORTS]   // CPU, Ethernet 1 to 4
+    input  csr__out_t           from_csr,
+    output csr__dpe__in_t       to_csr_dpe,
+    output rt_sta_t             to_csr_routing_table,
+    output nb_sta_t             to_csr_neighbor_table,
+    output csr__dpe_drops__in_t to_csr_dpe_drops,                   // the drop counters' increments
+    output ck_sta_t             to_csr_cryptokey_table,
+    dpe_if.s_axis               from_port             [DPE_PORTS],  // CPU, Ethernet 1 to 4
+    dpe_if.m_axis               to_port               [DPE_PORTS]   // CPU, Ethernet 1 to 4
 );
 
   dpe_if muxed_1 (
@@ -74,19 +76,41 @@ module dpe
       .to_dpe    (muxed_1)
   );
 
+  // the Ethernet ports' MACs: the source of a packet sent to a neighbor
+  port_mac_t port_mac;
+  port_ip_t  port_ip;  // and their IPv4 addresses
+  drop_t     drop;  // the egress lookup dropped a frame, and why
+  for (genvar k = 0; k < ETH_PORTS; k++) begin : g_port_mac
+    assign port_mac[k] = {
+      from_csr.ethernet[k].mac_47_32.mac.value, from_csr.ethernet[k].mac_31_0.mac.value
+    };
+    assign port_ip[k] = from_csr.eth_ip[k].ip.ip.value;
+  end
+
   // DPE switch: the fixed crossbar (dpe_switch.DUMMY.sv) or the WireGuard
-  // data path (dpe_switch.sv), as top.filelist lists; each owns both tables
+  // data path (dpe_switch.sv), as top.filelist lists; each owns the tables
   dpe_switch u_dpe_switch (
-      .inp     (muxed_1),
-      .outp    (muxed_2),
-      .idle    (switch_idle),
-      .wg_ip   (from_csr.dpe.wg_ip.ip.value),
-      .wg_port (from_csr.dpe.wg_port.port.value),
-      .rt_cfg  (from_csr.routing_table),
-      .rt_sta  (to_csr_routing_table),
-      .ck_cfg  (from_csr.cryptokey_table),
-      .ck_sta  (to_csr_cryptokey_table)
+      .inp      (muxed_1),
+      .outp     (muxed_2),
+      .idle     (switch_idle),
+      .wg_ip    (from_csr.dpe.wg_ip.ip.value),
+      .wg_port  (from_csr.dpe.wg_port.port.value),
+      .rt_cfg   (from_csr.routing_table),
+      .rt_sta   (to_csr_routing_table),
+      .nb_cfg   (from_csr.neighbor_table),
+      .nb_sta   (to_csr_neighbor_table),
+      .ck_cfg   (from_csr.cryptokey_table),
+      .ck_sta   (to_csr_cryptokey_table),
+      .port_mac (port_mac),
+      .port_ip  (port_ip),
+      .drop     (drop)
   );
+
+  // csr.dpe_drops: a counter per reason
+  assign to_csr_dpe_drops.l2.count.incr      = drop.l2;
+  assign to_csr_dpe_drops.pending.count.incr = drop.pending;
+  assign to_csr_dpe_drops.src.count.incr     = drop.src;
+  assign to_csr_dpe_drops.own.count.incr     = drop.own;
 
   // DPE demultiplexer
   dpe_demux u_dpe_demux (

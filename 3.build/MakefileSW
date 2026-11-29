@@ -29,6 +29,14 @@ SW_BLD  := $(BLD_DIR)/sw_build
 CROSS ?= riscv64-unknown-elf-
 CFLAGS = -Os -std=c++11 -DTCM=1 -DHARVARD=1 -DUART_TEST
 
+# The CPU's memory sizes (bytes), from the one place they are set: soc_pkg.sv
+# (IMEM_BYTES, DMEM_BYTES, e.g. "72 * 1024"), for the linker script
+SOC_PKG    := $(BLD_DIR)/../1.hw/ip.infra/soc_pkg.sv
+soc_size    = $(shell sed -n 's/^ *localparam  *int  *$(1) *= *\([0-9* ]*\);.*/\1/p' $(SOC_PKG) | tr -d ' ')
+IMEM_BYTES := $(call soc_size,IMEM_BYTES)
+DMEM_BYTES := $(call soc_size,DMEM_BYTES)
+$(if $(and $(IMEM_BYTES),$(DMEM_BYTES)),,$(error IMEM_BYTES or DMEM_BYTES not found in $(SOC_PKG)))
+
 #------------------------
 .PHONY: sw_all
 sw_all: sw_clean sw_out
@@ -49,7 +57,7 @@ sw_clean:
 # Compile the Linker/MemoryMapper script
 sw_map: $(SW_SRC)/link_map.lds
 	$(CROSS)cpp \
-	$(CFLAGS) \
+	$(CFLAGS) -D'IMEM_BYTES=($(IMEM_BYTES))' -D'DMEM_BYTES=($(DMEM_BYTES))' \
 	-P -o $(SW_BLD)/main.lds $<
 
 #------------------------

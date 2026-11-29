@@ -60,7 +60,8 @@ module bfm_uart #(
    parameter int TIMEOUT_LOG2 = 21,    // the DUT's UART timeout (top UART_TIMEOUT_LOG2)
    parameter int TICK_CLKS    = soc_pkg::NUM_1US_CLKS,  // the DUT's UART time base (top UART_TICK_CLKS)
    parameter int BUS_STRESS_N = 0,     // #61: bus_stress() writes before the routes; 0 = off
-   parameter bit CLI_MAILBOX  = 1'b0   // the console for the user code (cli_mailbox), no routes
+   parameter bit CLI_MAILBOX  = 1'b0,  // the console for the user code (cli_mailbox), no routes
+   parameter int FW_READY_US  = 30_000 // no firmware prompt by then: the neighbors anyway
 ) (
    input  logic  uart_rx,
    output logic  uart_tx
@@ -147,16 +148,39 @@ module bfm_uart #(
       send_char (.char(8'h14)); // EOP
    endtask: bus_write
 
-   // routing_table entry e (csr.rdl: @ 0x400, 16 bytes each): first match wins
-   localparam logic [31:0] ROUTING_TABLE = soc_pkg::CSR_BASE + 32'h400;
+   // routing_table entry e (csr.rdl: @ 0x800, 32 bytes each): first match wins
+   localparam logic [31:0] ROUTING_TABLE = soc_pkg::CSR_BASE + 32'h800;
 
    task automatic route (input int e, input logic [31:0] prefix, input logic [31:0] mask,
-                         input logic [5:0] peer, input logic encrypt, input logic [2:0] dst);
-      bus_write (ROUTING_TABLE + 32'(16*e) + 32'h0, prefix);
-      bus_write (ROUTING_TABLE + 32'(16*e) + 32'h4, mask);
-      bus_write (ROUTING_TABLE + 32'(16*e) + 32'h8, {23'b0, encrypt, 2'b0, peer});
-      bus_write (ROUTING_TABLE + 32'(16*e) + 32'hC, {29'b0, dst});
+                         input logic [5:0] peer, input logic encrypt, input logic [2:0] dst,
+                         input logic [31:0] gateway = '0);
+      bus_write (ROUTING_TABLE + 32'(32*e) + 32'h00, prefix);
+      bus_write (ROUTING_TABLE + 32'(32*e) + 32'h04, mask);
+      bus_write (ROUTING_TABLE + 32'(32*e) + 32'h08, {23'b0, encrypt, 2'b0, peer});
+      bus_write (ROUTING_TABLE + 32'(32*e) + 32'h10, gateway);
+      // last, as the firmware (config_routes): the entry goes valid complete
+      bus_write (ROUTING_TABLE + 32'(32*e) + 32'h0C, {23'b0, 1'b1, 5'b0, dst});  // valid: bit 8
    endtask: route
+
+   // neighbor_table (csr.rdl: @ 0x1000, 16 bytes each): neighbor ip in entry
+   // ip[5:0], its MAC the destination of the packets routed to it
+   localparam logic [31:0] NEIGHBOR_TABLE = soc_pkg::CSR_BASE + 32'h1000;
+
+   task automatic neighbor (input logic [31:0] ip, input logic [47:0] mac);
+      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h0, ip);
+      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h4, {16'b0, mac[47:32]});
+      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h8, mac[31:0]);
+      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'hC, 32'd1);
+   endtask: neighbor
+
+   // csr.ethernet[k] (@ 0x4C, 12 bytes each: status, mac_47_32, mac_31_0):
+   // port k + 1's MAC. The data plane routes only frames sent to it
+   localparam logic [31:0] ETHERNET = soc_pkg::CSR_BASE + 32'h4C;
+
+   task automatic port_mac (input int k, input logic [47:0] mac);
+      bus_write (ETHERNET + 32'(12*k) + 32'h4, {16'b0, mac[47:32]});
+      bus_write (ETHERNET + 32'(12*k) + 32'h8, mac[31:0]);
+   endtask: port_mac
 
    // "Routes done" for the UDP senders: a word in the shared mem_model memory
    // (VUserMainUdp.cpp: ROUTES_DONE_ADDR, polled), past the MDIO buffers
@@ -166,16 +190,44 @@ module bfm_uart #(
 
    initial MemModelWrite (ROUTES_DONE_ADDR, 0, 4'hF);
 
+   // The firmware clears the neighbor table as it boots (main.cpp: nbr_reset,
+   // then its first prompt): the neighbors go in after that prompt, whatever
+   // the CPU (CPU=rtl, vproc, BUILD=ISS) and however long its boot takes. A
+   // firmware with no prompt (2.sw/tests/store_stress): after FW_READY_US,
+   // with a note
+   localparam string FW_PROMPT = "(wireguard-fpga)# ";
+   bit fw_ready = 1'b0;  // the receiver saw FW_PROMPT
+
+   task automatic wait_fw_ready ();  // polled, no fork: nothing of _init is killed
+      for (int us = 0; us < FW_READY_US && !fw_ready; us++) #1us;
+      if (fw_ready) $display("%t UART: firmware prompt seen", $time);
+      else $display("%t UART: no firmware prompt after %0d us, neighbors set anyway",
+                    $time, FW_READY_US);
+   endtask: wait_fw_ready
+
    // The routes of the UDP test (usercode/VUserMainUdp.cpp: node N on eth N),
-   // in plain text, by UART bus writes; the table has no reset. The senders
-   // go when _init sets ROUTES_DONE_ADDR (after the UART tests), whatever
-   // the UART speed
+   // in plain text, by UART bus writes. The firmware's boot leaves the
+   // routing table alone, so they go in at once, while it boots (as do the
+   // UART tests after them, the CPU busy with its flash); the neighbors and
+   // port MACs after its prompt (program_neighbors). The senders go when
+   // _init sets ROUTES_DONE_ADDR, after both, whatever the UART speed
    task automatic program_routes ();
       route (0, 32'hC0A8_9801, '1, 0, 1'b0, 3'd2);  // 192.168.152.1, Node2: eth2
       route (1, 32'hC0A8_0104, '1, 0, 1'b0, 3'd4);  // 192.168.1.4, Node4: eth4
       route (2, '0, '0, 0, 1'b0, 3'd0);              // the rest: the CPU
       $display("%t UART: routing table set (3 routes)", $time);
    endtask: program_routes
+
+   task automatic program_neighbors ();
+      wait_fw_ready ();
+      // the receivers' MACs (VUserMainUdp.cpp), the packets' destination
+      neighbor (32'hC0A8_9801, 48'h9032_4B07_0BD1);  // Node2
+      neighbor (32'hC0A8_0104, 48'h1122_3344_5566);  // Node4
+      // each port's MAC (as the firmware's default, main.cpp: eth1's, its last
+      // byte + 1 a port), the senders' destination (VUserMainUdp.cpp: DEV_MAC_ETH*)
+      for (int k = 0; k < 4; k++) port_mac (k, 48'hCCBA_CACA_0001 + 48'(k));
+      $display("%t UART: neighbor table set (2 neighbors, 4 port MACs)", $time);
+   endtask: program_neighbors
 
 //- - - - - - - - - - - - - - - - - - -
 // #61: UART bus writes while the firmware runs (and stores); chk_uart_bus
@@ -242,7 +294,9 @@ module bfm_uart #(
          waited++;
       end
       #(12 * BITIME_NS * 1ns);  // the C_TOUT reply
-      tout = (rx_q.size() > 0) && (rx_q[rx_q.size()-1] == C_TOUT);
+      // anywhere in rx_q: boot text may come before or after it (C_TOUT is no text)
+      tout = 1'b0;
+      foreach (rx_q[i]) if (rx_q[i] == C_TOUT) tout = 1'b1;
       if (took && !tb.dut.u_fabric.uart_busy && waited >= least && tout && csr_hits == 0)
          $display("%t UART_SOP_TEST: PASS (bus back after %0d clocks, C_TOUT, no CSR access)",
                   $time, waited);
@@ -287,13 +341,18 @@ module bfm_uart #(
       disable fork;
       sum = '0;
       for (int i=0; i<4; i++) sum += CSR_GPIO[i*8 +: 8] + rdat[i*8 +: 8];
-      reply = (rx_q.size() == 5) && !$isunknown(rdat) && (rx_q[4] == sum);
-      for (int i=0; i<4 && reply; i++) reply = (rx_q[i] == rdat[i*8 +: 8]);
+      // the 4 data bytes and the checksum, anywhere in rx_q: boot text may come
+      // before or after them
+      reply = 1'b0;
+      for (int s = 0; s + 5 <= rx_q.size() && !reply && !$isunknown(rdat); s++) begin
+         reply = (rx_q[s+4] == sum);
+         for (int i=0; i<4 && reply; i++) reply = (rx_q[s+i] == rdat[i*8 +: 8]);
+      end
       if (csr_hits == 1 && reply)
          $display("%t UART_SOP_TEST: CSR read PASS (1 CSR access, reply %h, checksum %h)",
                   $time, rdat, sum);
       else
-         $display("%t UART_SOP_TEST: CSR read FAIL (%0d CSR accesses, want 1; %0d reply bytes, want 4 + checksum of %h)",
+         $display("%t UART_SOP_TEST: CSR read FAIL (%0d CSR accesses, want 1; %0d bytes in, no 4 + checksum of %h)",
                   $time, csr_hits, rx_q.size(), rdat);
    endtask: csr_read_once
 
@@ -360,10 +419,13 @@ module bfm_uart #(
      if (SOP_TEST) begin
         // after the routes: their last bus write left a CSR address (the routing
         // table) in the UART, which the old design kept reading while it hung;
-        // before the senders: the run ends soon after the last frame
+        // while the firmware boots, as before #82 (once at its CLI, it reads the
+        // UART and answers: its bytes would mix with the replies); before the
+        // senders: the run ends soon after the last frame
         sop_timeout ();
         csr_read_once ();
      end
+     program_neighbors ();  // after the firmware's boot
      MemModelWrite (ROUTES_DONE_ADDR, 1, 4'hF);  // the UDP senders go
      //send_string ("Mi nismo mehke koze\n");
 
@@ -434,6 +496,7 @@ module bfm_uart #(
       end
       else if (recv_data != 8'h0D) begin
          recv_line = {recv_line, string'(recv_data)};
+         if (recv_line == FW_PROMPT) fw_ready = 1'b1;  // (no line end after it)
       end
    if (debug) begin
       recv_data = 'X;

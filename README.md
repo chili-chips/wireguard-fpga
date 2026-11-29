@@ -140,7 +140,7 @@ In the HW/SW partitioning diagram, we can observe two types of network traffic: 
 
 The hardware architecture essentially follows the HW/SW partitioning and consists of two domains: a soft CPU for the control plane and RTL for the data plane.
 
-The soft CPU is [eduBOS5](1.hw/ip.cpu/cpu.EDUBOS5/README.md) (default; its store fix passes the [`UART_BUS_STRESS`](4.sim/README.md#uart-bus-master-test-uart_bus_stress) simulation, hardware check pending) or PicoRV32, picked in [`1.hw/top.filelist`](1.hw/top.filelist). It runs from on-chip memory: 64 kB IMEM and 64 kB DMEM ([`1.hw/top.sv`](1.hw/top.sv)). This memory serves only the control plane and does not store packets. The connection between the control and data planes is established through a CSR-based HAL.
+The soft CPU is [eduBOS5](1.hw/ip.cpu/cpu.EDUBOS5/README.md) (default; its store fix passes the [`UART_BUS_STRESS`](4.sim/README.md#uart-bus-master-test-uart_bus_stress) simulation, hardware check pending) or PicoRV32, picked in [`1.hw/top.filelist`](1.hw/top.filelist). It runs from on-chip memory: 72 KiB IMEM and 56 KiB DMEM, set in [`soc_pkg.sv`](1.hw/ip.infra/soc_pkg.sv) ([Memory](2.sw/README.md#memory)). This memory serves only the control plane and does not store packets. The connection between the control and data planes is established through a CSR-based HAL.
 
 The data plane consists of several IP cores, including data plane engine (DPE) and supporting components, which are listed and explained in the direction of network traffic propagation. The default build's DPE is multiplexer -> WireGuard switch ([`dpe_switch.sv`](1.hw/ip.dpe/dpe_switch.sv): disassembler, decryptor, IP lookup, encryptor, one shared ChaCha20-Poly1305 core) -> demultiplexer. The alternative is `dpe_switch.DUMMY.sv`, a fixed crossbar ([`1.hw/top.filelist`](1.hw/top.filelist)). The switch is linted and simulated as a whole ([`4.sim/rtl/dpe_switch`](4.sim/rtl/dpe_switch)); it does not route on openXC7 yet ([#68](https://github.com/chili-chips/wireguard-fpga/issues/68)).
 - _PHY Controller_ - initial configuration of Realtek PHYs and monitoring link activity (link up/down events)
@@ -150,7 +150,7 @@ The data plane consists of several IP cores, including data plane engine (DPE) a
 - _Header Parser_ (in the disassembler) - extraction of WireGuard-related information from packet headers (IP addresses, UDP ports, WireGuard message type, peer ID, etc.)
 - _Wireguard/UDP Packet Disassembler_ - finding the WireGuard data packets and their peer for decryption of tunneled traffic; handshakes go to the CPU, packets of an unknown receiver index are dropped
 - _ChaCha20-Poly1305 Decryptor_ - decapsulation, decryption and authentication of tunneled traffic
-- _IP Lookup Engine_ - routing/forwarding table lookup, mapping packets to the appropriate WireGuard peer, and making packet accept/reject decisions (a decrypted packet's source must belong to its peer)
+- _IP Lookup Engine_ - routing/forwarding table lookup, mapping packets to the appropriate WireGuard peer, and making packet accept/reject decisions (a decrypted packet's source must belong to its peer); a routed packet gets its next hop's MAC from the [neighbor table](1.hw/README.md#neighbor-table-from-a-route-to-a-mac); IPv4 to the device's own addresses goes to the CPU
 - _ChaCha20-Poly1305 Encryptor_ - encryption and authentication of traffic to be tunneled
 - _Wireguard/UDP Packet Assembler_ (in the encryptor) - encapsulation of the encrypted packet into a WireGuard data packet for tunneling to the remote peer
 - _Per-Packet Demultiplexer_ - forwarding packets to Tx FIFOs based on packet type and destination
@@ -178,6 +178,7 @@ The conceptual class diagram provides an overview of the components in the softw
 - [RTC](2.sw/README.md#timestamps-across-a-reboot) - a real-time clock for the TAI64N timestamp, kept increasing across a reboot by a mark in flash
 - [Peer lookup](2.sw/README.md#peer-lookup) - finds a peer by its decrypted static public key (a search of the 63 peers)
 - Routing DB Updater - a subsystem for maintaining the cryptokey routing table content and deploying it to the data plane via the HAL/CSR interface
+- [Ports and ARP](2.sw/README.md#ports-arp-and-the-neighbor-table) - each port an interface (its own address, subnet, MAC); answers ARP for each, and fills the data plane's neighbor table: the next hops' MACs
 - ICMP - implementing basic ICMP protocol functions (echo request/reply, TTL exceeded, etc.)
 - CLI - a USB/UART-based command-line interface for configuring the WireGuard node (setting the local IP address, remote peer IP addresses, network addresses, keys, etc.)
 - HAL/CSR Driver - a CSR-based abstraction for data plane components with an interface for reading/writing the corresponding registers

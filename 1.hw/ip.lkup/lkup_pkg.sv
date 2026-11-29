@@ -10,13 +10,15 @@
 //  short names, named from the lookup's side
 //   - rt_cfg_t: CPU to table: request, write, address, data
 //   - rt_sta_t: table to CPU: write and read acknowledge, read data
-//  and the same for the cryptokey_table regfile (the peer table,
-//  lkup_peer_table), ck_cfg_t and ck_sta_t, with its word map
+//  and the same for the neighbor_table regfile (nb_cfg_t, nb_sta_t) and
+//  the cryptokey_table regfile (the peer table, lkup_peer_table), ck_cfg_t
+//  and ck_sta_t, with its word map
 //==========================================================================
 
 package lkup_pkg;
   import csr_pkg::*;
   import dpe_pkg::*;
+  import net_pkg::*;
 
   // what a route does with a packet: to dst, for peer, through the tunnel
   // when encrypt is set
@@ -27,17 +29,25 @@ package lkup_pkg;
   } route_act_t;
 
   // a routing-table entry (csr.rdl routing_table.entry): a packet whose IPv4
-  // destination matches prefix under mask gets act
+  // destination matches prefix under mask gets act; out of an Ethernet port
+  // (not encrypted) it goes to the MAC of its next hop, gateway (0: the
+  // packet's IPv4 destination). A free entry (valid clear, as after reset)
+  // matches nothing
   typedef struct packed {
-    logic [31:0] prefix;  // [75:44]
-    logic [31:0] mask;    // [43:12]
-    route_act_t  act;     // [11:0]
+    logic        valid;    // [108]
+    logic [31:0] prefix;   // [107:76]
+    logic [31:0] mask;     // [75:44]
+    ipv4_addr_t  gateway;  // [43:12]
+    route_act_t  act;      // [11:0]
   } route_t;
 
-  // a write enable per field: the CPU writes one field per access
+  // a write enable per field: the CPU writes one register per access (valid
+  // with dst: both in the dst register)
   typedef struct packed {
-    logic prefix;    // [4]
-    logic mask;      // [3]
+    logic valid;     // [6]
+    logic prefix;    // [5]
+    logic mask;      // [4]
+    logic gateway;   // [3]
     logic peer_idx;  // [2]
     logic encrypt;   // [1]
     logic dst;       // [0]
@@ -48,6 +58,32 @@ package lkup_pkg;
 
   typedef csr__routing_table__external__out_t rt_cfg_t;
   typedef csr__routing_table__external__in_t rt_sta_t;
+
+  // the neighbor table (csr.rdl neighbor_table, lkup_egress): the MAC of a
+  // next hop, direct-mapped: the neighbor with IPv4 address a is in entry
+  // a[5:0], so two neighbors whose addresses share bits 5:0 cannot both be
+  // in it
+  typedef csr__neighbor_table__external__out_t nb_cfg_t;
+  typedef csr__neighbor_table__external__in_t nb_sta_t;
+  localparam int NB_ENTRIES = 64;
+  localparam int NB_ENTRY_W = $clog2(NB_ENTRIES);  // 6: addr[9:4], and the IPv4 bits 5:0
+
+  // the MACs of Ethernet ports 1 to 4 (csr.ethernet[0..3].mac), the source
+  // of a packet the egress lookup sends to a neighbor
+  localparam int ETH_PORTS  = DPE_PORTS - 1;
+  typedef mac_addr_t [ETH_PORTS-1:0] port_mac_t;  // [k]: port k + 1
+  // and their IPv4 addresses (csr.eth_ip; 0: none): IPv4 to any of them goes
+  // to the CPU
+  typedef ipv4_addr_t [ETH_PORTS-1:0] port_ip_t;  // [k]: port k + 1
+
+  // a frame the egress lookup drops, by reason (csr.dpe_drops counts them):
+  // a clock's pulse each
+  typedef struct packed {
+    logic own;      // [3]   decrypted, to one of this device's own addresses
+    logic l2;       // [2]   to another host's MAC (or decrypted: a group or foreign one)
+    logic pending;  // [1]   to a pending next hop
+    logic src;      // [0]   decrypted, an inner source its peer may not use
+  } drop_t;
 
   typedef csr__cryptokey_table__external__out_t ck_cfg_t;
   typedef csr__cryptokey_table__external__in_t ck_sta_t;

@@ -104,8 +104,19 @@ package soc_pkg;
 
   //- - - - - - - - - - - - - - - - - - - - -
   // Memory map of the data bus (soc_fabric): IMEM is on its own port from 0
-  localparam logic [SOC_ADDRW-1:0] DMEM_BASE = 32'h1000_0000;  // to 0x1FFF_FFFF
-  localparam logic [SOC_ADDRW-1:0] CSR_BASE  = 32'h2000_0000;  // to 0x3FFF_FFFF
+  localparam logic [SOC_ADDRW-1:0] DMEM_BASE  = 32'h1000_0000;           // to 0x1FFF_FFFF
+  localparam logic [SOC_ADDRW-1:0] CSR_BASE   = 32'h2000_0000;           // to 0x3FFF_FFFF
+
+  // The CPU's memories (block RAM, a RAMB36 holds 4 KiB): the one place their
+  // sizes are set. top.sv builds them; 3.build/MakefileSW hands them to the
+  // linker script (2.sw/link_map.lds), MakefileCSR to the memory map
+  // (csr.rdl), and imem.INIT.py, imem.UART.py check the image against
+  // IMEM_BYTES. Multiples of 4 KiB. Together 128 KiB (32 RAMB36): the code
+  // outgrew 64 KiB, the data needs less (2.sw/README.md, "Memory")
+  localparam int                   IMEM_BYTES = 72 * 1024;               // 18 RAMB36
+  localparam int                   DMEM_BYTES = 56 * 1024;               // 14 RAMB36
+  localparam int                   IMEM_WORDS = IMEM_BYTES / SOC_BYTES;
+  localparam int                   DMEM_WORDS = DMEM_BYTES / SOC_BYTES;
 
   // Decode by the top address bits (the rest is unused); the two never overlap
   // verilator lint_off UNUSEDSIGNAL

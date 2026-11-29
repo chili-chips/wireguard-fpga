@@ -73,11 +73,13 @@ MEMORY {
 #if TCM
 
     #if HARVARD
-       IMEM (xr!w) : ORIGIN = 0x00000000, LENGTH = 64K /* Instruction space */
+       /* IMEM_BYTES, DMEM_BYTES: 1.hw/ip.infra/soc_pkg.sv, the one place
+          they are set (3.build/MakefileSW passes them to cpp) */
+       IMEM (xr!w) : ORIGIN = 0x00000000, LENGTH = IMEM_BYTES /* Instruction space */
        /* Largest memory resources are external Flash (LENGTH=8M) and external
           SDRAM (LENGTH=8MB)*/
 
-       DMEM (rw!x) : ORIGIN = 0x10000000, LENGTH = 64K /* Data space */
+       DMEM (rw!x) : ORIGIN = 0x10000000, LENGTH = DMEM_BYTES /* Data space */
        /* ORIGIN=256MB */
 
     #else
@@ -246,6 +248,12 @@ SECTIONS {
  
    /* .data + .bss must end below the reserved stack */
    ASSERT (_bss_end <= _stack_end, "Error: Stack overflow. RAM is too small for this program")
+#if HARVARD
+   /* the image (code, constants, then the initial .data) must fit IMEM: the
+      .text section has no memory region, so the linker would not say so */
+   ASSERT (_text_end + SIZEOF(.data) <= ORIGIN(IMEM) + LENGTH(IMEM),
+           "Error: IMEM overflow. The program is too big for IMEM_BYTES (soc_pkg.sv)")
+#endif
 
 
 //--------------------------------------------------------------------

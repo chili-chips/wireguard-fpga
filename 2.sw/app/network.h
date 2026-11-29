@@ -24,20 +24,109 @@ typedef enum {
 typedef uint8_t ip_t[4];
 typedef uint8_t mac_t[6];
 
-typedef struct {
-   ip_t     ip;
-   ip_t     sub_mask;
-   mac_t    mac;
-   ip_t     def_gw;
-   uint8_t  def_if;
-   uint16_t wg_port;  // WireGuard listen port
-} net_config_t;
+// Each Ethernet port is an interface of its own, a router's (#82): its own
+// IPv4 address and subnet, and MAC. The device answers ARP on a port for
+// that port's address only, and sends from it (ARP, ICMP); it learns a
+// neighbor only from a port whose subnet holds the neighbor's address. A port
+// with address 0.0.0.0 has none: it neither answers ARP nor asks, nor learns.
+// The MACs: port 1's is mac, port k's that with its last byte + (k - 1).
+// WireGuard listens on one port's address (wg_ifc; csr.dpe.wg_ip): the
+// address the peers reach, the source of what it sends them, out of
+// whichever port each peer's endpoint is on. A default route is a routing
+// table entry (0.0.0.0/0 with a gateway), not a setting here
+#define NET_PORTS 4  // Ethernet ports 1 to 4 (DPE_ADDR_ETH_1 ..)
 
 typedef struct {
-   uint8_t  count;
-   ip_t     ip[128];
-   mac_t    mac[128];
+   ip_t     ip;        // 0.0.0.0: no address
+   ip_t     sub_mask;
+} net_ifc_t;
+
+typedef struct {
+   net_ifc_t ifc[NET_PORTS];  // [k]: port k + 1
+   mac_t     mac;             // port 1's MAC; port k's: the last byte + (k - 1)
+   uint8_t   wg_ifc;          // the port WireGuard listens on (1 to 4): its address is wg_ip
+   uint16_t  wg_port;         // WireGuard listen port
+} net_config_t;
+
+// an IPv4 address as one word, the first byte in bits 31:24, and back
+uint32_t net_ip_word         (const uint8_t ip[4]);
+void     net_word_ip         (uint32_t w, uint8_t ip[4]);
+// port's MAC (port 1 to 4)
+void     net_port_mac        (const net_config_t* config, uint8_t port, uint8_t mac[6]);
+// port's address, 0 for none or not a port (port 1 to 4)
+uint32_t net_port_ip         (const net_config_t* config, uint8_t port);
+// the port (1 to 4) whose address ip is, else 0
+uint8_t  net_our_ip          (const net_config_t* config, uint32_t ip);
+// ip is on port's subnet (and not its subnet's own or broadcast address); the
+// port has an address
+int      net_on_link         (const net_config_t* config, uint8_t port, uint32_t ip);
+// ip is the broadcast address of a port's subnet
+int      net_subnet_bcast    (const net_config_t* config, uint32_t ip);
+// the address WireGuard listens on (csr.dpe.wg_ip): wg_ifc's
+uint32_t net_wg_ip           (const net_config_t* config);
+// a gratuitous ARP for port's address, in tx (out of that port): neighbors
+// that knew another MAC for it learn the new one. 0: the port has no address
+uint8_t  net_garp            (const net_config_t* config, eth_raw_packet_t* tx, uint8_t port);
+
+// The ARP cache is the data plane's neighbor table (csr.neighbor_table,
+// #82): the MAC of each next hop, the neighbor with address a in entry
+// a[5:0] (direct-mapped: two neighbors whose addresses share bits 5:0 take
+// turns, #94). This is the firmware's copy, with what the table does not hold
+#define NET_NBR_ENTRIES     64
+#define NET_NBR_REQ_MS      1000u              // ARP requests for one next hop: 1 a second
+#define NET_NBR_PEND_MS     3000u              // no answer in 3 s: pending ends
+#define NET_NBR_REFRESH_MS  (4u * 60u * 1000u)  // not heard from in 4 min: stale, asked again,
+#define NET_NBR_RETRY_MS    (20u * 1000u)       // every 20 s
+#define NET_NBR_AGE_MS      (5u * 60u * 1000u)  // in 5 min: forgotten (entry invalid)
+// Budgets (token buckets, a token every _MS, up to _BURST): table writes
+// that a frame from the network causes (each pauses the DPE), and ARP
+// requests from this device
+#define NET_NBR_WR_MS       125u                // 8 writes a second
+#define NET_NBR_WR_BURST    8u
+#define NET_ARP_TX_MS       125u                // 8 requests a second
+#define NET_ARP_TX_BURST    8u
+#define NET_NBR_AGE_ASKS    4                   // refresh requests per aging pass (a second)
+
+// the data plane's valid word (csr.neighbor_table.entry.valid)
+#define NET_NBR_INVALID     0
+#define NET_NBR_VALID       1
+#define NET_NBR_PENDING     2  // asked for: frames to it dropped in the data plane
+
+typedef struct {
+   uint32_t ip;      // the neighbor (ip_word order: first byte in 31:24)
+   uint32_t seen;    // the time (ms) of its last ARP to us
+   uint32_t req_ip;  // the last ARP request this entry sent: for whom
+   uint32_t req_t;   // and when (ms)
+   uint32_t pend_t;  // when it went pending (ms)
+   mac_t    mac;
+   uint8_t  port;    // where it was heard (DPE_ADDR_ETH_1 .. 4)
+   uint8_t  valid;   // the data plane's valid word: NET_NBR_INVALID, _VALID, _PENDING
+} net_nbr_t;
+
+typedef struct {
+   uint32_t t;  // when it last got its tokens (ms)
+   uint32_t n;  // tokens left
+} net_bucket_t;
+
+typedef struct {
+   net_nbr_t    e[NET_NBR_ENTRIES];
+   net_bucket_t wr;        // table writes caused by frames
+   net_bucket_t arp;       // ARP requests sent
+   uint32_t     no_link;   // misses whose next hop is not on its port's subnet (or the
+                           // port has no address): pending, no request (show drops)
+   uint8_t      age_next;  // the entry the next aging pass starts at
 } net_arp_cache_t;
+
+// The platform side (main.cpp): neighbor entry e into the data plane, the
+// DPE paused, valid its valid word (NET_NBR_INVALID: only that word); 0, or
+// -1 when the DPE did not drain (nothing written)
+int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid);
+// the route the data plane takes for IPv4 destination dst: 1 when it goes
+// out of an Ethernet port as it is (not encrypted), with its next hop and
+// port; else 0
+int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port);
+// 1 when ip is the gateway of a route (its entry wins a collision)
+int net_hw_gateway(uint32_t ip);
 
 typedef struct {
    uint8_t  dst_mac[6];
@@ -86,7 +175,41 @@ net_protocol_t net_parse_packet_header (eth_raw_packet_t* packet);
 uint8_t        net_process_arp         (net_config_t*     config,
                                         net_arp_cache_t*  arp_cache,
                                         eth_raw_packet_t* rx_packet,
-                                        eth_raw_packet_t* tx_packet);
+                                        eth_raw_packet_t* tx_packet,
+                                        uint32_t          now_ms);
+// an IPv4 frame to the CPU that is not for us: the data plane had no MAC
+// for its next hop. 0: not one; else the frame is dropped, and 2 when an
+// ARP request for the next hop is in tx_packet, to send. Its entry goes
+// pending when it holds no neighbor in use, request or not (none for a next
+// hop off its port's subnet, counted in no_link, or past the request
+// budget). No request for a multicast or broadcast next hop
+uint8_t        net_nbr_miss            (net_config_t*     config,
+                                        net_arp_cache_t*  arp_cache,
+                                        eth_raw_packet_t* rx_packet,
+                                        eth_raw_packet_t* tx_packet,
+                                        uint32_t          now_ms);
+// the neighbors' ages, now and then (a second): a neighbor not heard from
+// in NET_NBR_REFRESH_MS is asked again (1: an ARP request in tx_packet, to
+// send; call again for the next, up to NET_NBR_AGE_ASKS a pass), one not
+// heard from in NET_NBR_AGE_MS forgotten, a pending entry with no answer in
+// NET_NBR_PEND_MS cleared
+uint8_t        net_nbr_age             (net_config_t*     config,
+                                        net_arp_cache_t*  arp_cache,
+                                        eth_raw_packet_t* tx_packet,
+                                        uint32_t          now_ms);
+// forget neighbor entry e (the CLI): 0, or -1 (the DPE did not drain)
+int            net_nbr_clear           (net_arp_cache_t*  arp_cache, int e);
+// forget the neighbors heard on a port whose subnet no longer holds them
+// (config network changed it): the number forgotten, or -1 (the DPE did not
+// drain; the rest kept)
+int            net_nbr_recheck         (net_config_t*     config,
+                                        net_arp_cache_t*  arp_cache);
+// a port's address ip and mask (words, 0: none): 0 if they can be set; 1:
+// the mask is not contiguous ones from bit 31, or is 0 with an address (every
+// address would be on the port's link); 2: ip is its subnet's network or
+// broadcast address (masks shorter than /31; /31 and /32 have neither)
+int            net_ifc_check           (uint32_t          ip,
+                                        uint32_t          mask);
 uint8_t        net_process_icmp        (net_config_t*     config,
                                         eth_raw_packet_t* rx_packet,
                                         eth_raw_packet_t* tx_packet);

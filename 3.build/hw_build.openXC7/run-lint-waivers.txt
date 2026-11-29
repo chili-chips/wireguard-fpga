@@ -106,13 +106,15 @@ verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/axis/axis_fifo\.sv:[0-9]+:[
 # external_lib: the receive tuser (bad frame) of the MAC FIFO is not used
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+:[0-9]+: Signal is not used: 'rx_axis_tuser'$
 # CPU=picorv32: read data (PicoRV32's mem_rdata_q, the data bus, the
-# routing and cryptokey table RAMs) reaches the instruction decode, a select.
-# The tables: dpe_switch.DUMMY's u_(cryptokey|routing)_table; the real
-# dpe_switch's egress route memory (lkup_route_mem rdata, read back over CSR)
+# routing, neighbor and cryptokey table RAMs) reaches the instruction decode,
+# a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table;
+# the real dpe_switch's egress route memory (lkup_route_mem rdata) and
+# neighbor table (lkup_egress nb_rd_data), read back over CSR
 reset 'u_cpu\.u_cpu\.mem_rdata_q'
 reset 'bus_dmem\.rdat'
-reset 'u_dpe\.u_dpe_switch\.u_(cryptokey|routing)_table\.dout_a'
+reset 'u_dpe\.u_dpe_switch\.u_(cryptokey|routing|neighbor)_table\.dout_a'
 reset 'u_dpe\.u_dpe_switch\.u_egress\.u_mem\.rdata'
+reset 'u_dpe\.u_dpe_switch\.u_egress\.nb_rd_data'
 # CPU=picorv32 with RV32M: the multiplier's and divider's operands
 reset 'u_cpu\.u_cpu\.(g_enable_mul\.pcpi_mul\.rs1|g_enable_div\.pcpi_div\.(dividend|divisor))'
 
@@ -159,10 +161,11 @@ methodology ^TIMING-23 Warning: .* between u_trng/u_core/g_bank\[[0-9]+\]\.u_ban
 methodology ^TIMING-47 Warning: A False Path timing constraint is set between synchronous clocks (sys_pll_out and (eth_pll_out|e[1-4]_tx_gtx)|(eth_pll_out|e[1-4]_tx_gtx) and sys_pll_out) 
 
 # IMEM and DMEM read in one clock by design (eduBOS5 fetch ignores imem_rdy,
-# soc_ram answers the next cycle): no output register in the block RAM, and
-# DMEM's byte writes as Vivado builds them (user, 2026-11-26)
-methodology ^SYNTH-6 Warning: The timing for the instance (u_cpu/u_imem/mem_reg_[0-9]+|u_dmem/mem_reg_[0-9]+_[0-9]+), implemented as a RAM block
-methodology ^SYNTH-15 Warning: Byte wide write enable \(BWWE\) is not inferred for Block RAM u_dmem/mem_reg_[0-9]+_[0-9]+ 
+# soc_ram answers the next cycle): no output register in the block RAM
+# (user, 2026-11-26). With ram_decomp "power" (imem.sv, soc_ram.sv: 72 and
+# 56 KiB in 18 and 14 RAMB36) Vivado names the blocks mem_reg_bram_<n>, and
+# builds DMEM's byte writes in the block (no SYNTH-15 BWWE warning any more)
+methodology ^SYNTH-6 Warning: The timing for the instance (u_cpu/u_imem|u_dmem)/mem_reg_bram_[0-9]+, implemented as a RAM block
 
 # check-timing: the slow pins with a false path (uart_rx, key_in[1:0];
 # uart_tx, led[1:0]; top.xdc); the counts catch a new pin

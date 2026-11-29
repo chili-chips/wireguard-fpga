@@ -399,7 +399,8 @@ assign gmii[3].txd  = e4_txd;
       .TIMEOUT_LOG2 (UART_TIMEOUT_LOG2),
       .TICK_CLKS    (UART_TICK_CLKS),
       .BUS_STRESS_N (UART_BUS_STRESS_N),
-      .CLI_MAILBOX  (WG_E2E)
+      .CLI_MAILBOX  (WG_E2E),
+      .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 16 ms), before the end
    ) bfm_uart (
       .uart_rx  (uart_tx), //i
       .uart_tx  (uart_rx)  //o

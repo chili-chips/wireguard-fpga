@@ -37,7 +37,7 @@ perf: unpack
 	@grep "^PERF" output/sim.log
 
 CHECK = @grep -q "RESULT: FAIL" output/sim.log && exit 1; \
-	python3 sys_check.py check $(PLAIN) output/sys_out.pcap output/sys_meta.txt \
+	python3 sys_check.py check $(PLAIN) output/sys_out.pcap output/sys_meta.txt output/sys_drops.txt \
 	&& echo "RESULT: PASS (dpe_switch: encrypted, decrypted, routed, dropped)" \
 	|| { echo "RESULT: FAIL (output/sys_out.pcap, sys_meta.txt, see above)"; exit 1; }
 

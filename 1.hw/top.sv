@@ -168,8 +168,9 @@ module top
   //=================================
   // CPU Subsystem
   //=================================
-  localparam int NUM_WORDS_IMEM = 16384;  //=> 64kB InstructionRAM
-  localparam int NUM_WORDS_DMEM = 16384;  //=> 64kB DataRAM
+  // their sizes: soc_pkg (IMEM_BYTES, DMEM_BYTES)
+  localparam int NUM_WORDS_IMEM = IMEM_WORDS;
+  localparam int NUM_WORDS_DMEM = DMEM_WORDS;
 
   soc_if bus_cpu (
       .arst_n (sys_rst_n),
@@ -326,6 +327,8 @@ module top
       .from_csr               (from_csr),                //i
       .to_csr_dpe             (to_csr.dpe),              //o
       .to_csr_routing_table   (to_csr.routing_table),    //o
+      .to_csr_neighbor_table  (to_csr.neighbor_table),   //o
+      .to_csr_dpe_drops       (to_csr.dpe_drops),        //o
       .to_csr_cryptokey_table (to_csr.cryptokey_table),  //o
       .from_port              (from_port),               //SLV
       .to_port                (to_port)                  //MST

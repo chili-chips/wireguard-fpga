@@ -21,7 +21,7 @@ Don't override. Generated from: wireguard
 
 - Absolute Address: 0x0
 - Base Offset: 0x0
-- Size: 0x10000
+- Size: 0x12000
 
 <p>CPU Program Memory</p>
 
@@ -32,7 +32,7 @@ No supported members.
 
 - Absolute Address: 0x10000000
 - Base Offset: 0x10000000
-- Size: 0x10000
+- Size: 0xE000
 
 <p>CPU Data Memory</p>
 
@@ -63,7 +63,13 @@ No supported members.
 |0x0094|      trng     |      csr.trng     |
 |0x0100|      rtc      |      csr.rtc      |
 |0x0140|     flash     |     csr.flash     |
-|0x0400| routing_table | csr.routing_table |
+|0x0160|   dpe_drops   |   csr.dpe_drops   |
+|0x0170|   eth_ip[0]   |  csr.eth_ip[0..3] |
+|0x0174|   eth_ip[1]   |  csr.eth_ip[0..3] |
+|0x0178|   eth_ip[2]   |  csr.eth_ip[0..3] |
+|0x017C|   eth_ip[3]   |  csr.eth_ip[0..3] |
+|0x0800| routing_table | csr.routing_table |
+|0x1000| neighbor_table| csr.neighbor_table|
 |0x2000|cryptokey_table|csr.cryptokey_table|
 
 ## cpu_fifo register file
@@ -1245,102 +1251,274 @@ No supported members.
 
 <p>The controller has given CCLK its start-up clocks: the flash can be used</p>
 
+## dpe_drops register file
+
+- Absolute Address: 0x20000160
+- Base Offset: 0x160
+- Size: 0x10
+
+<p>Frames the egress lookup (lkup_egress) dropped, by reason: free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+
+|Offset|Identifier|         Name        |
+|------|----------|---------------------|
+|  0x0 |    l2    |   csr.dpe_drops.l2  |
+|  0x4 |  pending |csr.dpe_drops.pending|
+|  0x8 |    src   |  csr.dpe_drops.src  |
+|  0xC |    own   |  csr.dpe_drops.own  |
+
+### l2 register
+
+- Absolute Address: 0x20000160
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>In from an Ethernet port to another host's MAC (the ingress filter: a router takes only what is sent to it), or decrypted with a group or foreign outer destination</p>
+
+|Bits|Identifier|Access|Reset|         Name         |
+|----|----------|------|-----|----------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.l2.count|
+
+### pending register
+
+- Absolute Address: 0x20000164
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>To a next hop whose neighbor entry is pending (the CPU asked for its MAC, no answer yet)</p>
+
+|Bits|Identifier|Access|Reset|            Name           |
+|----|----------|------|-----|---------------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.pending.count|
+
+### src register
+
+- Absolute Address: 0x20000168
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel)</p>
+
+|Bits|Identifier|Access|Reset|          Name         |
+|----|----------|------|-----|-----------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.src.count|
+
+### own register
+
+- Absolute Address: 0x2000016C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Decrypted for one of this device's own addresses (eth_ip): the device serves nothing through the tunnel, and its answer would leave in the clear</p>
+
+|Bits|Identifier|Access|Reset|          Name         |
+|----|----------|------|-----|-----------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.own.count|
+
+## eth_ip register file
+
+- Absolute Address: 0x20000170
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000170
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x20000174
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000174
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x20000178
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000178
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x2000017C
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x2000017C
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
 ## routing_table register file
 
-- Absolute Address: 0x20000400
-- Base Offset: 0x400
-- Size: 0x400
+- Absolute Address: 0x20000800
+- Base Offset: 0x800
+- Size: 0x800
 
 <p>Routing Table</p>
 
 |Offset|Identifier|             Name             |
 |------|----------|------------------------------|
 | 0x000| entry[0] |csr.routing_table.entry[0..63]|
-| 0x010| entry[1] |csr.routing_table.entry[0..63]|
-| 0x020| entry[2] |csr.routing_table.entry[0..63]|
-| 0x030| entry[3] |csr.routing_table.entry[0..63]|
-| 0x040| entry[4] |csr.routing_table.entry[0..63]|
-| 0x050| entry[5] |csr.routing_table.entry[0..63]|
-| 0x060| entry[6] |csr.routing_table.entry[0..63]|
-| 0x070| entry[7] |csr.routing_table.entry[0..63]|
-| 0x080| entry[8] |csr.routing_table.entry[0..63]|
-| 0x090| entry[9] |csr.routing_table.entry[0..63]|
-| 0x0A0| entry[10]|csr.routing_table.entry[0..63]|
-| 0x0B0| entry[11]|csr.routing_table.entry[0..63]|
-| 0x0C0| entry[12]|csr.routing_table.entry[0..63]|
-| 0x0D0| entry[13]|csr.routing_table.entry[0..63]|
-| 0x0E0| entry[14]|csr.routing_table.entry[0..63]|
-| 0x0F0| entry[15]|csr.routing_table.entry[0..63]|
-| 0x100| entry[16]|csr.routing_table.entry[0..63]|
-| 0x110| entry[17]|csr.routing_table.entry[0..63]|
-| 0x120| entry[18]|csr.routing_table.entry[0..63]|
-| 0x130| entry[19]|csr.routing_table.entry[0..63]|
-| 0x140| entry[20]|csr.routing_table.entry[0..63]|
-| 0x150| entry[21]|csr.routing_table.entry[0..63]|
-| 0x160| entry[22]|csr.routing_table.entry[0..63]|
-| 0x170| entry[23]|csr.routing_table.entry[0..63]|
-| 0x180| entry[24]|csr.routing_table.entry[0..63]|
-| 0x190| entry[25]|csr.routing_table.entry[0..63]|
-| 0x1A0| entry[26]|csr.routing_table.entry[0..63]|
-| 0x1B0| entry[27]|csr.routing_table.entry[0..63]|
-| 0x1C0| entry[28]|csr.routing_table.entry[0..63]|
-| 0x1D0| entry[29]|csr.routing_table.entry[0..63]|
-| 0x1E0| entry[30]|csr.routing_table.entry[0..63]|
-| 0x1F0| entry[31]|csr.routing_table.entry[0..63]|
-| 0x200| entry[32]|csr.routing_table.entry[0..63]|
-| 0x210| entry[33]|csr.routing_table.entry[0..63]|
-| 0x220| entry[34]|csr.routing_table.entry[0..63]|
-| 0x230| entry[35]|csr.routing_table.entry[0..63]|
-| 0x240| entry[36]|csr.routing_table.entry[0..63]|
-| 0x250| entry[37]|csr.routing_table.entry[0..63]|
-| 0x260| entry[38]|csr.routing_table.entry[0..63]|
-| 0x270| entry[39]|csr.routing_table.entry[0..63]|
-| 0x280| entry[40]|csr.routing_table.entry[0..63]|
-| 0x290| entry[41]|csr.routing_table.entry[0..63]|
-| 0x2A0| entry[42]|csr.routing_table.entry[0..63]|
-| 0x2B0| entry[43]|csr.routing_table.entry[0..63]|
-| 0x2C0| entry[44]|csr.routing_table.entry[0..63]|
-| 0x2D0| entry[45]|csr.routing_table.entry[0..63]|
-| 0x2E0| entry[46]|csr.routing_table.entry[0..63]|
-| 0x2F0| entry[47]|csr.routing_table.entry[0..63]|
-| 0x300| entry[48]|csr.routing_table.entry[0..63]|
-| 0x310| entry[49]|csr.routing_table.entry[0..63]|
-| 0x320| entry[50]|csr.routing_table.entry[0..63]|
-| 0x330| entry[51]|csr.routing_table.entry[0..63]|
-| 0x340| entry[52]|csr.routing_table.entry[0..63]|
-| 0x350| entry[53]|csr.routing_table.entry[0..63]|
-| 0x360| entry[54]|csr.routing_table.entry[0..63]|
-| 0x370| entry[55]|csr.routing_table.entry[0..63]|
-| 0x380| entry[56]|csr.routing_table.entry[0..63]|
-| 0x390| entry[57]|csr.routing_table.entry[0..63]|
-| 0x3A0| entry[58]|csr.routing_table.entry[0..63]|
-| 0x3B0| entry[59]|csr.routing_table.entry[0..63]|
-| 0x3C0| entry[60]|csr.routing_table.entry[0..63]|
-| 0x3D0| entry[61]|csr.routing_table.entry[0..63]|
-| 0x3E0| entry[62]|csr.routing_table.entry[0..63]|
-| 0x3F0| entry[63]|csr.routing_table.entry[0..63]|
+| 0x020| entry[1] |csr.routing_table.entry[0..63]|
+| 0x040| entry[2] |csr.routing_table.entry[0..63]|
+| 0x060| entry[3] |csr.routing_table.entry[0..63]|
+| 0x080| entry[4] |csr.routing_table.entry[0..63]|
+| 0x0A0| entry[5] |csr.routing_table.entry[0..63]|
+| 0x0C0| entry[6] |csr.routing_table.entry[0..63]|
+| 0x0E0| entry[7] |csr.routing_table.entry[0..63]|
+| 0x100| entry[8] |csr.routing_table.entry[0..63]|
+| 0x120| entry[9] |csr.routing_table.entry[0..63]|
+| 0x140| entry[10]|csr.routing_table.entry[0..63]|
+| 0x160| entry[11]|csr.routing_table.entry[0..63]|
+| 0x180| entry[12]|csr.routing_table.entry[0..63]|
+| 0x1A0| entry[13]|csr.routing_table.entry[0..63]|
+| 0x1C0| entry[14]|csr.routing_table.entry[0..63]|
+| 0x1E0| entry[15]|csr.routing_table.entry[0..63]|
+| 0x200| entry[16]|csr.routing_table.entry[0..63]|
+| 0x220| entry[17]|csr.routing_table.entry[0..63]|
+| 0x240| entry[18]|csr.routing_table.entry[0..63]|
+| 0x260| entry[19]|csr.routing_table.entry[0..63]|
+| 0x280| entry[20]|csr.routing_table.entry[0..63]|
+| 0x2A0| entry[21]|csr.routing_table.entry[0..63]|
+| 0x2C0| entry[22]|csr.routing_table.entry[0..63]|
+| 0x2E0| entry[23]|csr.routing_table.entry[0..63]|
+| 0x300| entry[24]|csr.routing_table.entry[0..63]|
+| 0x320| entry[25]|csr.routing_table.entry[0..63]|
+| 0x340| entry[26]|csr.routing_table.entry[0..63]|
+| 0x360| entry[27]|csr.routing_table.entry[0..63]|
+| 0x380| entry[28]|csr.routing_table.entry[0..63]|
+| 0x3A0| entry[29]|csr.routing_table.entry[0..63]|
+| 0x3C0| entry[30]|csr.routing_table.entry[0..63]|
+| 0x3E0| entry[31]|csr.routing_table.entry[0..63]|
+| 0x400| entry[32]|csr.routing_table.entry[0..63]|
+| 0x420| entry[33]|csr.routing_table.entry[0..63]|
+| 0x440| entry[34]|csr.routing_table.entry[0..63]|
+| 0x460| entry[35]|csr.routing_table.entry[0..63]|
+| 0x480| entry[36]|csr.routing_table.entry[0..63]|
+| 0x4A0| entry[37]|csr.routing_table.entry[0..63]|
+| 0x4C0| entry[38]|csr.routing_table.entry[0..63]|
+| 0x4E0| entry[39]|csr.routing_table.entry[0..63]|
+| 0x500| entry[40]|csr.routing_table.entry[0..63]|
+| 0x520| entry[41]|csr.routing_table.entry[0..63]|
+| 0x540| entry[42]|csr.routing_table.entry[0..63]|
+| 0x560| entry[43]|csr.routing_table.entry[0..63]|
+| 0x580| entry[44]|csr.routing_table.entry[0..63]|
+| 0x5A0| entry[45]|csr.routing_table.entry[0..63]|
+| 0x5C0| entry[46]|csr.routing_table.entry[0..63]|
+| 0x5E0| entry[47]|csr.routing_table.entry[0..63]|
+| 0x600| entry[48]|csr.routing_table.entry[0..63]|
+| 0x620| entry[49]|csr.routing_table.entry[0..63]|
+| 0x640| entry[50]|csr.routing_table.entry[0..63]|
+| 0x660| entry[51]|csr.routing_table.entry[0..63]|
+| 0x680| entry[52]|csr.routing_table.entry[0..63]|
+| 0x6A0| entry[53]|csr.routing_table.entry[0..63]|
+| 0x6C0| entry[54]|csr.routing_table.entry[0..63]|
+| 0x6E0| entry[55]|csr.routing_table.entry[0..63]|
+| 0x700| entry[56]|csr.routing_table.entry[0..63]|
+| 0x720| entry[57]|csr.routing_table.entry[0..63]|
+| 0x740| entry[58]|csr.routing_table.entry[0..63]|
+| 0x760| entry[59]|csr.routing_table.entry[0..63]|
+| 0x780| entry[60]|csr.routing_table.entry[0..63]|
+| 0x7A0| entry[61]|csr.routing_table.entry[0..63]|
+| 0x7C0| entry[62]|csr.routing_table.entry[0..63]|
+| 0x7E0| entry[63]|csr.routing_table.entry[0..63]|
 
 ## entry register file
 
-- Absolute Address: 0x20000400
+- Absolute Address: 0x20000800
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000400
+- Absolute Address: 0x20000800
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1352,7 +1530,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000404
+- Absolute Address: 0x20000804
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1364,7 +1542,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000408
+- Absolute Address: 0x20000808
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1381,7 +1559,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000040C
+- Absolute Address: 0x2000080C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1390,28 +1568,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000810
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000410
+- Absolute Address: 0x20000820
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000410
+- Absolute Address: 0x20000820
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1423,7 +1623,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000414
+- Absolute Address: 0x20000824
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1435,7 +1635,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000418
+- Absolute Address: 0x20000828
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1452,7 +1652,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000041C
+- Absolute Address: 0x2000082C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1461,28 +1661,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
 
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000830
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000420
+- Absolute Address: 0x20000840
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000420
+- Absolute Address: 0x20000840
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1494,7 +1716,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000424
+- Absolute Address: 0x20000844
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1506,7 +1728,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000428
+- Absolute Address: 0x20000848
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1523,7 +1745,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000042C
+- Absolute Address: 0x2000084C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1532,28 +1754,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000850
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000430
+- Absolute Address: 0x20000860
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000430
+- Absolute Address: 0x20000860
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1565,7 +1809,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000434
+- Absolute Address: 0x20000864
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1577,7 +1821,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000438
+- Absolute Address: 0x20000868
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1594,7 +1838,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000043C
+- Absolute Address: 0x2000086C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1603,28 +1847,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000870
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
 
 ## entry register file
 
-- Absolute Address: 0x20000440
+- Absolute Address: 0x20000880
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000440
+- Absolute Address: 0x20000880
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1636,7 +1902,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000444
+- Absolute Address: 0x20000884
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1648,7 +1914,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000448
+- Absolute Address: 0x20000888
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1665,7 +1931,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000044C
+- Absolute Address: 0x2000088C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1674,28 +1940,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000890
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000450
+- Absolute Address: 0x200008A0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000450
+- Absolute Address: 0x200008A0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1707,7 +1995,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000454
+- Absolute Address: 0x200008A4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1719,7 +2007,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000458
+- Absolute Address: 0x200008A8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1736,7 +2024,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000045C
+- Absolute Address: 0x200008AC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1745,28 +2033,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
 
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200008B0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000460
+- Absolute Address: 0x200008C0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000460
+- Absolute Address: 0x200008C0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1778,7 +2088,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000464
+- Absolute Address: 0x200008C4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1790,7 +2100,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000468
+- Absolute Address: 0x200008C8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1807,7 +2117,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000046C
+- Absolute Address: 0x200008CC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1816,28 +2126,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200008D0
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000470
+- Absolute Address: 0x200008E0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000470
+- Absolute Address: 0x200008E0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1849,7 +2181,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000474
+- Absolute Address: 0x200008E4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1861,7 +2193,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000478
+- Absolute Address: 0x200008E8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1878,7 +2210,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000047C
+- Absolute Address: 0x200008EC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1887,28 +2219,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200008F0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
 
 ## entry register file
 
-- Absolute Address: 0x20000480
+- Absolute Address: 0x20000900
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000480
+- Absolute Address: 0x20000900
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1920,7 +2274,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000484
+- Absolute Address: 0x20000904
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1932,7 +2286,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000488
+- Absolute Address: 0x20000908
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -1949,7 +2303,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000048C
+- Absolute Address: 0x2000090C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1958,28 +2312,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000910
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000490
+- Absolute Address: 0x20000920
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000490
+- Absolute Address: 0x20000920
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1991,7 +2367,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000494
+- Absolute Address: 0x20000924
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2003,7 +2379,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000498
+- Absolute Address: 0x20000928
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2020,7 +2396,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000049C
+- Absolute Address: 0x2000092C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2029,28 +2405,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
 
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000930
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200004A0
+- Absolute Address: 0x20000940
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004A0
+- Absolute Address: 0x20000940
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2062,7 +2460,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004A4
+- Absolute Address: 0x20000944
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2074,7 +2472,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004A8
+- Absolute Address: 0x20000948
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2091,7 +2489,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004AC
+- Absolute Address: 0x2000094C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2100,28 +2498,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000950
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200004B0
+- Absolute Address: 0x20000960
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004B0
+- Absolute Address: 0x20000960
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2133,7 +2553,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004B4
+- Absolute Address: 0x20000964
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2145,7 +2565,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004B8
+- Absolute Address: 0x20000968
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2162,7 +2582,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004BC
+- Absolute Address: 0x2000096C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2171,28 +2591,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000970
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
 
 ## entry register file
 
-- Absolute Address: 0x200004C0
+- Absolute Address: 0x20000980
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004C0
+- Absolute Address: 0x20000980
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2204,7 +2646,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004C4
+- Absolute Address: 0x20000984
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2216,7 +2658,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004C8
+- Absolute Address: 0x20000988
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2233,7 +2675,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004CC
+- Absolute Address: 0x2000098C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2242,28 +2684,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000990
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200004D0
+- Absolute Address: 0x200009A0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004D0
+- Absolute Address: 0x200009A0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2275,7 +2739,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004D4
+- Absolute Address: 0x200009A4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2287,7 +2751,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004D8
+- Absolute Address: 0x200009A8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2304,7 +2768,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004DC
+- Absolute Address: 0x200009AC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2313,28 +2777,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
 
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200009B0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200004E0
+- Absolute Address: 0x200009C0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004E0
+- Absolute Address: 0x200009C0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2346,7 +2832,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004E4
+- Absolute Address: 0x200009C4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2358,7 +2844,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004E8
+- Absolute Address: 0x200009C8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2375,7 +2861,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004EC
+- Absolute Address: 0x200009CC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2384,28 +2870,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200009D0
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200004F0
+- Absolute Address: 0x200009E0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200004F0
+- Absolute Address: 0x200009E0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2417,7 +2925,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200004F4
+- Absolute Address: 0x200009E4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2429,7 +2937,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200004F8
+- Absolute Address: 0x200009E8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2446,7 +2954,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200004FC
+- Absolute Address: 0x200009EC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2455,28 +2963,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x200009F0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
 
 ## entry register file
 
-- Absolute Address: 0x20000500
+- Absolute Address: 0x20000A00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000500
+- Absolute Address: 0x20000A00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2488,7 +3018,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000504
+- Absolute Address: 0x20000A04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2500,7 +3030,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000508
+- Absolute Address: 0x20000A08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2517,7 +3047,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000050C
+- Absolute Address: 0x20000A0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2526,28 +3056,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000A10
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000510
+- Absolute Address: 0x20000A20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000510
+- Absolute Address: 0x20000A20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2559,7 +3111,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000514
+- Absolute Address: 0x20000A24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2571,7 +3123,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000518
+- Absolute Address: 0x20000A28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2588,7 +3140,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000051C
+- Absolute Address: 0x20000A2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2597,28 +3149,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
 
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000A30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000520
+- Absolute Address: 0x20000A40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000520
+- Absolute Address: 0x20000A40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2630,7 +3204,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000524
+- Absolute Address: 0x20000A44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2642,7 +3216,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000528
+- Absolute Address: 0x20000A48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2659,7 +3233,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000052C
+- Absolute Address: 0x20000A4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2668,28 +3242,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000A50
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000530
+- Absolute Address: 0x20000A60
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000530
+- Absolute Address: 0x20000A60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2701,7 +3297,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000534
+- Absolute Address: 0x20000A64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2713,7 +3309,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000538
+- Absolute Address: 0x20000A68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2730,7 +3326,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000053C
+- Absolute Address: 0x20000A6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2739,28 +3335,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000A70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
 
 ## entry register file
 
-- Absolute Address: 0x20000540
+- Absolute Address: 0x20000A80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000540
+- Absolute Address: 0x20000A80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2772,7 +3390,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000544
+- Absolute Address: 0x20000A84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2784,7 +3402,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000548
+- Absolute Address: 0x20000A88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2801,7 +3419,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000054C
+- Absolute Address: 0x20000A8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2810,28 +3428,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000A90
+- Base Offset: 0x10
+- Size: 0x4
 
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000550
+- Absolute Address: 0x20000AA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000550
+- Absolute Address: 0x20000AA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2843,7 +3483,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000554
+- Absolute Address: 0x20000AA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2855,7 +3495,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000558
+- Absolute Address: 0x20000AA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2872,7 +3512,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000055C
+- Absolute Address: 0x20000AAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2881,28 +3521,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
 
-## entry register file
+#### valid field
 
-- Absolute Address: 0x20000560
-- Base Offset: 0x0
-- Size: 0x10
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000AB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
+## entry register file
+
+- Absolute Address: 0x20000AC0
+- Base Offset: 0x0
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000560
+- Absolute Address: 0x20000AC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2914,7 +3576,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000564
+- Absolute Address: 0x20000AC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2926,7 +3588,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000568
+- Absolute Address: 0x20000AC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -2943,7 +3605,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000056C
+- Absolute Address: 0x20000ACC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -2952,28 +3614,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000AD0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000570
+- Absolute Address: 0x20000AE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000570
+- Absolute Address: 0x20000AE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -2985,7 +3669,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000574
+- Absolute Address: 0x20000AE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -2997,7 +3681,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000578
+- Absolute Address: 0x20000AE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3014,7 +3698,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000057C
+- Absolute Address: 0x20000AEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3023,28 +3707,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000AF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000580
+- Absolute Address: 0x20000B00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000580
+- Absolute Address: 0x20000B00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3056,7 +3762,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000584
+- Absolute Address: 0x20000B04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3068,7 +3774,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000588
+- Absolute Address: 0x20000B08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3085,7 +3791,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000058C
+- Absolute Address: 0x20000B0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3094,28 +3800,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000B10
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000590
+- Absolute Address: 0x20000B20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000590
+- Absolute Address: 0x20000B20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3127,7 +3855,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000594
+- Absolute Address: 0x20000B24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3139,7 +3867,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000598
+- Absolute Address: 0x20000B28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3156,7 +3884,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000059C
+- Absolute Address: 0x20000B2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3165,28 +3893,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000B30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005A0
+- Absolute Address: 0x20000B40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005A0
+- Absolute Address: 0x20000B40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3198,7 +3948,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005A4
+- Absolute Address: 0x20000B44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3210,7 +3960,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005A8
+- Absolute Address: 0x20000B48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3227,7 +3977,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005AC
+- Absolute Address: 0x20000B4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3236,28 +3986,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000B50
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005B0
+- Absolute Address: 0x20000B60
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005B0
+- Absolute Address: 0x20000B60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3269,7 +4041,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005B4
+- Absolute Address: 0x20000B64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3281,7 +4053,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005B8
+- Absolute Address: 0x20000B68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3298,7 +4070,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005BC
+- Absolute Address: 0x20000B6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3307,28 +4079,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000B70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005C0
+- Absolute Address: 0x20000B80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005C0
+- Absolute Address: 0x20000B80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3340,7 +4134,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005C4
+- Absolute Address: 0x20000B84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3352,7 +4146,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005C8
+- Absolute Address: 0x20000B88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3369,7 +4163,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005CC
+- Absolute Address: 0x20000B8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3378,28 +4172,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000B90
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005D0
+- Absolute Address: 0x20000BA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005D0
+- Absolute Address: 0x20000BA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3411,7 +4227,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005D4
+- Absolute Address: 0x20000BA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3423,7 +4239,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005D8
+- Absolute Address: 0x20000BA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3440,7 +4256,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005DC
+- Absolute Address: 0x20000BAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3449,28 +4265,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000BB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005E0
+- Absolute Address: 0x20000BC0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005E0
+- Absolute Address: 0x20000BC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3482,7 +4320,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005E4
+- Absolute Address: 0x20000BC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3494,7 +4332,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005E8
+- Absolute Address: 0x20000BC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3511,7 +4349,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005EC
+- Absolute Address: 0x20000BCC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3520,28 +4358,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000BD0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200005F0
+- Absolute Address: 0x20000BE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200005F0
+- Absolute Address: 0x20000BE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3553,7 +4413,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200005F4
+- Absolute Address: 0x20000BE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3565,7 +4425,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200005F8
+- Absolute Address: 0x20000BE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3582,7 +4442,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200005FC
+- Absolute Address: 0x20000BEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3591,28 +4451,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000BF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000600
+- Absolute Address: 0x20000C00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000600
+- Absolute Address: 0x20000C00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3624,7 +4506,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000604
+- Absolute Address: 0x20000C04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3636,7 +4518,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000608
+- Absolute Address: 0x20000C08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3653,7 +4535,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000060C
+- Absolute Address: 0x20000C0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3662,28 +4544,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000C10
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000610
+- Absolute Address: 0x20000C20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000610
+- Absolute Address: 0x20000C20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3695,7 +4599,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000614
+- Absolute Address: 0x20000C24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3707,7 +4611,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000618
+- Absolute Address: 0x20000C28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3724,7 +4628,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000061C
+- Absolute Address: 0x20000C2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3733,28 +4637,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000C30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000620
+- Absolute Address: 0x20000C40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000620
+- Absolute Address: 0x20000C40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3766,7 +4692,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000624
+- Absolute Address: 0x20000C44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3778,7 +4704,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000628
+- Absolute Address: 0x20000C48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3795,7 +4721,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000062C
+- Absolute Address: 0x20000C4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3804,28 +4730,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000C50
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000630
+- Absolute Address: 0x20000C60
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000630
+- Absolute Address: 0x20000C60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3837,7 +4785,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000634
+- Absolute Address: 0x20000C64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3849,7 +4797,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000638
+- Absolute Address: 0x20000C68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3866,7 +4814,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000063C
+- Absolute Address: 0x20000C6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3875,28 +4823,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000C70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000640
+- Absolute Address: 0x20000C80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000640
+- Absolute Address: 0x20000C80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3908,7 +4878,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000644
+- Absolute Address: 0x20000C84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3920,7 +4890,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000648
+- Absolute Address: 0x20000C88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -3937,7 +4907,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000064C
+- Absolute Address: 0x20000C8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -3946,28 +4916,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000C90
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000650
+- Absolute Address: 0x20000CA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000650
+- Absolute Address: 0x20000CA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -3979,7 +4971,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000654
+- Absolute Address: 0x20000CA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -3991,7 +4983,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000658
+- Absolute Address: 0x20000CA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4008,7 +5000,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000065C
+- Absolute Address: 0x20000CAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4017,28 +5009,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000CB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000660
+- Absolute Address: 0x20000CC0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000660
+- Absolute Address: 0x20000CC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4050,7 +5064,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000664
+- Absolute Address: 0x20000CC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4062,7 +5076,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000668
+- Absolute Address: 0x20000CC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4079,7 +5093,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000066C
+- Absolute Address: 0x20000CCC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4088,28 +5102,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000CD0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000670
+- Absolute Address: 0x20000CE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000670
+- Absolute Address: 0x20000CE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4121,7 +5157,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000674
+- Absolute Address: 0x20000CE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4133,7 +5169,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000678
+- Absolute Address: 0x20000CE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4150,7 +5186,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000067C
+- Absolute Address: 0x20000CEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4159,28 +5195,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000CF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000680
+- Absolute Address: 0x20000D00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000680
+- Absolute Address: 0x20000D00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4192,7 +5250,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000684
+- Absolute Address: 0x20000D04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4204,7 +5262,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000688
+- Absolute Address: 0x20000D08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4221,7 +5279,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000068C
+- Absolute Address: 0x20000D0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4230,28 +5288,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
 
+### gateway register
+
+- Absolute Address: 0x20000D10
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000690
+- Absolute Address: 0x20000D20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000690
+- Absolute Address: 0x20000D20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4263,7 +5343,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000694
+- Absolute Address: 0x20000D24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4275,7 +5355,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000698
+- Absolute Address: 0x20000D28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4292,7 +5372,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000069C
+- Absolute Address: 0x20000D2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4301,28 +5381,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000D30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
 
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200006A0
+- Absolute Address: 0x20000D40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006A0
+- Absolute Address: 0x20000D40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4334,7 +5436,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006A4
+- Absolute Address: 0x20000D44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4346,7 +5448,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006A8
+- Absolute Address: 0x20000D48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4363,7 +5465,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006AC
+- Absolute Address: 0x20000D4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4372,28 +5474,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
 
-## entry register file
+#### valid field
 
-- Absolute Address: 0x200006B0
-- Base Offset: 0x0
-- Size: 0x10
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000D50
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
+## entry register file
+
+- Absolute Address: 0x20000D60
+- Base Offset: 0x0
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006B0
+- Absolute Address: 0x20000D60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4405,7 +5529,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006B4
+- Absolute Address: 0x20000D64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4417,7 +5541,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006B8
+- Absolute Address: 0x20000D68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4434,7 +5558,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006BC
+- Absolute Address: 0x20000D6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4443,28 +5567,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000D70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200006C0
+- Absolute Address: 0x20000D80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006C0
+- Absolute Address: 0x20000D80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4476,7 +5622,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006C4
+- Absolute Address: 0x20000D84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4488,7 +5634,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006C8
+- Absolute Address: 0x20000D88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4505,7 +5651,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006CC
+- Absolute Address: 0x20000D8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4514,28 +5660,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000D90
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200006D0
+- Absolute Address: 0x20000DA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006D0
+- Absolute Address: 0x20000DA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4547,7 +5715,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006D4
+- Absolute Address: 0x20000DA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4559,7 +5727,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006D8
+- Absolute Address: 0x20000DA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4576,7 +5744,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006DC
+- Absolute Address: 0x20000DAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4585,28 +5753,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000DB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200006E0
+- Absolute Address: 0x20000DC0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006E0
+- Absolute Address: 0x20000DC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4618,7 +5808,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006E4
+- Absolute Address: 0x20000DC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4630,7 +5820,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006E8
+- Absolute Address: 0x20000DC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4647,7 +5837,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006EC
+- Absolute Address: 0x20000DCC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4656,28 +5846,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000DD0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200006F0
+- Absolute Address: 0x20000DE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200006F0
+- Absolute Address: 0x20000DE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4689,7 +5901,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200006F4
+- Absolute Address: 0x20000DE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4701,7 +5913,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200006F8
+- Absolute Address: 0x20000DE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4718,7 +5930,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200006FC
+- Absolute Address: 0x20000DEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4727,28 +5939,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000DF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000700
+- Absolute Address: 0x20000E00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000700
+- Absolute Address: 0x20000E00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4760,7 +5994,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000704
+- Absolute Address: 0x20000E04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4772,7 +6006,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000708
+- Absolute Address: 0x20000E08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4789,7 +6023,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000070C
+- Absolute Address: 0x20000E0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4798,28 +6032,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000E10
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000710
+- Absolute Address: 0x20000E20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000710
+- Absolute Address: 0x20000E20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4831,7 +6087,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000714
+- Absolute Address: 0x20000E24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4843,7 +6099,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000718
+- Absolute Address: 0x20000E28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4860,7 +6116,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000071C
+- Absolute Address: 0x20000E2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4869,28 +6125,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000E30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000720
+- Absolute Address: 0x20000E40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000720
+- Absolute Address: 0x20000E40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4902,7 +6180,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000724
+- Absolute Address: 0x20000E44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4914,7 +6192,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000728
+- Absolute Address: 0x20000E48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -4931,7 +6209,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000072C
+- Absolute Address: 0x20000E4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -4940,28 +6218,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000E50
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000730
+- Absolute Address: 0x20000E60
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000730
+- Absolute Address: 0x20000E60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -4973,7 +6273,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000734
+- Absolute Address: 0x20000E64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -4985,7 +6285,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000738
+- Absolute Address: 0x20000E68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5002,7 +6302,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000073C
+- Absolute Address: 0x20000E6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5011,28 +6311,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000E70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000740
+- Absolute Address: 0x20000E80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000740
+- Absolute Address: 0x20000E80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5044,7 +6366,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000744
+- Absolute Address: 0x20000E84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5056,7 +6378,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000748
+- Absolute Address: 0x20000E88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5073,7 +6395,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000074C
+- Absolute Address: 0x20000E8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5082,28 +6404,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000E90
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000750
+- Absolute Address: 0x20000EA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000750
+- Absolute Address: 0x20000EA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5115,7 +6459,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000754
+- Absolute Address: 0x20000EA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5127,7 +6471,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000758
+- Absolute Address: 0x20000EA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5144,7 +6488,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000075C
+- Absolute Address: 0x20000EAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5153,28 +6497,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000EB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000760
+- Absolute Address: 0x20000EC0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000760
+- Absolute Address: 0x20000EC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5186,7 +6552,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000764
+- Absolute Address: 0x20000EC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5198,7 +6564,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000768
+- Absolute Address: 0x20000EC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5215,7 +6581,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000076C
+- Absolute Address: 0x20000ECC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5224,28 +6590,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000ED0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000770
+- Absolute Address: 0x20000EE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000770
+- Absolute Address: 0x20000EE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5257,7 +6645,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000774
+- Absolute Address: 0x20000EE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5269,7 +6657,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000778
+- Absolute Address: 0x20000EE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5286,7 +6674,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000077C
+- Absolute Address: 0x20000EEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5295,28 +6683,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000EF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000780
+- Absolute Address: 0x20000F00
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000780
+- Absolute Address: 0x20000F00
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5328,7 +6738,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000784
+- Absolute Address: 0x20000F04
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5340,7 +6750,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000788
+- Absolute Address: 0x20000F08
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5357,7 +6767,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000078C
+- Absolute Address: 0x20000F0C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5366,28 +6776,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000F10
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x20000790
+- Absolute Address: 0x20000F20
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x20000790
+- Absolute Address: 0x20000F20
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5399,7 +6831,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x20000794
+- Absolute Address: 0x20000F24
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5411,7 +6843,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x20000798
+- Absolute Address: 0x20000F28
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5428,7 +6860,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x2000079C
+- Absolute Address: 0x20000F2C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5437,28 +6869,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000F30
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007A0
+- Absolute Address: 0x20000F40
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007A0
+- Absolute Address: 0x20000F40
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5470,7 +6924,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007A4
+- Absolute Address: 0x20000F44
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5482,7 +6936,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007A8
+- Absolute Address: 0x20000F48
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5499,7 +6953,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007AC
+- Absolute Address: 0x20000F4C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5508,28 +6962,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000F50
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007B0
+- Absolute Address: 0x20000F60
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007B0
+- Absolute Address: 0x20000F60
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5541,7 +7017,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007B4
+- Absolute Address: 0x20000F64
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5553,7 +7029,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007B8
+- Absolute Address: 0x20000F68
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5570,7 +7046,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007BC
+- Absolute Address: 0x20000F6C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5579,28 +7055,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000F70
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007C0
+- Absolute Address: 0x20000F80
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007C0
+- Absolute Address: 0x20000F80
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5612,7 +7110,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007C4
+- Absolute Address: 0x20000F84
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5624,7 +7122,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007C8
+- Absolute Address: 0x20000F88
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5641,7 +7139,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007CC
+- Absolute Address: 0x20000F8C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5650,28 +7148,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000F90
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007D0
+- Absolute Address: 0x20000FA0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007D0
+- Absolute Address: 0x20000FA0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5683,7 +7203,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007D4
+- Absolute Address: 0x20000FA4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5695,7 +7215,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007D8
+- Absolute Address: 0x20000FA8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5712,7 +7232,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007DC
+- Absolute Address: 0x20000FAC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5721,28 +7241,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
 
+- Absolute Address: 0x20000FB0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007E0
+- Absolute Address: 0x20000FC0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007E0
+- Absolute Address: 0x20000FC0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5754,7 +7296,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007E4
+- Absolute Address: 0x20000FC4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5766,7 +7308,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007E8
+- Absolute Address: 0x20000FC8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5783,7 +7325,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007EC
+- Absolute Address: 0x20000FCC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5792,28 +7334,50 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000FD0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
 
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
 ## entry register file
 
-- Absolute Address: 0x200007F0
+- Absolute Address: 0x20000FE0
 - Base Offset: 0x0
-- Size: 0x10
+- Size: 0x14
 - Array Dimensions: [64]
-- Array Stride: 0x10
-- Total Size: 0x400
+- Array Stride: 0x20
+- Total Size: 0x800
 
 <p>Routing Table Entry</p>
 
 |Offset|Identifier|                  Name                 |
 |------|----------|---------------------------------------|
-|  0x0 |    ip    |   csr.routing_table.entry[0..63].ip   |
-|  0x4 |   mask   |  csr.routing_table.entry[0..63].mask  |
-|  0x8 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
-|  0xC |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x00 |    ip    |   csr.routing_table.entry[0..63].ip   |
+| 0x04 |   mask   |  csr.routing_table.entry[0..63].mask  |
+| 0x08 | peer_idx |csr.routing_table.entry[0..63].peer_idx|
+| 0x0C |    dst   |   csr.routing_table.entry[0..63].dst  |
+| 0x10 |  gateway | csr.routing_table.entry[0..63].gateway|
 
 ### ip register
 
-- Absolute Address: 0x200007F0
+- Absolute Address: 0x20000FE0
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -5825,7 +7389,7 @@ No supported members.
 
 ### mask register
 
-- Absolute Address: 0x200007F4
+- Absolute Address: 0x20000FE4
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -5837,7 +7401,7 @@ No supported members.
 
 ### peer_idx register
 
-- Absolute Address: 0x200007F8
+- Absolute Address: 0x20000FE8
 - Base Offset: 0x8
 - Size: 0x4
 
@@ -5854,7 +7418,7 @@ No supported members.
 
 ### dst register
 
-- Absolute Address: 0x200007FC
+- Absolute Address: 0x20000FEC
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -5863,6 +7427,5670 @@ No supported members.
 |Bits|Identifier|Access|Reset|                    Name                   |
 |----|----------|------|-----|-------------------------------------------|
 | 2:0|    dst   |  rw  |  —  |csr.routing_table.entry[0..63].dst.dst[2:0]|
+|  8 |   valid  |  rw  | 0x0 |  csr.routing_table.entry[0..63].dst.valid |
+
+#### valid field
+
+<p>1: the entry takes part in the lookup; 0 (the reset value): free, it matches no address</p>
+
+### gateway register
+
+- Absolute Address: 0x20000FF0
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Next Hop</p>
+
+|Bits|Identifier|Access|Reset|                      Name                     |
+|----|----------|------|-----|-----------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.routing_table.entry[0..63].gateway.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the next hop, whose MAC (neighbor_table) the packet goes to; 0: directly connected, the next hop is the packet's IPv4 destination</p>
+
+## neighbor_table register file
+
+- Absolute Address: 0x20001000
+- Base Offset: 0x1000
+- Size: 0x400
+
+<p>Neighbor Table: the MACs of the next hops (an ARP cache); a neighbor is in entry IPv4 address bits 5:0</p>
+
+|Offset|Identifier|              Name             |
+|------|----------|-------------------------------|
+| 0x000| entry[0] |csr.neighbor_table.entry[0..63]|
+| 0x010| entry[1] |csr.neighbor_table.entry[0..63]|
+| 0x020| entry[2] |csr.neighbor_table.entry[0..63]|
+| 0x030| entry[3] |csr.neighbor_table.entry[0..63]|
+| 0x040| entry[4] |csr.neighbor_table.entry[0..63]|
+| 0x050| entry[5] |csr.neighbor_table.entry[0..63]|
+| 0x060| entry[6] |csr.neighbor_table.entry[0..63]|
+| 0x070| entry[7] |csr.neighbor_table.entry[0..63]|
+| 0x080| entry[8] |csr.neighbor_table.entry[0..63]|
+| 0x090| entry[9] |csr.neighbor_table.entry[0..63]|
+| 0x0A0| entry[10]|csr.neighbor_table.entry[0..63]|
+| 0x0B0| entry[11]|csr.neighbor_table.entry[0..63]|
+| 0x0C0| entry[12]|csr.neighbor_table.entry[0..63]|
+| 0x0D0| entry[13]|csr.neighbor_table.entry[0..63]|
+| 0x0E0| entry[14]|csr.neighbor_table.entry[0..63]|
+| 0x0F0| entry[15]|csr.neighbor_table.entry[0..63]|
+| 0x100| entry[16]|csr.neighbor_table.entry[0..63]|
+| 0x110| entry[17]|csr.neighbor_table.entry[0..63]|
+| 0x120| entry[18]|csr.neighbor_table.entry[0..63]|
+| 0x130| entry[19]|csr.neighbor_table.entry[0..63]|
+| 0x140| entry[20]|csr.neighbor_table.entry[0..63]|
+| 0x150| entry[21]|csr.neighbor_table.entry[0..63]|
+| 0x160| entry[22]|csr.neighbor_table.entry[0..63]|
+| 0x170| entry[23]|csr.neighbor_table.entry[0..63]|
+| 0x180| entry[24]|csr.neighbor_table.entry[0..63]|
+| 0x190| entry[25]|csr.neighbor_table.entry[0..63]|
+| 0x1A0| entry[26]|csr.neighbor_table.entry[0..63]|
+| 0x1B0| entry[27]|csr.neighbor_table.entry[0..63]|
+| 0x1C0| entry[28]|csr.neighbor_table.entry[0..63]|
+| 0x1D0| entry[29]|csr.neighbor_table.entry[0..63]|
+| 0x1E0| entry[30]|csr.neighbor_table.entry[0..63]|
+| 0x1F0| entry[31]|csr.neighbor_table.entry[0..63]|
+| 0x200| entry[32]|csr.neighbor_table.entry[0..63]|
+| 0x210| entry[33]|csr.neighbor_table.entry[0..63]|
+| 0x220| entry[34]|csr.neighbor_table.entry[0..63]|
+| 0x230| entry[35]|csr.neighbor_table.entry[0..63]|
+| 0x240| entry[36]|csr.neighbor_table.entry[0..63]|
+| 0x250| entry[37]|csr.neighbor_table.entry[0..63]|
+| 0x260| entry[38]|csr.neighbor_table.entry[0..63]|
+| 0x270| entry[39]|csr.neighbor_table.entry[0..63]|
+| 0x280| entry[40]|csr.neighbor_table.entry[0..63]|
+| 0x290| entry[41]|csr.neighbor_table.entry[0..63]|
+| 0x2A0| entry[42]|csr.neighbor_table.entry[0..63]|
+| 0x2B0| entry[43]|csr.neighbor_table.entry[0..63]|
+| 0x2C0| entry[44]|csr.neighbor_table.entry[0..63]|
+| 0x2D0| entry[45]|csr.neighbor_table.entry[0..63]|
+| 0x2E0| entry[46]|csr.neighbor_table.entry[0..63]|
+| 0x2F0| entry[47]|csr.neighbor_table.entry[0..63]|
+| 0x300| entry[48]|csr.neighbor_table.entry[0..63]|
+| 0x310| entry[49]|csr.neighbor_table.entry[0..63]|
+| 0x320| entry[50]|csr.neighbor_table.entry[0..63]|
+| 0x330| entry[51]|csr.neighbor_table.entry[0..63]|
+| 0x340| entry[52]|csr.neighbor_table.entry[0..63]|
+| 0x350| entry[53]|csr.neighbor_table.entry[0..63]|
+| 0x360| entry[54]|csr.neighbor_table.entry[0..63]|
+| 0x370| entry[55]|csr.neighbor_table.entry[0..63]|
+| 0x380| entry[56]|csr.neighbor_table.entry[0..63]|
+| 0x390| entry[57]|csr.neighbor_table.entry[0..63]|
+| 0x3A0| entry[58]|csr.neighbor_table.entry[0..63]|
+| 0x3B0| entry[59]|csr.neighbor_table.entry[0..63]|
+| 0x3C0| entry[60]|csr.neighbor_table.entry[0..63]|
+| 0x3D0| entry[61]|csr.neighbor_table.entry[0..63]|
+| 0x3E0| entry[62]|csr.neighbor_table.entry[0..63]|
+| 0x3F0| entry[63]|csr.neighbor_table.entry[0..63]|
+
+## entry register file
+
+- Absolute Address: 0x20001000
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001000
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001004
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001008
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000100C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001010
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001010
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001014
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001018
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000101C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001020
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001020
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001024
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001028
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000102C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001030
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001030
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001034
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001038
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000103C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001040
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001040
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001044
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001048
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000104C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001050
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001050
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001054
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001058
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000105C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001060
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001060
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001064
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001068
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000106C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001070
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001070
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001074
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001078
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000107C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001080
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001080
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001084
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001088
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000108C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001090
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001090
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001094
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001098
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000109C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010A0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010A0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010A4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010A8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010AC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010B0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010B0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010B4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010B8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010BC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010C0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010C0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010C4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010C8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010CC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010D0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010D0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010D4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010D8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010DC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010E0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010E0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010E4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010E8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010EC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200010F0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200010F0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200010F4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200010F8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200010FC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001100
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001100
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001104
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001108
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000110C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001110
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001110
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001114
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001118
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000111C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001120
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001120
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001124
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001128
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000112C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001130
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001130
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001134
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001138
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000113C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001140
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001140
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001144
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001148
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000114C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001150
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001150
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001154
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001158
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000115C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001160
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001160
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001164
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001168
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000116C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001170
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001170
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001174
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001178
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000117C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001180
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001180
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001184
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001188
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000118C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001190
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001190
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001194
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001198
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000119C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011A0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011A0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011A4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011A8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011AC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011B0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011B0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011B4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011B8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011BC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011C0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011C0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011C4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011C8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011CC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011D0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011D0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011D4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011D8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011DC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011E0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011E0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011E4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011E8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011EC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200011F0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200011F0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200011F4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200011F8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200011FC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001200
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001200
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001204
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001208
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000120C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001210
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001210
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001214
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001218
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000121C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001220
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001220
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001224
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001228
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000122C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001230
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001230
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001234
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001238
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000123C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001240
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001240
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001244
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001248
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000124C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001250
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001250
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001254
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001258
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000125C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001260
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001260
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001264
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001268
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000126C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001270
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001270
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001274
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001278
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000127C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001280
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001280
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001284
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001288
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000128C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001290
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001290
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001294
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001298
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000129C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012A0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012A0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012A4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012A8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012AC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012B0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012B0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012B4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012B8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012BC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012C0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012C0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012C4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012C8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012CC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012D0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012D0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012D4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012D8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012DC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012E0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012E0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012E4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012E8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012EC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200012F0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200012F0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200012F4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200012F8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200012FC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001300
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001300
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001304
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001308
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000130C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001310
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001310
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001314
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001318
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000131C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001320
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001320
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001324
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001328
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000132C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001330
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001330
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001334
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001338
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000133C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001340
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001340
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001344
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001348
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000134C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001350
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001350
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001354
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001358
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000135C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001360
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001360
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001364
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001368
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000136C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001370
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001370
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001374
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001378
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000137C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001380
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001380
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001384
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001388
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000138C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x20001390
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x20001390
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x20001394
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x20001398
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x2000139C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013A0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013A0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013A4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013A8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013AC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013B0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013B0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013B4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013B8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013BC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013C0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013C0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013C4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013C8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013CC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013D0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013D0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013D4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013D8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013DC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013E0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013E0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013E4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013E8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013EC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
+
+## entry register file
+
+- Absolute Address: 0x200013F0
+- Base Offset: 0x0
+- Size: 0x10
+- Array Dimensions: [64]
+- Array Stride: 0x10
+- Total Size: 0x400
+
+<p>Neighbor Table Entry</p>
+
+|Offset|Identifier|                   Name                  |
+|------|----------|-----------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+
+### ip register
+
+- Absolute Address: 0x200013F0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>IP Address</p>
+
+|Bits|Identifier|Access|Reset|                    Name                   |
+|----|----------|------|-----|-------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+
+#### ip field
+
+<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+
+### mac_47_32 register
+
+- Absolute Address: 0x200013F4
+- Base Offset: 0x4
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (upper word)</p>
+
+### mac_31_0 register
+
+- Absolute Address: 0x200013F8
+- Base Offset: 0x8
+- Size: 0x4
+
+<p>Neighbor MAC Address</p>
+
+|Bits|Identifier|Access|Reset|                       Name                       |
+|----|----------|------|-----|--------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+
+#### mac field
+
+<p>Neighbor MAC Address (lower word)</p>
+
+### valid register
+
+- Absolute Address: 0x200013FC
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Entry Valid</p>
+
+|Bits|Identifier|Access|Reset|                     Name                    |
+|----|----------|------|-----|---------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+
+#### valid field
+
+<p>1: the entry holds a neighbor; 0 (after reset): empty</p>
+
+#### pending field
+
+<p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
 ## cryptokey_table register file
 

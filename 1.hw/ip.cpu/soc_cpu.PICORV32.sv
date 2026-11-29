@@ -50,44 +50,23 @@
 //  HARVARD architecture, to fool it, we would fictitiously specify that DATA
 //  is starting from 0x1000_0000, leaving 256MB for CODE and 256MB for DATA.
 //
-//  We use VON-NEUMANN memory architecture. The DATA space layout is:
-//  0x1000_0000 - 0x1FFF_FFFF - DMEM. Max space is 256MB
-//  0x2000_0000 - 0x3FFF_FFFF - CSR
-//  0x4000_0000 - 0xFFFF_FFFF - SDRAM:8MBytes, which needs 00_0000-7F_FFFF
-//
-//  This shows total allocation. Actual resources take much less, and alias
-//==========================================================================
-//
-// For background, the original TetriSaraj address mapping was also
-// completely in DATA space (VON-NEUMANN). INSTRUCTION space (HARVARD)
-// was not used at all.
-//
-// -----------------------------------------------MEM_WORDS=8192 (32kB)
-//  0x0000_0000 - 0x0000_7FFF - DMEM (32kBytes): (cpu_addr < 4*MEM_WORDS)
-//                                                STACKADDR= 4*MEM_WORDS;
-//                                                Top of DMEM block
-// -----------------------------------------------
-//  0x0000_8000 - 0x0000_FFFF - IMEM (32KBytes)  (cpu_addr >= 4*MEM_WORDS)
-//                                              &(cpu_addr < 32'h 0200_0000)
-//  0x0001_0000 - 0x0001_7FFF - IMEM image 1
-//  0x0001_8000 - 0x0001_FFFF - IMEM image 2
-//  0x0010_0000 - 0x0010_7FFF - IMEM image 3 -> PROGADDR_RESET=32'h0010_0000=FlashStart=1MB
-//   ...                                                              (FlashEnd was on 5MB)
-//  0x01FF_8000 - 0x01FF_FFFF - IMEM image N
-// - - - - - - - - - - - - - - - - - - - - - - - -
-//  0x0100_0000 - 0xFFFF_FFFF - IOMEM bus space  (cpu_addr[31:24] > 8'h01);
-//   SPI_Flash         : 0x0200_0000 - 0x0200_0003
-//   SimpleUART.REG_DIV: 0x0200_0004 - 0x0200_0007
-//   SimpleUART.REG_DAT: 0x0200_0008 - 0x0200_000B
-//   GPIO              : iomem_addr[31:24] == 8'h03
-//   VGA               : iomem_addr[31:24] == 8'h05
+// The memory map (soc_pkg: IMEM_BYTES, DMEM_BYTES, DMEM_BASE; csr.rdl):
+//  0x0000_0000 - IMEM (72 KiB, its own port: up to 0x0001_1FFF)
+//  0x1000_0000 - DMEM (56 KiB: up to 0x1000_DFFF), the stack at its top
+//                (STACKADDR = DMEM_BASE + DMEM_BYTES = 0x1000_E000)
+//  0x2000_0000 - CSR
+// A memory decodes its address up to the next power of two of its size:
+// past its end, below that (IMEM 0x0001_2000 - 0x0001_FFFF, DMEM
+// 0x1000_E000 - 0x1000_FFFF), reads and writes are undefined (a write
+// may be lost, or land anywhere in it); only addresses above that power of
+// two alias into it.
 //==========================================================================
 
 module soc_cpu
   import soc_pkg::*;
 #(
     parameter logic [31:0] ADDR_RESET     = 32'h0000_0000,
-    parameter int          NUM_WORDS_IMEM = 8192
+    parameter int          NUM_WORDS_IMEM = IMEM_WORDS
 ) (
     soc_if.MST       bus,
 
@@ -155,7 +134,7 @@ module soc_cpu
 
   picorv32 #(
       .PROGADDR_RESET (ADDR_RESET),
-      .STACKADDR      (32'h1000_8000), // 32KB
+      .STACKADDR      (DMEM_BASE + DMEM_BYTES), // the top of DMEM; boot_crt.s sets sp too
 
       .COMPRESSED_ISA (0),  // C:1200B; UN=1600B
 

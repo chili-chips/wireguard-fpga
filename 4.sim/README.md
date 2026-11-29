@@ -278,7 +278,7 @@ Command line configurable variables:
   WAVECRUX:         WaveCrux program (default wavecrux; a Windows .exe works under WSL)
   BUILD:            Select build type from DEFAULT or ISS (default DEFAULT)
   SIM:              verilator or janushdl; janushdl has the run target only (default verilator)
-  TIMEOUTUS:        Test bench timeout period in microseconds (default 10000)
+  TIMEOUTUS:        Test bench timeout period in microseconds (default 50000)
   DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled)
   ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1)
   UART_TICK_CLKS:     UART time base in clocks-1; 7 = 10x the hardware speed, 79 = hardware (default 7)
@@ -430,7 +430,7 @@ Each check prints `UART_SOP_TEST: ... PASS` or `FAIL`; `run-sanity.sh` runs it.
 
 ### Sanity and regression
 
-`bash run-sanity.sh` (about 8 min, after every change) runs the firmware's host tests, the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (about 50 min, before a push) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than today's 217, 316 and 207), simulators, the VProc-CPU co-simulation, the UART bus stress and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
+`bash run-sanity.sh` (about 27 min, after every change: the RTL-CPU co-simulation waits for the firmware's boot, about 25 min) runs the firmware's host tests, the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (about 110 min, before a push) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than today's 217, 316 and 207), simulators, the VProc-CPU co-simulation, the UART bus stress, the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 17 min: the firmware boots on the ISS first) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
 
 ### JanusHDL
 
@@ -588,6 +588,7 @@ Payload (64 bytes):
 
 - Generate a test PCAP (writes into `tools/`):
   `python tools/gen_udp_pcap.py --frames 5 --interval-us 500 --out ./tools/test_udp_rand.pcap`
+- The frames go to the device's port MAC (eth1's, eth3's: `DEV_MAC_ETH1`, `DEV_MAC_ETH3`), which routes them to Node2 and Node4 with their MACs from the neighbor table ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)); `bfm_uart` writes the routes and neighbors, and the nodes wait for them, as in the UDP test.
 - Build fresh and run the Ethernet replay/record simulation (uses `PCAP_IN_1` default `./tools/test_udp_rand.pcap`):
   `make -f MakefileVProc.mk clean`
   `make -f MakefileVProc.mk UDP_C=VUserMainPcap.cpp BUILD=ISS run`
@@ -631,8 +632,10 @@ make -f MakefileVProc.mk run WG_E2E=1
 **Who does what.**
 - **Node 0:** the firmware.
 - **Node 1 (eth1):** a remote WireGuard peer, [`usercode/VUserMainWg.cpp`](usercode/VUserMainWg.cpp). It is built from the firmware's own `noise.c`, `chacha20poly1305.c`, `xchacha20poly1305.c` and `blake2s.c`, compiled for the host. Inner network 10.0.0.0/24.
-- **Node 2 (eth2):** a LAN host, 192.168.152.1. It checks what the DPE decrypts and sends plaintext to the peer's network.
-- **UART:** `bfm_uart` (`CLI_MAILBOX`, tb `WG_E2E`) is the peer's console. It sends the lines the user code writes to a mailbox in the shared _mem_model_ memory, and logs what the firmware prints there. The peer sets up the firmware with the real CLI: `wg key`, `wg peer add` (endpoint learnt), three `config routes`, `wg load on`.
+- **Node 2 (eth2):** a LAN host, 192.168.152.1, on eth2's subnet. It finds its gateway (eth2's address, 192.168.152.254) by ARP and pings it; it checks what the DPE decrypts (also that it comes to its MAC, from eth2's) and sends plaintext to the peer's network, to the gateway's MAC as learnt. It answers the firmware's ARP requests.
+- **Node 3 (eth3):** another host behind the device, on eth3's subnet (192.168.153.0/24): plain IPv4 to the LAN host, to eth3's MAC, routed by the DPE.
+- **The ports** are interfaces of their own: eth1 192.168.1.98 (WireGuard), eth2 192.168.152.254, eth3 192.168.153.254, set over the console (`config network`), each with its own MAC.
+- **UART:** `bfm_uart` (`CLI_MAILBOX`, tb `WG_E2E`) is the peer's console. It sends the lines the user code writes to a mailbox in the shared _mem_model_ memory, and logs what the firmware prints there. The peer sets up the firmware with the real CLI: `wg key`, `wg peer add` (endpoint learnt), three `config routes`, `config network`, `wg load on`.
 - **Read-back:** `wg_e2e_hook()` runs on node 0 between two rounds of the firmware's main loop. It reads the cryptokey and routing tables with the firmware's own register accesses (the co-sim HAL), and copies the firmware's peer state and counters.
 
 **Traffic.** Handshakes are UDP to 192.168.1.98:51820. The DPE hands them to the CPU; the firmware answers through the CPU TX path. Transport data from the peer is decrypted by the DPE, checked against AllowedIPs and forwarded to eth2. Plaintext from the LAN to 10.0.0.0/24 is encrypted by the DPE and sent to the peer. Keepalives are encrypted by the firmware.
@@ -644,9 +647,14 @@ make -f MakefileVProc.mk run WG_E2E=1
 | Id | What |
 |---|---|
 | `0-config` | the CLI set-up; the public key printed is the expected one |
+| `0-net` | `config network` gives eth2 and eth3 their addresses ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)); the ports' MACs shown; a gratuitous ARP out of eth1 at boot (the peer) and out of eth2 after (the LAN host), from each port's address and MAC |
+| `2p-port` | the LAN host asks for its gateway, eth2's address: answered from eth2's MAC and address, and the LAN host learnt from its request (its neighbor entry read back); eth1's address asked on eth2: no answer; a ping of eth2's address: answered from it, out of eth2. Then `neighbor clear`, so that `2n-neighbor` sees a miss |
+| `2d-default` | route 2 made 0.0.0.0/0 through the LAN host (a known neighbor) out of eth2; the LAN host pings eth3's address, which only that route covers: the data plane sends it to the CPU (one of the ports' addresses, `csr.eth_ip`), which answers from it; nothing comes back to the LAN host as routed. Route 2 back to the CPU |
 | `1-handshake` | the peer initiates, the firmware answers; the entry read back (indices, both keys, endpoint, peer tag), pending, routes still on the keyless entry |
 | `4a-confirm-wait` | key confirmation: a LAN packet before the peer's first data reaches nobody (dropped on the keyless entry, counted in `send_cnt`) |
-| `2a-peer-to-lan` | peer data decrypted by the DPE, plaintext checked on eth2 |
+| `2n-neighbor` | the neighbor table ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)): node 3's packet to the LAN host, no MAC for it yet, goes to the CPU, which drops it and sends one ARP request; the LAN host answers; its next packet goes out of eth2 to the LAN host's MAC, from eth2's; the ARP request from eth2's address and MAC; the entry read back |
+| `2x-ingress` | node 3 sends to the LAN host, but to another host's MAC: the DPE drops it (a router takes only what is sent to it; the firmware no longer bridges eth1 and eth2); its next packet, to eth3's MAC, is routed |
+| `2a-peer-to-lan` | peer data decrypted by the DPE, plaintext checked on eth2, to the LAN host's MAC |
 | `4b-confirmed` | the first data confirms the session: routes and tag move to the new entry |
 | `2b-lan-to-peer` | LAN data encrypted by the DPE, opened and checked by the peer |
 | `3-replay` | replayed counters dropped, a late one accepted; `recv_cnt` and `recv_win` as expected |
@@ -712,7 +720,7 @@ The patch and the `VUserMain0.cpp` changes come from [openPCIE](https://github.c
 
 Two other fixes: `vusermain.cfg` halted the ISS at `0x6c`, the `jal main` in `2.sw/boot_crt.s`, so `main()` never ran (now `0x70`, `loop_forever`). And the file was CRLF, so `parseArgs()` (`vuserutils.cpp`) kept a CR on the last option and could not open `main.bin`. The file is LF now, and `parseArgs()` strips both.
 
-A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver counts once, on its own node and UDP port.
+A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver counts once, on its own node and UDP port. `bfm_uart` writes the routes at once (the firmware's boot leaves them alone; the UART session tests run after them, while it boots), the neighbors and port MACs only after the firmware's first prompt (`(wireguard-fpga)# `), which comes after the boot clears the neighbor table (`main.cpp`: `nbr_reset`), so a slower boot (`CPU=rtl`, `BUILD=ISS`) cannot wipe them. The boot takes about 16 ms of simulated time (the flash scan and its first mark), so the UDP tests end at about 20 ms (`TIMEOUTUS` default 50000); a firmware with no prompt (`store_stress`) gets them anyway at three fifths of `TIMEOUTUS` (`tb.sv`: `FW_READY_US`), with a note in the log.
 
 ### Timescale, delays and the UART
 

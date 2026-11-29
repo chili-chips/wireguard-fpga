@@ -20,22 +20,31 @@ To implement LPM correctly, routing entries must be ordered by prefix length in 
 
 The module `lkup_route_mem.sv` implements the TCAM table. For each entry `k`, a hit signal `hit_vec[k]` is asserted when:
 ```
-(req_ip & routes[k].mask) == (routes[k].prefix & routes[k].mask)
+valid[k] && (req_ip & routes[k].mask) == (routes[k].prefix & routes[k].mask)
 ```
-The entries are scanned in ascending index order, and the first matching index is selected as `best_idx`. Because the table is pre-sorted by prefix length in descending order, this selection logic yields the correct longest prefix match.
+A free entry (`valid` clear: after reset, or freed by the CPU) matches nothing; 0/0 would match every address.
+The entries are scanned in ascending index order, and the first matching index is selected as `best_idx`. The compares are registered (`hit_q`), so the answer comes a clock after `req_ip`: `lkup_egress` starts the lookups from the beats as they arrive (the inner source with beat 1, kept as `src_peer`, `src_enc`; the destination with beat 2), so nothing waits for it. Because the table is pre-sorted by prefix length in descending order, this selection logic yields the correct longest prefix match.
 
 ### Top-Level Module: lkup_egress
 
 The top-level module `lkup_egress` instantiates `lkup_route_mem` and coordinates control-plane configuration with data-plane packet processing. Its responsibilities include:
-- CSR Interface (Control Plane): decodes incoming transactions (`csr_cfg`) to determine which routing table entry is being accessed. Read responses and acknowledgements are returned on `csr_sta`.
+- CSR Interface (Control Plane): decodes incoming transactions (`csr_cfg`) to determine which routing table entry is being accessed (entry `addr[10:5]`, field `addr[4:2]`). Read responses and acknowledgements are returned on `csr_sta`. The neighbor table has a port of its own (`nb_cfg`, `nb_sta`: entry `addr[9:4]`, field `addr[3:2]`).
 - Packet Buffering: Incoming packets arrive on an AXI-Stream interface (`inp`). The IPv4 destination address spans the second and third 128-bit beats of the packet header. The module buffers the first beats in a small circular buffer until the address is in; the input stalls while the routing table is read (DECIDE) and the buffered beats go out (FLUSH).
 - Metadata Assignment: On the outgoing AXI-Stream interface (`outp`), the module sets `outp.tuser.dst` and `outp.tid` from the routing table lookup result, and `outp.tuser.bypass_stage` from the route's `encrypt` flag (set: the encryptor after this stage encrypts the packet for that peer; clear: it passes it). A frame too short to hold its IPv4 destination goes to the CPU, peer 0, not encrypted; a `bypass_all` frame keeps its own `tuser` and `tid`. This ensures that the selected forwarding path and peer association are applied consistently to all beats of the packet.
+- Neighbor Step ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)): a frame its route sends out of an Ethernet port as it is (not encrypted, IPv4, not `bypass_all`) goes to the MAC of its next hop: the route's gateway, or (gateway 0) its IPv4 destination. The neighbor table gives the MAC: 64 entries, the neighbor with address `a` in entry `a[5:0]`, its address the tag. On a hit, the module writes the neighbor's MAC and the port's (`port_mac`, from `csr.ethernet`) into bytes 0 to 11 of the buffered first beat; on a miss the frame goes to the CPU as it is, which sends an ARP request; an entry pending for that address (the CPU asked) drops it instead. The step takes one clock (NBR) after DECIDE, or shares SRC for a decrypted frame. See [Neighbor Table](../README.md#neighbor-table-from-a-route-to-a-mac).
+- Ingress: for a frame in from an Ethernet port (`tuser.src` 1 to 4, not `bypass_all`) the first beat's destination MAC is compared with that port's: a group address (bit 0 of byte 0) sends it to the CPU, another host's MAC drops it (DECIDE to DROP). A decrypted frame is checked first: a group or another host's MAC in its outer header drops it, before its source check, so it cannot reach the CPU in the clear.
+- Local: IPv4 whose destination is one of the ports' own addresses (`port_ip`, from `csr.eth_ip`; 0 is none) goes to the CPU, past the route and the neighbor step. The compare is registered with beat 2, as the address comes in (`to_us`). A decrypted one is dropped after its source check (`own`).
+- Drops: a clock's pulse on `drop` (`lkup_pkg::drop_t`) for each frame dropped, by reason: `l2` (ingress), `pending` (a pending next hop), `src` (the source check), `own` (decrypted, to us); `dpe` turns them into the `csr.dpe_drops` counters.
 
 ### Lookup Table Format:
 The lookup table contains ENTRY_COUNT entries (default: 64), each a `route_t` (`lkup_pkg`):
+- Valid: 1 bit (in the `dst` register, bit 8; clear after reset)
 - Prefix: 32 bits
 - Mask: 32 bits
 - Its action, a `route_act_t`: peer ID (8 bits), encrypt (1 bit: through the tunnel to that peer), destination port (3 bits)
+- Gateway: 32 bits, the next hop (0: directly connected). It takes no part in the match, so it is LUTRAM read at the entry the match picks, not flops behind a 64-way multiplexer. Whether it is set (not 0) is a flop per entry, written with it, so the next-hop select needs no 32-bit compare after the LUTRAM read. The neighbor step costs `lkup_egress` about 0.7k LUTs and 0.2k flops (Yosys `synth_xilinx`); with the gateways in flops it was 2.8k LUTs and 2.2k flops
+
+The neighbor table: 64 entries of IPv4 address (32 bits) and MAC (48 bits) in LUTRAM, and a valid and a pending bit each in flops (clear after reset; the valid word, bits 0 and 1).
 
 Previously explained concepts are depicted in the image:
 <img width="1193" height="203" alt="image" src="https://github.com/user-attachments/assets/f559e3b9-e642-424d-a66c-2d44e0d010b7" />

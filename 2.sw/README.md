@@ -32,15 +32,15 @@ The firmware now runs WireGuard's handshake end to end, and talks to Linux WireG
 | [Cookies](#cookies) ([#29](https://github.com/chili-chips/wireguard-fpga/issues/29)) | `cookie.c`, `xchacha20poly1305.c`: mac2 and cookie replies (message 3) | 271 checks; kernel interop under load |
 | [Timestamps](#timestamps-across-a-reboot) ([#30](https://github.com/chili-chips/wireguard-fpga/issues/30)) | `rtc.c`, `flash.c`: RTC plus a high-water mark in SPI flash; CLI `clock`, `flash id` | RTL bench with a flash model |
 | [Random numbers](#random-number-generator-lib) ([#2](https://github.com/chili-chips/wireguard-fpga/issues/2)) | `random.c`: BLAKE2s seed from `csr.trng`, ChaCha20 DRBG; refuses on a failed health test | Python reference; RTL bench of the TRNG |
+| [Ports and ARP](#ports-arp-and-the-neighbor-table) ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)) | `network.c`: each port an interface (address, subnet, MAC); the ARP cache is the data plane's neighbor table, the next hops' MACs; ARP requests on a miss, ages; route gateways; the data plane's drop counters; CLI `config network`, `show neighbors`, `neighbor clear`, `show drops` | 75 checks; end-to-end co-sim |
 | [Noise](#noise-handshake) | Explicit handshake states; a rejected message leaves the state untouched; secrets wiped with `bare_wipe` (volatile stores, which the compiler cannot drop) | 236 checks |
 
 Still open:
-- the TRNG's entropy, measured on hardware; ARP
+- the TRNG's entropy, measured on hardware
 - static keys are in the image ([#4](https://github.com/chili-chips/wireguard-fpga/issues/4))
-- Ethernet address rewrite, the next-hop MAC ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82))
 - firmware state bugs ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)-[#89](https://github.com/chili-chips/wireguard-fpga/issues/89))
 
-Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 55,968 of 64 KiB (85%), DMEM 38,512 of 64 KiB with the 4 KiB stack (59%). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
+Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 62,156 of 72 KiB (84%), DMEM 40,384 of 56 KiB with the 4 KiB stack (70%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
 
 ## curve25519 (x25519) lib
 This component provides a minimal Curve25519 (X25519) implementation used for
@@ -244,7 +244,7 @@ adapted to use the local BLAKE2s component.
 - **Indices.** Random upper bits and the entry in the low 6 bits, as the disassembler expects; never one the peer still uses.
 - **Clock.** The timestamp is `rtc_now_tai64n()` ([#30](https://github.com/chili-chips/wireguard-fpga/issues/30)): strictly increasing, also across a reboot while the flash works. `wg_set_time()` (`clock set`) only moves it forward.
 - **Cookies.** Every message 1/2 is checked before any DH work: mac1 always; under load, mac2 too, and without a valid one the sender gets a cookie reply (message 3) instead. A cookie reply to our message 1/2 is kept for our next one to that peer, not answered at once. Every message 1/2 we send gets `wg_cookie_add_mac2()`. **Load** ([#81](https://github.com/chili-chips/wireguard-fpga/issues/81)), as the Linux driver: under load while handshake messages come faster than the CPU answers them, and for 1 s after. Linux measures its queue; we have none, so a rate: more than `WG_LOAD_MAX` = 2 messages with a valid mac1 within 1 s (cookie replies included). One answered initiation costs 23.6 M cycles, 295 ms at 80 MHz (rv32 ISS with the measured eduBOS5 timing, mul 8 cycles), so the CPU answers 3 a second at most; 2 keeps handshakes under two thirds of it. `wg load on|off` forces it, `wg load auto` (the default) detects it. `wg_now_seconds()` (the cookie ages) is the clock's seconds; it never goes back, so a cookie cannot look newer than it is.
-- **Not done yet.** The endpoint MAC is entered by hand (no ARP lookup yet).
+- **Not done yet.** The endpoint MAC is entered by hand or learnt from its handshake, not looked up in the [neighbor table](#ports-arp-and-the-neighbor-table).
 
 CLI:
 
@@ -349,6 +349,44 @@ Both parts pass (2026-11-24, kernel 6.18 in WSL2, wireguard-tools 1.0.20210914).
 **Testing.** [`tests/cookie`](tests/cookie), on the host, with ASan and UBSan:
 - `make test` checks the draft's HChaCha20 and AEAD vectors, and compares XAEAD outputs, a cookie reply and mac2 on messages 1 and 2 byte for byte with [`cookie_ref.py`](tests/cookie/cookie_ref.py) (from the specs, on `hashlib` and pyca/cryptography). It also covers tampered replies, a reply to an older mac1, the wrong IP or port, the time limits on both sides (120 s secret, 115 s cookie) and a clock wrap. 271 checks.
 - `make interop` runs against the Linux kernel's WireGuard, as in `tests/noise`. Part C floods the kernel with initiations (one sender per CPU) until it is under load. Our initiator opens the kernel's cookie reply, and our next initiation with mac2 gets a response while the kernel is still under load. In part D we play the responder under load: the kernel takes our cookie reply, and its retransmit 5 s later has a valid mac2. Both pass (2026-11-25, kernel 6.18 in WSL2).
+
+## Memory
+The CPU runs from block RAM: IMEM (code and constants, the initial `.data`) and DMEM (data, the 4 KiB stack at its top). Their sizes are set in one place, [`soc_pkg.sv`](../1.hw/ip.infra/soc_pkg.sv) (`IMEM_BYTES`, `DMEM_BYTES`): `top.sv` builds the memories from it, `MakefileSW` gives it to the linker script, `MakefileCSR` to the memory map, and `imem.INIT.py`, `imem.UART.py` check the image against it. The linker stops on either overflow ("IMEM overflow", "Stack overflow").
+
+| | Size | RAMB36 | Used (2026-11) |
+|---|---|---|---|
+| IMEM | 72 KiB | 18 | 62,156 B (84%) |
+| DMEM | 56 KiB | 14 | 40,384 B with the stack (70%) |
+
+The two were 64 KiB each until the code outgrew its half (#82 took it to 94%); the total stays 128 KiB, 32 RAMB36. Code is the tighter one: the next features (#4) add code more than data.
+
+## Ports, ARP and the neighbor table
+Each Ethernet port is an interface of its own, as on a router: its own IPv4 address and subnet, and its own MAC (`config network`; `net_config_t`).
+
+- **Addresses.** A port answers ARP only for its own address, and sends from it: its ARP requests and replies, a ping's answer. It learns a neighbor only from its own subnet. A port with address 0.0.0.0 has none: it neither answers nor asks nor learns, so give every port that routes an address. The defaults: eth1 192.168.1.98/24, the others none.
+- **MACs.** Port 1's is the configured MAC, port k's that MAC with its last byte + (k - 1) (`net_port_mac`): `csr.ethernet[k-1].mac`, the destination the data plane routes (a frame to another MAC is dropped) and the source of what it routes out of that port. A boot that cannot write them says so on the UART. The addresses go to the data plane too (`csr.eth_ip`): IPv4 to any of them reaches the CPU, whatever the routes.
+- **Changes.** `config network` refuses a subnet mask that is not contiguous, and 0.0.0.0 with an address (every address would be on that link). When the MAC, the WireGuard address or its UDP port change, the installed sessions get them in the same pause (cryptokey words 0 to 3, the peer tag kept), so their packets do not leave from a MAC the ingress filter no longer takes. A peer that has our old MAC or port still sends to it until its next handshake.
+- **WireGuard** listens on one port's address (`WireGuard on eth`; `csr.dpe.wg_ip`): the address peers reach, the source of every handshake message and keepalive, which go out of the port each peer's endpoint is on, from that port's MAC.
+- **Pings** to any of the device's addresses are answered from that address, out of the port the ping came in on.
+- **Gratuitous ARPs.** At boot, and for each port whose address or MAC `config network` changes, an ARP for the port's own address goes out of it, so its neighbors learn the MAC. Neighbors no longer on their port's subnet are forgotten.
+- **A default route** is a routing table entry (0.0.0.0/0 and a gateway), not a setting of its own. A routing entry takes part only when valid (`config routes` asks last; a free entry is taken unless 0 is entered); after reset all are free, and `show routes` lists the taken ones.
+
+### The neighbor table
+A packet the data plane routes goes to the MAC of its next hop: the route's gateway, or for a directly connected route (gateway 0.0.0.0) the packet's destination. The data plane looks the MAC up in its neighbor table ([Neighbor Table](../1.hw/README.md#neighbor-table-from-a-route-to-a-mac), [#82](https://github.com/chili-chips/wireguard-fpga/issues/82)). `network.c` fills it: the ARP cache is that table, 64 entries, the neighbor with address `a` in entry `a[5:0]`, plus a copy in DMEM with what the table does not hold (port, times). `main.cpp` gives it the hardware (`net_hw_nbr_write`, `net_hw_route`, `net_hw_gateway`).
+
+- **Learn.** The sender of an ARP to the port's address, request or reply, goes into the table; so does a new MAC of a neighbor it holds (a gratuitous ARP). Only a neighbor: its address must be on the subnet of the port the ARP came in on, so a host elsewhere cannot take the entry of one of ours or make the DPE pause for it. Not a probe (sender 0.0.0.0), a multicast MAC, one of our addresses, or a frame from the CPU port. Each change is one pause/drain; a refresh with the same MAC only restarts its age.
+- **Miss.** The data plane sends a frame whose next hop has no entry to the CPU as it is. An IPv4 frame not to one of our addresses is one: `main.cpp` drops it, finds its route in the routing table (read on the CPU's port) and sends an ARP request for the next hop out of the route's port, from that port's address, at most one a second per next hop (`NET_NBR_REQ_MS`). The entry turns pending, so the data plane drops the next frames to that address instead of sending them here; with no answer in 3 s (`NET_NBR_PEND_MS`) it is cleared. The answer fills the entry; the next packet goes through. No request for a group (an Ethernet group destination; IPv4 224/4 and up; a port subnet's broadcast) or for one of our addresses. A next hop off its port's subnet (or out of a port without an address) gets no request, nobody would answer, and the request budget can be spent: the entry turns pending all the same, so the frames stop at the data plane, and the firmware counts those off its subnet (`show drops`). Only another neighbor in use in the entry keeps the frames coming ([#94](https://github.com/chili-chips/wireguard-fpga/issues/94)).
+- **Budgets.** Table writes that frames cause (learning, pending) take a token: 8 a second, 8 at once (`NET_NBR_WR_*`), so a host sending ARPs cannot keep the DPE paused. ARP requests take one too, as many (`NET_ARP_TX_*`), so a scan of many addresses sends at most 8 a second.
+- **Age.** A neighbor not heard from in 4 min is asked again, every 20 s; after 5 min it is forgotten (entry invalid). Up to 4 are asked in one pass, a second apart. The clock counts `csr.cycle` from boot: monotonic, not moved by `clock set`, not scaled in the co-simulation.
+- **Collisions.** Two neighbors with the same address bits 5:0 share one entry. One heard from in the last 4 min keeps it against another's unasked ARP: only the answer to our own request takes it, and never the entry of a route's gateway (unless that one is a gateway too). A 2-way table is [#94](https://github.com/chili-chips/wireguard-fpga/issues/94).
+- **Boot.** The firmware clears all valid bits: a reboot of the CPU alone leaves no neighbor it does not know.
+- **Clock.** The neighbors' times count `csr.cycle` (`net_ms`), kept up while a CLI prompt waits for its answer, so a long prompt does not lose time.
+- **No bridge.** Frames the CPU does not consume end there; the firmware no longer copies them between eth1 and eth2.
+- **Drops.** The data plane counts the frames it drops by reason (`csr.dpe_drops`, free-running, wrapping): sent to another host's MAC (or decrypted with a group or foreign outer destination), to a pending next hop, decrypted with an inner source its peer may not use (AllowedIPs), and decrypted to one of our own addresses. `show drops` prints them since the last `clear drops`, with the firmware's count of next hops off their subnet.
+
+CLI: `config network` asks for each port's address and mask, the MAC, WireGuard's port and UDP port; `show network` adds each port's MAC. `config routes` asks for the gateway, then whether the entry is valid; `show neighbors` lists the valid and pending entries (IP, MAC, valid word: 1 valid, 2 pending; port; age of a valid one); `neighbor clear <e>` forgets one.
+
+**Testing.** [`tests/network`](tests/network), on the host, with ASan and UBSan, the hardware faked: the ports (ARP per port, a port without an address, pings answered from the address asked, gratuitous ARPs, the MACs, a subnet change), learning and what is not learnt (also a sender off the port's subnet), misses and the request rate, pending and its timeout, a frame that was on its way, collisions (a fresh entry, a gateway's), the write and request budgets (pending past the request budget, and for a next hop off its subnet), group destinations and next hops, ages, a DPE that does not drain, the address and mask checks of `config network`. 75 checks. The end-to-end co-simulation runs it against the RTL ([End-to-end WireGuard test](../4.sim/README.md#end-to-end-wireguard-test)): `0-net` sets the ports' addresses, `2p-port` the LAN host finds and pings its gateway (eth2's address), `2d-default` it pings eth3's address, which only a default route through it covers: answered, not routed back, `2n-neighbor` a miss, the ARP request, the answer, then the packet to the LAN host's MAC; `2x-ingress` a frame to another host's MAC is dropped.
 
 ## Peer lookup
 The handshake responder decrypts the initiator's static public key and must find that peer. `wg_session.c` searches the peers' public keys: at most 63 compares of 32 bytes, about 25 us, next to the 295 ms of an answered handshake. `wg peer add` uses the same search to refuse a key twice.

@@ -38,9 +38,9 @@
 //--------------------------------------------------------------------------
 // Description:
 //   DPE switch, DUMMY: a fixed crossbar, swapped for the WireGuard data
-//   path (dpe_switch.sv) in top.filelist. The routing and cryptokey
-//   tables are RAMs the CPU writes and reads back over the CSR; the
-//   crossbar reads neither
+//   path (dpe_switch.sv) in top.filelist. The routing, neighbor and
+//   cryptokey tables are RAMs the CPU writes and reads back over the CSR;
+//   the crossbar reads none
 //--------------------------------------------------------------------------
 // Default configuration
 // (can be overridden by assertion of tuser_bypass_all or tuser_bypass_stage)
@@ -76,19 +76,27 @@ module dpe_switch
   import dpe_pkg::*;
   import lkup_pkg::*;
 (
-    dpe_if.s_axis          inp,
-    dpe_if.m_axis          outp,
-    output logic           idle,     // nothing to wait for: the crossbar decides at once
+    dpe_if.s_axis            inp,
+    dpe_if.m_axis            outp,
+    output logic             idle,      // nothing to wait for: the crossbar decides at once
     // verilator lint_off UNUSEDSIGNAL
-    input  logic    [31:0] wg_ip,    // not used: the crossbar knows no WireGuard
-    input  logic    [15:0] wg_port,  // not used either
+    input  logic      [31:0] wg_ip,     // not used: the crossbar knows no WireGuard
+    input  logic      [15:0] wg_port,   // not used either
     // verilator lint_on UNUSEDSIGNAL
 
-    // the CSR routing_table and cryptokey_table regfiles (csr.rdl)
-    input  rt_cfg_t        rt_cfg,
-    output rt_sta_t        rt_sta,
-    input  ck_cfg_t        ck_cfg,
-    output ck_sta_t        ck_sta
+    // the CSR routing_table, neighbor_table and cryptokey_table regfiles
+    // (csr.rdl)
+    input  rt_cfg_t          rt_cfg,
+    output rt_sta_t          rt_sta,
+    input  nb_cfg_t          nb_cfg,
+    output nb_sta_t          nb_sta,
+    input  ck_cfg_t          ck_cfg,
+    output ck_sta_t          ck_sta,
+    // verilator lint_off UNUSEDSIGNAL
+    input  port_mac_t        port_mac,  // not used: the crossbar rewrites no MAC
+    input  port_ip_t         port_ip,   // nor routes to the CPU by address
+    // verilator lint_on UNUSEDSIGNAL
+    output drop_t            drop       // none: the crossbar drops nothing
 );
 
   dpe_if outp_sbuff (
@@ -140,17 +148,17 @@ module dpe_switch
   assign       rt_we = rt_cfg.req & rt_cfg.req_is_wr;
 
   tdp_ram #(
-      .ADDR_WIDTH (8)
+      .ADDR_WIDTH (9)
   ) u_routing_table (
       .clk    (inp.clk),
       .we_a   (rt_we),
-      .addr_a (rt_cfg.addr[9:2]),
+      .addr_a (rt_cfg.addr[10:2]),
       .din_a  (rt_cfg.wr_data),
       .dout_a (rt_rd_data),
       .we_b   (1'b0),
       .addr_b ('0),
       .din_b  ('0),
-      .dout_b (  /*LINT:OK*/)      // port B: the crossbar does not read the table
+      .dout_b (  /*LINT:OK*/)       // port B: the crossbar does not read the table
   );
   always_ff @(posedge inp.clk) begin
     if (inp.rst) begin
@@ -166,6 +174,38 @@ module dpe_switch
     rt_sta.wr_ack  = rt_we;
   end
 
+  // Neighbor table: written and read back by the CPU only
+  logic [31:0] nb_rd_data;
+  logic        nb_rd_ack;
+  logic        nb_we;
+  assign       nb_we = nb_cfg.req & nb_cfg.req_is_wr;
+
+  tdp_ram #(
+      .ADDR_WIDTH (8)
+  ) u_neighbor_table (
+      .clk    (inp.clk),
+      .we_a   (nb_we),
+      .addr_a (nb_cfg.addr[9:2]),
+      .din_a  (nb_cfg.wr_data),
+      .dout_a (nb_rd_data),
+      .we_b   (1'b0),
+      .addr_b ('0),
+      .din_b  ('0),
+      .dout_b (  /*LINT:OK*/)      // port B: the crossbar does not read the table
+  );
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      nb_rd_ack <= 1'b0;
+    end
+    else begin
+      nb_rd_ack <= nb_cfg.req & ~nb_cfg.req_is_wr;
+    end
+  end
+  always_comb begin
+    nb_sta.rd_data = nb_rd_data;
+    nb_sta.rd_ack  = nb_rd_ack;
+    nb_sta.wr_ack  = nb_we;
+  end
 
   // Cryptokey table: written and read back by the CPU only
   logic [31:0] ck_rd_data;
@@ -201,6 +241,7 @@ module dpe_switch
   end
 
   assign idle = 1'b1;
+  assign drop = '0;
 
   // Skid buffers
   dpe_if_skid_buffer skid_buffer_outp (
