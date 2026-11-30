@@ -63,7 +63,8 @@ module uart
     // byte ends the session (about 2.1 s in hardware); a bench sets it lower
     parameter int TIMEOUT_LOG2 = 21,           // at most 21: the timeout counter is 22 bits
     // the time base, in clocks (-1): the 1us tick in hardware; a bench sets
-    // it lower, and the UART runs (NUM_1US_CLKS+1)/(TICK_CLKS+1) times faster
+    // it lower, and the UART runs (NUM_1US_CLKS+1)/(TICK_CLKS+1) times faster;
+    // 0: a tick every clock, a bit in 8.68 clocks
     parameter int TICK_CLKS    = NUM_1US_CLKS
 ) (
     input  logic           arst_n,
@@ -198,6 +199,9 @@ module uart
 
   logic     tick_1us;
   cnt_1us_t cnt_1us;
+  logic     cnt_1us_end;  // the last clock of the tick period
+
+  assign cnt_1us_end = (cnt_1us == cnt_1us_t'(TICK_CLKS));
 
   always_ff @(negedge arst_n or posedge clk) begin
     if (arst_n == 1'b0) begin
@@ -206,11 +210,11 @@ module uart
     end
     else begin
       // number of clocks for 1us time-tick pulse depends
-      //   on board, i.e. the period of available clocks
-      // (-1 because we count from 0)
-      tick_1us <= (cnt_1us == cnt_1us_t'(TICK_CLKS - 1));
+      //   on board, i.e. the period of available clocks: a tick every
+      //   TICK_CLKS + 1 clocks (we count from 0); TICK_CLKS = 0: every clock
+      tick_1us <= cnt_1us_end;
 
-      if (tick_1us == 1'b1) begin
+      if (cnt_1us_end == 1'b1) begin
         cnt_1us <= '0;
       end
       else begin
@@ -285,9 +289,18 @@ module uart
   // In other words, sampling error is within +/-1us from the center
   // of +/-4.34us window, thus leaving more than sufficient margin
   // for reliable data reception.
+  //
+  // A bench's fast tick (TICK_CLKS 0: a tick every clock, 1: every 2):
+  // the synchronizer delays the START edge and the sampled bits alike, so
+  // it cancels; the IDLE->D0 clock remains. RX_LAT 1 takes it off D0's
+  // wait: TICK_CLKS 0 samples D0 13..14 ticks after the edge, the window
+  // above, and every bit within 1 clock of its center. TICK_CLKS 1: D0 at
+  // 12.5..13.5 ticks, bit errors -1.3..+0.5 ticks (RX_LAT 0: -0.3..+1.5).
+  // At the 1us tick the clocks are nothing: RX_LAT 0, as ever
   //--------------------------------------
 
-  localparam bit [3:0] RX_WAIT_D0   = 4'd13;  //=14 ticks: From 13 to 0
+  localparam int       RX_LAT       = (TICK_CLKS <= 1) ? 1 : 0;
+  localparam bit [3:0] RX_WAIT_D0   = 4'(13 - RX_LAT);           //=14-RX_LAT ticks: 13-RX_LAT to 0
   localparam bit [3:0] RX_WAIT_D1   = 4'd7;
   localparam bit [3:0] RX_WAIT_D2   = 4'd8;
   localparam bit [3:0] RX_WAIT_D3   = 4'd8;

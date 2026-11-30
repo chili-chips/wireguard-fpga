@@ -281,7 +281,7 @@ Command line configurable variables:
   TIMEOUTUS:        Test bench timeout period in microseconds (default 50000)
   DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled)
   ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1)
-  UART_TICK_CLKS:     UART time base in clocks-1; 7 = 10x the hardware speed, 79 = hardware (default 7)
+  UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0)
 ```
 
 By default, without a named target, the simulation executable will be built but not run. With a <tt>run</tt> target, the simulation executable is built and then executed in batch mode. To fire up waveforms after the run, a target of <tt>rungui</tt> or </tt>gui</tt> can be used. A target of <tt>clean</tt> removes all intermediate files of previous compilations.
@@ -390,7 +390,7 @@ Note that the disassembled output is a mixture of 32-bit and compressed 16-bit i
 
 ### RTL-Only Simulation Makefile
 
-`CPU=rtl` keeps the real `soc_cpu` RTL that `1.hw/top.filelist` selects (PicoRV32 or eduBOS5), running the firmware in `3.build/sw_build`. VProc then only drives the sim control and the UDP/IPv4 BFMs (nodes 1-4). `4.sim/Makefile` is a short wrapper for it:
+`CPU=rtl` keeps the real `soc_cpu` RTL that `1.hw/top.filelist` selects (PicoRV32 or eduBOS5), running the firmware in `3.build/sw_build`. VProc then only drives the sim control and the UDP/IPv4 BFMs (nodes 1-4). The program is not compiled in: `MakefileVProc.mk` turns `3.build/sw_build/main.bin` into `obj/imem.INIT.hex`, and `imem.sv` reads it at time 0 (`$readmemh`, `tb.sv` `IMEM_INIT_FILE`). So a firmware rebuild leaves the Verilator C++ unchanged (all ccache hits). Synthesis and lint keep the default, `imem.INIT.vh` built in. `4.sim/Makefile` is a short wrapper for it:
 
 | Command | Does |
 |---|---|
@@ -423,14 +423,14 @@ It ends with `CHK_UART_BUS: PASS` or `FAIL`.
 - One UART read of `csr.gpio`: the CSR block must see exactly one read, so a register with a read side effect (`uart.rx.data`, `trng.data`) loses nothing.
 
 ```
-cd 4.sim && make -f MakefileVProc.mk CPU=rtl run USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=10"
+cd 4.sim && make -f MakefileVProc.mk CPU=rtl run USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"
 ```
 
 Each check prints `UART_SOP_TEST: ... PASS` or `FAIL`; `run-sanity.sh` runs it.
 
 ### Sanity and regression
 
-`bash run-sanity.sh` (about 27 min, after every change: the RTL-CPU co-simulation waits for the firmware's boot, about 25 min) runs the firmware's host tests, the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (about 110 min, before a push) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than today's 217, 316 and 207), simulators, the VProc-CPU co-simulation, the UART bus stress, the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 17 min: the firmware boots on the ISS first) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
+`bash run-sanity.sh` (about 8 min, after every change: the RTL-CPU co-simulation about 5 min, its build most of it) runs the firmware's host tests, the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (about 34 min, before a push; the end-to-end test about 11 of them) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than today's 217, 316 and 207), simulators, the VProc-CPU co-simulation, the UART bus stress, the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 3.5 min, the firmware on the ISS) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
 
 ### JanusHDL
 
@@ -635,12 +635,12 @@ make -f MakefileVProc.mk run WG_E2E=1
 - **Node 2 (eth2):** a LAN host, 192.168.152.1, on eth2's subnet. It finds its gateway (eth2's address, 192.168.152.254) by ARP and pings it; it checks what the DPE decrypts (also that it comes to its MAC, from eth2's) and sends plaintext to the peer's network, to the gateway's MAC as learnt. It answers the firmware's ARP requests.
 - **Node 3 (eth3):** another host behind the device, on eth3's subnet (192.168.153.0/24): plain IPv4 to the LAN host, to eth3's MAC, routed by the DPE.
 - **The ports** are interfaces of their own: eth1 192.168.1.98 (WireGuard), eth2 192.168.152.254, eth3 192.168.153.254, set over the console (`config network`), each with its own MAC.
-- **UART:** `bfm_uart` (`CLI_MAILBOX`, tb `WG_E2E`) is the peer's console. It sends the lines the user code writes to a mailbox in the shared _mem_model_ memory, and logs what the firmware prints there. The peer sets up the firmware with the real CLI: `wg key`, `wg peer add` (endpoint learnt), three `config routes`, `config network`, `wg load on`.
+- **UART:** `bfm_uart` (`CLI_MAILBOX`, tb `WG_E2E`) is the peer's console. It sends the lines the user code writes to a mailbox in the shared _mem_model_ memory, and logs what the firmware prints there. It stays at most 8 bytes ahead of the firmware's echo: the UART's RX FIFO holds 16, and the firmware's main loop may be busy when a line starts (a 17-byte line lost its CR). The peer sets up the firmware with the real CLI: `wg key`, `wg peer add` (endpoint learnt), three `config routes`, `config network`, `wg load on`.
 - **Read-back:** `wg_e2e_hook()` runs on node 0 between two rounds of the firmware's main loop. It reads the cryptokey and routing tables with the firmware's own register accesses (the co-sim HAL), and copies the firmware's peer state and counters.
 
 **Traffic.** Handshakes are UDP to 192.168.1.98:51820. The DPE hands them to the CPU; the firmware answers through the CPU TX path. Transport data from the peer is decrypted by the DPE, checked against AllowedIPs and forwarded to eth2. Plaintext from the LAN to 10.0.0.0/24 is encrypted by the DPE and sent to the peer. Keepalives are encrypted by the firmware.
 
-**Scaled timers.** The protocol's times are compile-time constants (`wg_session.h`). `WG_E2E=1` builds the firmware with `-DWG_TIME_SCALE=20000`: its timers and its load detection run 20,000 times faster. `REKEY_AFTER_TIME` (120 s) is then 6 ms simulated, the 200 ms poll 10 us. Timestamps and cookie ages keep the real clock. Hardware builds are unchanged (scale 1). The UART runs at 40 times the hardware speed (`UART_TICK_CLKS=1`), for the console set-up.
+**Scaled timers.** The protocol's times are compile-time constants (`wg_session.h`). `WG_E2E=1` builds the firmware with `-DWG_TIME_SCALE=20000`: its timers and its load detection run 20,000 times faster. `REKEY_AFTER_TIME` (120 s) is then 6 ms simulated, the 200 ms poll 10 us. Timestamps and cookie ages keep the real rate. The clock's boot flash work runs in the background at the flash's real speed, in steps of up to 1.3 ms (26 s scaled): the timed tests start once it is done (`clock_ready` over the HAL). Hardware builds are unchanged (scale 1). The UART runs at 80 times the hardware speed (`UART_TICK_CLKS=0`, as in every co-simulation), for the console set-up.
 
 **Checks.** Each prints `E2E: PASS <id>` or `E2E: FAIL <id>`; the run ends with `E2E: ALL PASS`.
 
@@ -683,7 +683,7 @@ The default test, simulation only (`make -f MakefileVProc.mk run` once `make -f 
 | Firmware on the RTL eduBOS5 (`CPU=rtl`) | over 900 s, stopped | 12 s |
 | ISS end time against the RTL core | 1.5% late | 0.02% late |
 
-The Verilator build adds about 20 s when ccache holds the C++ objects, about 2 minutes when it does not. Time the two separately: one cold build hides the change in simulation speed.
+The Verilator build (its C++ made with `-j`, one job per core) adds about 1 min when ccache holds the C++ objects, most of it Verilator's own conversion (about 50 s, one thread), and about 2.5 min when it does not (9 min before `-j`). A new firmware keeps the C++ cached: `CPU=rtl` reads the program at time 0. Time the two separately: one cold build hides the change in simulation speed.
 
 The speed comes from VProc's [coroutine patch](#local-changes): before it, every access of a VProc node (the CPU model and the four _udpIpPg_ nodes) switched between two OS threads. The accuracy comes from the measured [ISS timing table](#configuring-iss-timing-model) and bus credit. Before, the default test ended at 2.0 ms: the co-simulated firmware skipped the UART.
 
@@ -720,7 +720,7 @@ The patch and the `VUserMain0.cpp` changes come from [openPCIE](https://github.c
 
 Two other fixes: `vusermain.cfg` halted the ISS at `0x6c`, the `jal main` in `2.sw/boot_crt.s`, so `main()` never ran (now `0x70`, `loop_forever`). And the file was CRLF, so `parseArgs()` (`vuserutils.cpp`) kept a CR on the last option and could not open `main.bin`. The file is LF now, and `parseArgs()` strips both.
 
-A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver counts once, on its own node and UDP port. `bfm_uart` writes the routes at once (the firmware's boot leaves them alone; the UART session tests run after them, while it boots), the neighbors and port MACs only after the firmware's first prompt (`(wireguard-fpga)# `), which comes after the boot clears the neighbor table (`main.cpp`: `nbr_reset`), so a slower boot (`CPU=rtl`, `BUILD=ISS`) cannot wipe them. The boot takes about 16 ms of simulated time (the flash scan and its first mark), so the UDP tests end at about 20 ms (`TIMEOUTUS` default 50000); a firmware with no prompt (`store_stress`) gets them anyway at three fifths of `TIMEOUTUS` (`tb.sv`: `FW_READY_US`), with a note in the log.
+A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver counts once, on its own node and UDP port. `bfm_uart` writes the routes at once (the firmware's boot leaves them alone; the UART session tests run after them, while it boots), the neighbors and port MACs only after the firmware's booted bit: `main.cpp` sets `csr.gpio.led1` (LED1 on the board) right after the boot clears the neighbor table (`nbr_reset`), and `bfm_uart` polls it (`tb.dut.from_csr.gpio.led1`), so a slower boot (`CPU=rtl`, `BUILD=ISS`) cannot wipe them. The boot brings the network up first and prints after; the flash work of the clock runs after the prompt, in the background (`2.sw/README.md`, "Timestamps across a reboot"). With the RTL CPU the bit comes at 1.03 ms of simulated time (the UART session tests included), so the UDP tests end at about 1.3 ms (`TIMEOUTUS` default 50000); the prompt follows at 5.0 ms, the clock at 6.3 ms. A firmware that never sets the bit (`store_stress`) gets the neighbors anyway at three fifths of `TIMEOUTUS` (`tb.sv`: `FW_READY_US`), with a note in the log.
 
 ### Timescale, delays and the UART
 
@@ -730,7 +730,7 @@ As in our BFMs: no `` `timescale`` in our HDL (third-party and AMD files keep th
 - No 200 MHz board clock: the PLL models make the system and Ethernet clocks themselves, so `tb.sv` holds `clk_p` at 0. `verilator_sim_ctrl` counts system clocks.
 - The only delays left are clock generation and the waits of the test bench and `bfm_uart`. Third party: AMD's `glbl.v` (its start-up reset pulses) and `ODDR.v` (`#1 $finish` on a bad parameter), unchanged.
 
-The co-simulated firmware drives the real UART registers, as on the hardware, with no `VPROC` branch. To keep console output cheap in simulated time, the make files set `tb`'s `UART_TICK_CLKS` to 7 (`-GUART_TICK_CLKS=7`; `make UART_TICK_CLKS=79` for the hardware speed): the UART's time base (`top`, `uart.sv`) runs 10 times faster, and `bfm_uart` follows it. `bfm_uart` prints each received line as `UART: ...`.
+The co-simulated firmware drives the real UART registers, as on the hardware, with no `VPROC` branch. To keep console output cheap in simulated time, the make files set `tb`'s `UART_TICK_CLKS` to 0 (`-GUART_TICK_CLKS=0`; `make UART_TICK_CLKS=79` for the hardware speed): the UART's time base (`top`, `uart.sv`) ticks every clock, a bit takes 8.68 clocks (80 times the hardware's speed, about 1.1 us a character), and `bfm_uart` follows it (108.5 ns a bit; Verilator's 1 ns precision makes it 109 ns, 0.5% slow, well inside the margin; JanusHDL keeps 108.5). At such a fast tick `uart.sv` starts its D0 wait 1 tick earlier (`RX_LAT`), for its IDLE-to-D0 clock: D0 then samples in the hardware's window. The bus-master timeout counts the same ticks, so the session test sets `UART_TIMEOUT_LOG2=13` (8192 clocks, as 10 was at the old tick of 8). In simulation the firmware skips its banner and the "Type 'help'" line (`tb` `SIM_BENCH`, `csr.hw_cfg.sim`; `-GSIM_BENCH=0` shows them); the network configuration and the prompt stay. `bfm_uart` prints each received line as `UART: ...`.
 
 ## References:
 - [VProc](https://github.com/wyvernSemi/vproc)

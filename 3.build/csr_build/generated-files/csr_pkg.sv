@@ -267,6 +267,14 @@ package csr_pkg;
     } csr__trng__in_t;
 
     typedef struct {
+        logic next;
+    } csr__hw_cfg__sim__in_t;
+
+    typedef struct {
+        csr__hw_cfg__sim__in_t sim;
+    } csr__hw_cfg__in_t;
+
+    typedef struct {
         logic [29:0] next;
     } csr__rtc__nsec__nsec__in_t;
 
@@ -383,6 +391,7 @@ package csr_pkg;
         csr__dpe__in_t dpe;
         csr__cycle__in_t cycle;
         csr__trng__in_t trng;
+        csr__hw_cfg__in_t hw_cfg;
         csr__rtc__in_t rtc;
         csr__flash__in_t flash;
         csr__dpe_drops__in_t dpe_drops;

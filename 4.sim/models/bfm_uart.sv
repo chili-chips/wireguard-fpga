@@ -52,7 +52,8 @@
 //  Run with +UART_BFM_DEBUG=1 for its debug messages (+UART_DEBUG=1: uart.sv's).
 //
 //  The bit time follows the UART's time base (TICK_CLKS, top UART_TICK_CLKS):
-//  8.68us in hardware, shorter when the bench sets a lower one.
+//  8.68us in hardware, shorter when the bench sets a lower one: 108.5 ns
+//  (8.68 clocks) at TICK_CLKS 0, the co-simulation default.
 //==========================================================================
 
 module bfm_uart #(
@@ -61,7 +62,7 @@ module bfm_uart #(
    parameter int TICK_CLKS    = soc_pkg::NUM_1US_CLKS,  // the DUT's UART time base (top UART_TICK_CLKS)
    parameter int BUS_STRESS_N = 0,     // #61: bus_stress() writes before the routes; 0 = off
    parameter bit CLI_MAILBOX  = 1'b0,  // the console for the user code (cli_mailbox), no routes
-   parameter int FW_READY_US  = 30_000 // no firmware prompt by then: the neighbors anyway
+   parameter int FW_READY_US  = 30_000 // not booted by then: the neighbors anyway
 ) (
    input  logic  uart_rx,
    output logic  uart_tx
@@ -190,26 +191,24 @@ module bfm_uart #(
 
    initial MemModelWrite (ROUTES_DONE_ADDR, 0, 4'hF);
 
-   // The firmware clears the neighbor table as it boots (main.cpp: nbr_reset,
-   // then its first prompt): the neighbors go in after that prompt, whatever
-   // the CPU (CPU=rtl, vproc, BUILD=ISS) and however long its boot takes. A
-   // firmware with no prompt (2.sw/tests/store_stress): after FW_READY_US,
-   // with a note
-   localparam string FW_PROMPT = "(wireguard-fpga)# ";
-   bit fw_ready = 1'b0;  // the receiver saw FW_PROMPT
-
+   // The firmware clears the neighbor table as it boots (main.cpp: nbr_reset),
+   // then sets csr.gpio.led1, its booted bit: the neighbors go in after that,
+   // whatever the CPU (CPU=rtl, vproc, BUILD=ISS) and however long its boot
+   // takes. A firmware that never sets it (2.sw/tests/store_stress): after
+   // FW_READY_US, with a note
    task automatic wait_fw_ready ();  // polled, no fork: nothing of _init is killed
-      for (int us = 0; us < FW_READY_US && !fw_ready; us++) #1us;
-      if (fw_ready) $display("%t UART: firmware prompt seen", $time);
-      else $display("%t UART: no firmware prompt after %0d us, neighbors set anyway",
+      int us;
+      for (us = 0; us < FW_READY_US && tb.dut.from_csr.gpio.led1.value !== 1'b1; us++) #1us;
+      if (us < FW_READY_US) $display("%t UART: firmware booted (csr.gpio.led1)", $time);
+      else $display("%t UART: firmware not booted after %0d us, neighbors set anyway",
                     $time, FW_READY_US);
    endtask: wait_fw_ready
 
    // The routes of the UDP test (usercode/VUserMainUdp.cpp: node N on eth N),
    // in plain text, by UART bus writes. The firmware's boot leaves the
-   // routing table alone, so they go in at once, while it boots (as do the
-   // UART tests after them, the CPU busy with its flash); the neighbors and
-   // port MACs after its prompt (program_neighbors). The senders go when
+   // routing table alone, so they go in at once, while it boots (the UART
+   // tests after them); the neighbors and port MACs after its booted bit
+   // (program_neighbors). The senders go when
    // _init sets ROUTES_DONE_ADDR, after both, whatever the UART speed
    task automatic program_routes ();
       route (0, 32'hC0A8_9801, '1, 0, 1'b0, 3'd2);  // 192.168.152.1, Node2: eth2
@@ -362,19 +361,39 @@ module bfm_uart #(
 // usercode/VUserMainWg.cpp), in the shared mem_model memory: the user code
 // writes a line's bytes after the length word at CLI_TX_ADDR, then the
 // length; this sends them and clears the length. What the firmware prints
-// goes to CLI_RX_ADDR: a byte count, then the bytes (a ring of CLI_RX_SIZE)
+// goes to CLI_RX_ADDR: a byte count, then the bytes (a ring of CLI_RX_SIZE).
+// The firmware echoes each byte it reads, and the UART's RX FIFO holds 16:
+// a line is sent at most CLI_AHEAD bytes ahead of its echo, so a firmware
+// busy when it starts (its main loop: tens of us under VProc) loses none
+// (a 17-byte line once lost its CR, and the firmware waited for it). No
+// echo for CLI_WAIT_BITS bit times: the next byte goes anyway
    import "DPI-C" function void MemModelRead (input int address, output int data, input int be);
-   localparam int CLI_TX_ADDR = 32'h5001_0000;
-   localparam int CLI_RX_ADDR = 32'h5002_0000;
-   localparam int CLI_RX_SIZE = 65536;
+   localparam int CLI_TX_ADDR   = 32'h5001_0000;
+   localparam int CLI_RX_ADDR   = 32'h5002_0000;
+   localparam int CLI_RX_SIZE   = 65536;
+   localparam int CLI_AHEAD     = 8;
+   localparam int CLI_WAIT_BITS = 20_000;
+
+   byte unsigned cli_echo_q[$];  // the firmware's output since the line began
 
    task automatic cli_mailbox ();
-      int len, w;
+      int  len, w, echoed;
+      byte unsigned line[$];
       forever begin
          MemModelRead (CLI_TX_ADDR, len, 4'hF);
          if (len > 0) begin
+            cli_echo_q.delete();
+            line.delete();
+            echoed = 0;
             for (int i = 0; i < len; i++) begin
                if (i % 4 == 0) MemModelRead (CLI_TX_ADDR + 4 + i, w, 4'hF);
+               for (int t = 0; t < CLI_WAIT_BITS && i - echoed >= CLI_AHEAD; t++) begin
+                  #(BITIME_NS * 1ns);
+                  while (cli_echo_q.size() > 0 && echoed < i) begin
+                     if (cli_echo_q.pop_front() == line[echoed]) echoed++;
+                  end
+               end
+               line.push_back(w[8*(i%4)+:8]);
                send_char (.char(w[8*(i%4)+:8]));
             end
             MemModelWrite (CLI_TX_ADDR, 0, 4'hF);
@@ -392,6 +411,7 @@ module bfm_uart #(
       int a;
       a = CLI_RX_ADDR + 4 + (cli_rx_cnt % CLI_RX_SIZE);
       MemModelWrite (a & ~3, {24'b0, char} << (8 * (a % 4)), 1 << (a % 4));
+      cli_echo_q.push_back(char);
       cli_rx_cnt++;
       MemModelWrite (CLI_RX_ADDR, cli_rx_cnt, 4'hF);
    endtask: cli_log
@@ -496,7 +516,6 @@ module bfm_uart #(
       end
       else if (recv_data != 8'h0D) begin
          recv_line = {recv_line, string'(recv_data)};
-         if (recv_line == FW_PROMPT) fw_ready = 1'b1;  // (no line end after it)
       end
    if (debug) begin
       recv_data = 'X;

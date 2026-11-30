@@ -3,7 +3,7 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
-# Regression, before a push (about 110 min): run-sanity.sh, then the other
+# Regression, before a push (about 34 min): run-sanity.sh, then the other
 # block benches, the DPE throughput (perf: clocks per frame, a ceiling),
 # other simulators, and the co-simulation with the VProc CPU and under UART
 # bus stress (#61), a PCAP replay, and the end-to-end WireGuard test. Prints one line per

@@ -361,13 +361,11 @@ static void key_words(const uint8_t key[32], uint32_t w[8]) {
 
 // ---- console input ----
 
-static uint32_t net_ms(void);
-
-// a prompt, then wait for the answer line (the neighbors' clock, net_ms,
-// kept up meanwhile: an answer can take longer than its counter's wrap)
+// a prompt, then wait for the answer line
 static void ask(const char *prompt, char *buf) {
    uart_send(prompt);
-   while (!uart_recv(buf)) net_ms();
+   while (!uart_recv(buf)) {
+   }
 }
 
 static bool is_empty(const char *buf) { return buf[0] == '\n' || buf[0] == '\0'; }
@@ -744,23 +742,9 @@ static void garp_ports(unsigned ports) {
 
 // ---- the neighbor table (#82, network.c: the ARP cache) ----
 
-// the neighbors' clock: ms since boot from the cycle counter, monotonic (a
-// clock set does not move it; not scaled, unlike the WireGuard timers in
-// the end-to-end co-simulation). Called at least once a second (the main
-// loop), well within the counter's wrap (53 s at 80 MHz)
-static uint32_t net_ms(void) {
-   static uint32_t last, ms, rest;  // the cycles counted, in ms and the rest
-   const uint32_t  per_ms = CPU_FREQ_HZ / 1000u;
-   uint32_t        now = cycles(), d = now - last;
-   last = now;
-   ms += d / per_ms;
-   rest += d % per_ms;
-   if (rest >= per_ms) {
-      rest -= per_ms;
-      ms++;
-   }
-   return ms;
-}
+// the neighbors' clock, ms: rtc.c's monotonic one (no clock jump moves it;
+// not scaled, unlike the WireGuard timers in the end-to-end co-simulation)
+static uint32_t net_ms(void) { return (uint32_t)rtc_mono_ms(); }
 
 extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
    uint32_t hi, lo;
@@ -1557,18 +1541,29 @@ static void clock_show(void) {
    uart_send_dec(s->boots);
    uart_send(", flash ID 0x");
    uart_send_hex(s->flash_id, 6);
-   uart_send(s->flash_id == 0 ? " (none: the clock restarts at 2026-01-01)\r\n"
+   uart_send(s->busy          ? " (busy: the mark not read, timestamps held; tried every 10 s)\r\n"
+             : s->flash_id == 0 ? " (none: the clock restarts at 2026-01-01)\r\n"
              : s->flash_ok    ? ", last record written\r\n"
                               : ", last record FAILED\r\n");
+   if (s->flash_id != 0 && !s->flash_ok) {  // #89: the timestamps stay below the stored mark
+      uart_send("  Stored mark: ");
+      uart_send_dec((uint32_t)s->stored);
+      uart_send(s->held ? " (timestamps held below it)\r\n" : "\r\n");
+   }
 }
 
-// clock set <unix>: only forward (a peer keeps our newest timestamp). arg:
-// the rest of the line after "clock set"
+// clock set <unix>: only forward (a peer keeps our newest timestamp), and
+// only with its mark in the flash (#89). arg: the rest of the line after
+// "clock set"
 static void clock_set(const char *arg) {
    uint32_t t = 0;
+   int      rc;
    if (*arg != ' ' || !str_parse_uint32(arg + 1, &t, 1, 0xFFFFFFFF)) {
       uart_send("  Usage: clock set <Unix seconds>\r\n");
-   } else if (wg_set_time(t) != 0) {
+   } else if ((rc = wg_set_time(t)) == -2) {
+      uart_send(rtc_state()->busy ? "  Refused: flash busy at boot, mark not read; the clock stays.\r\n"
+                                  : "  Refused: the flash did not take the new mark in time; the clock stays.\r\n");
+   } else if (rc != 0) {
       uart_send("  Refused: not ahead of the clock (it only goes forward).\r\n");
    } else {
       clock_show();
@@ -1576,6 +1571,12 @@ static void clock_set(const char *arg) {
 }
 
 static void flash_cli_id(void) {
+   // not while a record is being written; a busy flash reads ID FF FF FF,
+   // and the driver would then refuse every write
+   if (!rtc_flash_wait() || flash_busy()) {
+      uart_send("  Busy: the flash is still at an erase or program.\r\n");
+      return;
+   }
    if (flash_init() != 0) {
       uart_send("  No flash answers.\r\n");
       return;
@@ -1586,6 +1587,7 @@ static void flash_cli_id(void) {
 }
 
 void reboot() {
+   rtc_flash_wait();  // a restart of the CPU alone does not stop the flash
 #ifdef VPROC
    // Co-simulation: no restart, park the VProc node
    while (1) VTick(10000, SOC_CPU_VPNODE);
@@ -1715,22 +1717,10 @@ int main(void) {
 #endif
    }
 
-   // Display banner
-   uart_send("\r\n==========================================\r\n");
-   uart_send("          WireGuard FPGA v");
-   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MAJOR));
-   uart_send_char('.');
-   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MINOR));
-   uart_send_char('.');
-   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__PATCH));
-   uart_send("\r\n   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
-   uart_send("==========================================\r\n");
-
-   // Boot sequence
-   uart_send("Booting up...\r\n");
-   if (rtc_boot() != 0) {  // before the first timestamp
-      uart_send("Clock: no flash, starts at 2026-01-01 (clock set)\r\n");
-   }
+   // Boot sequence: the network first, the text after. The clock's flash
+   // work runs from the main loop (rtc_poll); whatever needs the time
+   // before then finishes it first (rtc.h)
+   rtc_boot();
    init_network(&net_config);
    for (int k = 0; !nbr_reset(); k++) {
       if (k == 2) {
@@ -1738,23 +1728,65 @@ int main(void) {
          break;
       }
    }
+   CSR_RMW(gpio, CSR__GPIO__LED1, 1);  // booted: LED1 on (the benches wait for it)
    garp_ports(0xF);    // each port's address and MAC, to its neighbors
    wg_session_init();  // no key yet: wg key
+
+   // a simulation bench (csr.hw_cfg.sim) skips the banner
+   const bool sim = CSR_GET(hw_cfg, CSR__HW_CFG__SIM) != 0;
+   if (!sim) {
+      uart_send("\r\n==========================================\r\n");
+      uart_send("          WireGuard FPGA v");
+      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MAJOR));
+      uart_send_char('.');
+      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MINOR));
+      uart_send_char('.');
+      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__PATCH));
+      uart_send("\r\n   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
+      uart_send("==========================================\r\n");
+   }
    show_network(&net_config);
 
    // CLI prompt
-   uart_send("\r\nType 'help' to display commands.\r\n");
+   if (!sim) uart_send("\r\nType 'help' to display commands.\r\n");
    uart_send("(wireguard-fpga)# ");
 
    stack_scrub();  // the start-up key generation
+   bool clock_told = false;  // the no-flash note, once
+   bool busy_told  = false;  // the busy-flash note (rtc.h), once
    while (1) {
 #if defined(VPROC) && defined(WG_E2E_HOOK)
       wg_e2e_hook();
 #endif
-      rtc_poll();  // a new high-water mark in the flash before the clock reaches it
+      // the boot's flash work, a step at a time; then a new high-water mark
+      // in the flash before the clock reaches it
+      rtc_poll();
+      if (!clock_told && rtc_ready()) {
+         const rtc_state_t *s = rtc_state();
+         const char        *m = NULL;
+         clock_told           = !s->busy;  // busy: told again once the mark is read
+         if (s->busy) {
+            if (!busy_told) m = "the flash stays busy; the mark not read, timestamps held, tried every 10 s";
+         } else if (s->flash_id == 0) {
+            m = "no flash, starts at 2026-01-01 (clock set)";
+         } else if (!s->flash_ok) {  // #89
+            m = "the flash did not take the boot record; after a reboot the timestamps may repeat";
+         } else if (busy_told) {
+            m = "boot record written";
+         }
+         if (m) {
+            uart_send("\r\nClock: ");
+            if (busy_told && !s->busy && s->flash_id) uart_send("the flash answers, mark read; ");
+            uart_send(m);
+            uart_send(s->busy || s->flash_id ? " (clock)\r\n(wireguard-fpga)# " : "\r\n(wireguard-fpga)# ");
+         }
+         busy_told = busy_told || s->busy;
+      }
       // WireGuard timers (#80): every 200 ms, the peers' counters polled;
-      // rekeys, retransmits, keepalives, keys rejected. Never blocks (a
-      // handshake initiation: 2 X25519)
+      // rekeys, retransmits, keepalives, keys rejected (a handshake
+      // initiation: 2 X25519). From boot on: they run on rtc_mono, not on
+      // the clock's flash work; only an initiation's timestamp waits for
+      // that (rtc_ensure)
       if (wg_session_timers()) stack_scrub();
       // the neighbors' ages (#82), once a second: a few asked again, others
       // forgotten

@@ -36,6 +36,8 @@ TOP_DUMMY_F = output/top.DUMMY.filelist  # see its rule below
 # A bench with a scoreboard prints RESULT: PASS or RESULT: FAIL; FAIL fails
 # the make. A bench without one passes when its simulator ends without error.
 CHECK    = @! grep -q "RESULT: FAIL" output/sim.log
+# the generated C++ built in parallel
+NPROC   ?= $(shell nproc 2>/dev/null || echo 1)
 
 .PHONY: all clean unpack compile sim wave
 all: clean sim
@@ -72,7 +74,7 @@ compile: unpack
 		$(addprefix -f ,$(SRC_F)) $(SRC) --top-module $(TB_NAME)
 
 sim: compile
-	cd output && make -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) $(PLUSARGS) | tee sim.log
+	cd output && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) $(PLUSARGS) | tee sim.log
 	$(CHECK)
 
 #------------------------

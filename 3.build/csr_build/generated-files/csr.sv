@@ -115,6 +115,7 @@ module csr (
             logic rct_max;
             logic apt_max;
         } trng;
+        logic hw_cfg;
         struct {
             logic nsec;
             logic sec_lo;
@@ -194,6 +195,7 @@ module csr (
         decoded_reg_strb.trng.data = cpuif_req_masked & (cpuif_addr == 14'h9c) & !cpuif_req_is_wr;
         decoded_reg_strb.trng.rct_max = cpuif_req_masked & (cpuif_addr == 14'ha0) & !cpuif_req_is_wr;
         decoded_reg_strb.trng.apt_max = cpuif_req_masked & (cpuif_addr == 14'ha4) & !cpuif_req_is_wr;
+        decoded_reg_strb.hw_cfg = cpuif_req_masked & (cpuif_addr == 14'ha8) & !cpuif_req_is_wr;
         decoded_reg_strb.rtc.nsec = cpuif_req_masked & (cpuif_addr == 14'h100) & !cpuif_req_is_wr;
         decoded_reg_strb.rtc.sec_lo = cpuif_req_masked & (cpuif_addr == 14'h104) & !cpuif_req_is_wr;
         decoded_reg_strb.rtc.sec_hi = cpuif_req_masked & (cpuif_addr == 14'h108) & !cpuif_req_is_wr;
@@ -1787,6 +1789,9 @@ module csr (
         if(rd_mux_addr == 14'ha4) begin
             readback_data_var[10:0] = hwif_in.trng.apt_max.a.next;
             readback_data_var[26:16] = hwif_in.trng.apt_max.b.next;
+        end
+        if(rd_mux_addr == 14'ha8) begin
+            readback_data_var[0] = hwif_in.hw_cfg.sim.next;
         end
         if(rd_mux_addr == 14'h100) begin
             readback_data_var[29:0] = hwif_in.rtc.nsec.nsec.next;

@@ -48,18 +48,28 @@ module tb #(
    parameter int DISABLE_SIM_CTRL = 1,
    // the UART's bus-master timeout (top, uart.sv: 2**n ticks), and the stray
    // SOP test that checks it (bfm_uart.sv); set with Verilator -G, e.g.
-   // USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=10"
+   // USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"
    parameter int UART_TIMEOUT_LOG2 = 21,
    parameter bit UART_SOP_TEST     = 1'b0,
    // the UART's time base (top, uart.sv: clocks - 1 per tick; 79 = hardware),
-   // which bfm_uart follows; MakefileVProc.mk sets 7, 10 times faster
+   // which bfm_uart follows; MakefileVProc.mk sets 0, 80 times faster (a bit
+   // in 8.68 clocks)
    parameter int UART_TICK_CLKS    = soc_pkg::NUM_1US_CLKS,
+   // top's SIM_BENCH, csr.hw_cfg.sim: the firmware skips its banner
+   // (-GSIM_BENCH=0 shows it)
+   parameter bit SIM_BENCH         = 1'b1,
    // #61: n UART bus writes while the firmware stores (bfm_uart, chk_uart_bus;
    // needs the store_stress firmware); 0 = off
    parameter int UART_BUS_STRESS_N = 0,
    // the end-to-end WireGuard test (MakefileVProc.mk WG_E2E=1,
    // usercode/VUserMainWg.cpp): bfm_uart is the user code's console
-   parameter bit WG_E2E            = 1'b0
+   parameter bit WG_E2E            = 1'b0,
+   // the RTL CPU's program (top, imem.sv), read at time 0 from this
+   // $readmemh file (MakefileVProc.mk makes it from 3.build/sw_build/main.bin
+   // and passes its absolute path), not compiled in: a new firmware leaves
+   // the Verilator build as it is. Missing: imem.sv stops. Unused with
+   // CPU=vproc
+   parameter string IMEM_INIT_FILE = "obj/imem.INIT.hex"
 )();
    glbl glbl();
 
@@ -208,7 +218,9 @@ module tb #(
 
    top #(
       .UART_TIMEOUT_LOG2 (UART_TIMEOUT_LOG2),
-      .UART_TICK_CLKS    (UART_TICK_CLKS)
+      .UART_TICK_CLKS    (UART_TICK_CLKS),
+      .SIM_BENCH         (SIM_BENCH),
+      .IMEM_INIT_FILE    (IMEM_INIT_FILE)
    ) dut (
       .clk_p   (clk_p),
       .clk_n   (clk_n),
@@ -400,7 +412,7 @@ assign gmii[3].txd  = e4_txd;
       .TICK_CLKS    (UART_TICK_CLKS),
       .BUS_STRESS_N (UART_BUS_STRESS_N),
       .CLI_MAILBOX  (WG_E2E),
-      .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 16 ms), before the end
+      .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 1 ms), before the end
    ) bfm_uart (
       .uart_rx  (uart_tx), //i
       .uart_tx  (uart_rx)  //o

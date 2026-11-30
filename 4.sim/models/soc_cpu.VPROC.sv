@@ -68,6 +68,7 @@ module soc_cpu
 #(
    parameter [31:0]   ADDR_RESET     = 32'h 0000_0000,  // Unused
    parameter int      NUM_WORDS_IMEM = soc_pkg::IMEM_WORDS,  // Unused
+   parameter string   IMEM_INIT_FILE = "",                 // Unused
    parameter [3:0]    NODE           = 0                // CPU defaults to VProc node 0
 )(
    soc_if.MST         bus,

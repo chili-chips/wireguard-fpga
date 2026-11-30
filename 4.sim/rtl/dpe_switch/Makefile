@@ -30,7 +30,7 @@ perf: unpack
 	python3 sys_check.py perf $(PLAIN) $(CASE) $(N) output/perf_in.pcap output/perf_want.pcap
 	$(MAKE) compile VFLAGS="$(VFLAGS) -GPASS_PCT=100 -GPERF=1"
 	cp output/perf_in.pcap output/sys_in.pcap
-	cd output && make -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) | tee sim.log
+	cd output && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) | tee sim.log
 	@rm -f output/sys_in.pcap  # make sim makes its own again
 	@grep -q "RESULT: FAIL" output/sim.log && exit 1; \
 	python3 sys_check.py same output/sys_out.pcap output/perf_want.pcap

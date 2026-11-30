@@ -47,10 +47,16 @@ module top
 #(
     // uart.sv's bus-master timeout (2**n ticks); the co-simulation sets it
     // lower to test it in a short run (4.sim/tb.sv)
-    parameter int UART_TIMEOUT_LOG2 = 21,
+    parameter int    UART_TIMEOUT_LOG2 = 21,
     // uart.sv's time base (clocks - 1, the 1us tick); the co-simulation runs
-    // the UART faster with a lower one
-    parameter int UART_TICK_CLKS    = NUM_1US_CLKS
+    // the UART faster with a lower one (0: a tick every clock, a bit in 8.68)
+    parameter int    UART_TICK_CLKS    = NUM_1US_CLKS,
+    // 1: a simulation bench (4.sim/tb.sv), csr.hw_cfg.sim: the firmware
+    // skips its banner. 0 in hardware
+    parameter bit    SIM_BENCH         = 1'b0,
+    // the program in IMEM at time 0 (imem.sv INIT_FILE): "" is
+    // imem.INIT.vh, built in; the co-simulation reads a $readmemh file
+    parameter string IMEM_INIT_FILE    = ""
 ) (
     input        clk_p,     //board clock positive
     input        clk_n,     //board clock negative
@@ -195,7 +201,8 @@ module top
   //---------------------------------
   soc_cpu #(
       .ADDR_RESET     (32'h0000_0000),
-      .NUM_WORDS_IMEM (NUM_WORDS_IMEM)
+      .NUM_WORDS_IMEM (NUM_WORDS_IMEM),
+      .IMEM_INIT_FILE (IMEM_INIT_FILE)
   ) u_cpu (
       .bus (bus_cpu),  //MST
 
@@ -287,6 +294,9 @@ module top
 
   // free-running cycle counter (csr.cycle): the firmware's time base
   assign to_csr.cycle.count.incr = 1'b1;
+
+  // the build configuration (csr.hw_cfg)
+  assign to_csr.hw_cfg.sim.next  = SIM_BENCH;
 
   // true random number generator (csr.trng, #2): ring oscillators, health tests
   trng u_trng (

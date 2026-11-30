@@ -65,8 +65,9 @@
 module soc_cpu
   import soc_pkg::*;
 #(
-    parameter logic [31:0] ADDR_RESET     = 32'h0000_0000,
-    parameter int          NUM_WORDS_IMEM = IMEM_WORDS
+    parameter logic  [31:0] ADDR_RESET     = 32'h0000_0000,
+    parameter int           NUM_WORDS_IMEM = IMEM_WORDS,
+    parameter string        IMEM_INIT_FILE = ""              // imem.sv INIT_FILE
 ) (
     soc_if.MST       bus,
 
@@ -214,7 +215,8 @@ module soc_cpu
   // Instruction (aka Program) memory for the CPU
   //----------------------------------------------------
   imem #(
-      .NUM_WORDS (NUM_WORDS_IMEM)
+      .NUM_WORDS (NUM_WORDS_IMEM),
+      .INIT_FILE (IMEM_INIT_FILE)
   ) u_imem (
       .clk    (bus.clk),
       .arst_n (bus.arst_n),

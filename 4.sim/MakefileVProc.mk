@@ -26,9 +26,9 @@ CPU              = vproc
 # verilator, or janushdl (jhdl, 0.21 or later): it loads the same DPI-C
 # models as a shared library (--sv-lib) and compiles the HDL at each run
 SIM              = verilator
-# the firmware boots in about 16 ms (the flash scan and its first mark, then
-# its first prompt), after which bfm_uart writes the routes: the UDP tests
-# end at about 20 ms
+# the firmware's data plane is up about 1 ms after reset (its booted bit,
+# csr.gpio.led1; the flash work comes after the prompt, in the background),
+# after which bfm_uart writes the neighbors: the UDP tests end at about 1.3 ms
 TIMEOUTUS        = 50000
 DISABLE_SIM_CTRL = 1
 # BUILD=ISS only. 1: bus credit and no fetch/load wait states (as openPCIE),
@@ -36,28 +36,25 @@ DISABLE_SIM_CTRL = 1
 # the default test within 0.02% of the RTL core. 0: wait states on top
 # (see models/rv32/usercode/VUserMain0.cpp), 1.3% slow
 ISS_BUS_CREDIT   = 1
-# UART time base in simulation, in clocks (-1): 7 runs the UART 10 times
-# faster than the hardware's 1us tick (79 at 80 MHz), so console output costs
-# little simulated time. The firmware drives the real UART registers either way.
-UART_TICK_CLKS ?= 7
+# UART time base in simulation, in clocks (-1): 0 ticks every clock, a bit in
+# 8.68 clocks, 80 times the hardware's speed (its 1us tick: 79 at 80 MHz), so
+# console output costs little simulated time. The firmware drives the real
+# UART registers either way.
+UART_TICK_CLKS ?= 0
 # 0: no waveform (no wave.fst; the run is faster)
 TRACE            = 1
 # 1: the end-to-end WireGuard test (README.md "End-to-end WireGuard test"):
 # usercode/VUserMainWg.cpp plays a remote peer (eth1) and a LAN host (eth2)
 # against the firmware, configured over the UART console (tb WG_E2E). The
 # firmware runs its WireGuard timers WG_TIME_SCALE times faster, and calls
-# the bench's table read-back (WG_E2E_HOOK). TRACE, TIMEOUTUS and
-# UART_TICK_CLKS have their own defaults then
+# the bench's table read-back (WG_E2E_HOOK). TRACE and TIMEOUTUS have their
+# own defaults then
 WG_E2E           = 0
 WG_TIME_SCALE    = 20000
 
 ifeq ("$(WG_E2E)", "1")
   ifeq ($(origin TRACE), file)
     TRACE        = 0
-  endif
-  # the console set-up: 40 times the hardware's UART speed
-  ifeq ($(origin UART_TICK_CLKS), file)
-    UART_TICK_CLKS = 1
   endif
   ifeq ($(origin TIMEOUTUS), file)
     TIMEOUTUS    = 200000
@@ -314,7 +311,10 @@ else
   SIMLDFLAGS     = -Wl,-E
 endif
 
-SIMMAKEFLAGS     = --quiet
+# the generated C++ built in parallel: a cold build (new firmware image or
+# RTL) is most of a co-simulation run
+NPROC           ?= $(shell nproc 2>/dev/null || echo 1)
+SIMMAKEFLAGS     = --quiet -j$(NPROC)
 SIMEXE           = $(WORKDIR)/V$(TB_NAME)
 SIMCMD           = $(SIMEXE)
 
@@ -425,6 +425,20 @@ ifeq ("$(CPU)", "rtl")
 compile $(SIMEXE): $(TBFILELIST)
 $(TBFILELIST): $(TB_NAME).filelist $(BUILD_STAMP)
 	@grep -v "soc_cpu.VPROC.sv" $< > $@
+# The RTL CPU's program, read at time 0 (tb.sv IMEM_INIT_FILE), not compiled
+# in: one $readmemh word a line, from the firmware build's main.bin (the data
+# of imem.INIT.vh), given by its absolute path (imem.sv stops when it is
+# missing). A new firmware changes only this file
+IMEM_HEX        = $(VOBJDIR)/imem.INIT.hex
+ifeq ("$(SIM)", "janushdl")
+  SIMCMD        += -gIMEM_INIT_FILE=$(IMEM_HEX)
+else
+  SIMOPTS       += -GIMEM_INIT_FILE='"$(IMEM_HEX)"'
+endif
+all: $(IMEM_HEX)
+$(IMEM_HEX): $(BLD_DIR)/sw_build/main.bin
+	@mkdir -p $(VOBJDIR)
+	@od -An -v -tx4 -w4 --endian=little $< | tr -d ' ' > $@
 endif
 $(TOPFILELIST): $(HW_SRC)/$(TOPFILELIST) $(BUILD_STAMP)
 	@sed -e "/$(SOCCPUMATCH)/d" $< > $@
@@ -496,7 +510,7 @@ help:
 	@$(info $(SPC) $(SPC) TIMEOUTUS:        Test bench timeout period in microseconds (default 50000))
 	@$(info $(SPC) $(SPC) DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled))
 	@$(info $(SPC) $(SPC) ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1))
-	@$(info $(SPC) $(SPC) UART_TICK_CLKS:     UART time base in clocks-1; 7 = 10x the hardware speed, 79 = hardware (default 7))
+	@$(info $(SPC) $(SPC) UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0))
 	@$(info $(SPC) $(SPC) TRACE:            0: no waveform, faster (default 1; 0 with WG_E2E=1))
 	@$(info $(SPC) $(SPC) WG_E2E:           1: the end-to-end WireGuard test, usercode/VUserMainWg.cpp (default 0))
 	@$(info $(SPC) $(SPC) WG_TIME_SCALE:    WG_E2E=1: the firmware's WireGuard timers this many times faster (default 20000))

@@ -61,6 +61,7 @@ No supported members.
 |0x0084|      dpe      |      csr.dpe      |
 |0x0090|     cycle     |     csr.cycle     |
 |0x0094|      trng     |      csr.trng     |
+|0x00A8|     hw_cfg    |     csr.hw_cfg    |
 |0x0100|      rtc      |      csr.rtc      |
 |0x0140|     flash     |     csr.flash     |
 |0x0160|   dpe_drops   |   csr.dpe_drops   |
@@ -1060,6 +1061,22 @@ No supported members.
 #### b field
 
 <p>Bank B</p>
+
+### hw_cfg register
+
+- Absolute Address: 0x200000A8
+- Base Offset: 0xA8
+- Size: 0x4
+
+<p>Build configuration, from top's parameters</p>
+
+|Bits|Identifier|Access|Reset|     Name     |
+|----|----------|------|-----|--------------|
+|  0 |    sim   |   r  | 0x0 |csr.hw_cfg.sim|
+
+#### sim field
+
+<p>1: a simulation bench (top SIM_BENCH, set by 4.sim/tb.sv); the firmware then skips its banner. 0 in hardware</p>
 
 ## rtc register file
 

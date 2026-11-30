@@ -704,7 +704,19 @@ addrmap csr {
       } apt_max;
    } trng @ 0x0094;
 
-   // 0x00A8 to 0x00FF: free
+   reg {
+      name = "csr.hw_cfg";
+      desc = "Build configuration, from top's parameters";
+
+      field {
+         name = "csr.hw_cfg.sim";
+         desc = "1: a simulation bench (top SIM_BENCH, set by 4.sim/tb.sv); the firmware then skips its banner. 0 in hardware";
+         sw = r;
+         hw = w;
+      } sim[0:0] = 0;
+   } hw_cfg @ 0x00A8;
+
+   // 0x00AC to 0x00FF: free
 
    regfile rtc {
       name = "csr.rtc";

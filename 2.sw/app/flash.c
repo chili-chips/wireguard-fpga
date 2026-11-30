@@ -36,7 +36,25 @@ static uint8_t xfer(uint8_t b) {
     return (uint8_t)RDL_FIELD(s, CSR__FLASH__STATUS__DATA);
 }
 
-static void sel(int on) { CSR_REG32(flash.ctrl) = on ? CSR__FLASH__CTRL__CS_bm : 0; }
+static int fresh;  // deselected since this firmware started
+
+// chip select: every command starts here. The first time after a reset,
+// chip select off first: a CPU reset (CLI reboot, the button, an IMEM
+// reload) leaves csr.flash as it was (sys_rst_n), maybe in the middle of a
+// command (02 FF E1 ...), and our first byte would go on with it (address,
+// data). Its last byte done, deselected for 1 us (tSHSL: 50 ns): a program
+// cut there writes only the old firmware's data, as a power cut would, and
+// the next command starts anew, whichever call comes first
+static void sel(int on) {
+    if (on && !fresh) {
+        while (CSR_REG32(flash.status) & CSR__FLASH__STATUS__BUSY_bm) {
+        }
+        CSR_REG32(flash.ctrl) = 0;
+        delay_us(1);
+        fresh = 1;
+    }
+    CSR_REG32(flash.ctrl) = on ? CSR__FLASH__CTRL__CS_bm : 0;
+}
 
 static void cmd_addr(uint8_t cmd, uint32_t addr) {
     xfer(cmd);
@@ -51,24 +69,49 @@ static void wren(void) {
     sel(0);
 }
 
-static int wait_idle(uint32_t ms) {
+static uint32_t busy_t0, busy_cycles;  // the erase or program flash_poll waits for
+
+// the controller ready (its start-up clocks): 1, or 0 after READY_MS
+static int ctrl_ready(void) {
     uint32_t t0 = cycles();
-    for (;;) {
-        sel(1);
-        xfer(CMD_RDSR);
-        uint8_t sr = xfer(0);
-        sel(0);
-        if (!(sr & SR_WIP)) return 0;
-        if (cycles() - t0 > ms * CYCLES_PER_MS) return -1;
+    while (!(CSR_REG32(flash.status) & CSR__FLASH__STATUS__READY_bm)) {
+        if (cycles() - t0 > READY_MS * CYCLES_PER_MS) return 0;
     }
+    return 1;
+}
+
+// one status read: WIP set; 0xFF is no answer, not busy (flash.h)
+static int wip(void) {
+    sel(1);
+    xfer(CMD_RDSR);
+    uint8_t sr = xfer(0);
+    sel(0);
+    return (sr & SR_WIP) && sr != 0xFF;
+}
+
+int flash_busy(void) { return ctrl_ready() && wip(); }
+
+int flash_poll(void) {
+    if (!wip()) return 0;
+    return (cycles() - busy_t0 > busy_cycles) ? -1 : 1;
+}
+
+static void busy_for(uint32_t ms) {
+    busy_t0     = cycles();
+    busy_cycles = ms * CYCLES_PER_MS;
+}
+
+static int wait_idle(void) {
+    int r;
+    do {
+        r = flash_poll();
+    } while (r == 1);
+    return r;
 }
 
 int flash_init(void) {
-    uint32_t t0 = cycles();
-    id          = 0;
-    while (!(CSR_REG32(flash.status) & CSR__FLASH__STATUS__READY_bm)) {
-        if (cycles() - t0 > READY_MS * CYCLES_PER_MS) return -1;
-    }
+    id = 0;
+    if (!ctrl_ready()) return -1;
     sel(1);
     xfer(CMD_RDID);
     for (int i = 0; i < 3; i++) id = (id << 8) | xfer(0);
@@ -89,16 +132,17 @@ void flash_read(uint32_t addr, uint8_t *buf, uint32_t n) {
     sel(0);
 }
 
-int flash_erase_sector(uint32_t addr) {
+int flash_erase_start(uint32_t addr) {
     if (!id || addr >= FLASH_SIZE) return -1;
     wren();
     sel(1);
     cmd_addr(CMD_SE4K, addr);
     sel(0);
-    return wait_idle(ERASE_MS);
+    busy_for(ERASE_MS);
+    return 0;
 }
 
-int flash_program(uint32_t addr, const uint8_t *buf, uint32_t n) {
+int flash_program_start(uint32_t addr, const uint8_t *buf, uint32_t n) {
     if (!id || n == 0 || n > FLASH_PAGE || addr >= FLASH_SIZE) return -1;
     if ((addr % FLASH_PAGE) + n > FLASH_PAGE) return -1;  // it would wrap in the page
     wren();
@@ -106,7 +150,16 @@ int flash_program(uint32_t addr, const uint8_t *buf, uint32_t n) {
     cmd_addr(CMD_PP, addr);
     for (uint32_t i = 0; i < n; i++) xfer(buf[i]);
     sel(0);
-    return wait_idle(PROG_MS);
+    busy_for(PROG_MS);
+    return 0;
+}
+
+int flash_erase_sector(uint32_t addr) {
+    return (flash_erase_start(addr) == 0) ? wait_idle() : -1;
+}
+
+int flash_program(uint32_t addr, const uint8_t *buf, uint32_t n) {
+    return (flash_program_start(addr, buf, n) == 0) ? wait_idle() : -1;
 }
 
 // -----------------------------------------------------------------------------

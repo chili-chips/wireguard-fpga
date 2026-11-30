@@ -23,7 +23,8 @@ extern "C" {
 #define FLASH_PAGE   256u        // the most one program takes
 
 // Wait for the controller (its start-up clocks), read the JEDEC ID: 0, or
-// -1 when no flash answers (ID 00 00 00 or FF FF FF)
+// -1 when no flash answers (ID 00 00 00 or FF FF FF). A busy flash also
+// reads FF FF FF: flash_busy first
 int      flash_init(void);
 uint32_t flash_id(void);  // the JEDEC ID flash_init read, e.g. 0x20BA18
 
@@ -33,6 +34,18 @@ void flash_read(uint32_t addr, uint8_t *buf, uint32_t n);
 // or a bad argument
 int  flash_erase_sector(uint32_t addr);
 int  flash_program(uint32_t addr, const uint8_t *buf, uint32_t n);
+// The same, not waiting: start it (0, or -1 on a bad argument), then poll
+// until done. flash_poll: 1 still busy, 0 done, -1 timed out. Nothing else
+// may use the flash meanwhile (it answers only the status read)
+int  flash_erase_start(uint32_t addr);
+int  flash_program_start(uint32_t addr, const uint8_t *buf, uint32_t n);
+int  flash_poll(void);
+// One status read, after the controller's start-up clocks: 1 while an erase
+// or program runs (WIP), else 0. No timeout: also for one started before a
+// reboot. Status 0xFF is no answer (MISO high, no flash), not busy: a flash
+// that reads 0xFF has every block protected, so no erase or program of ours
+// runs to keep it busy. flash_poll reads the status the same way
+int  flash_busy(void);
 
 #ifdef __cplusplus
 }

@@ -50,6 +50,7 @@ extern "C" {
 #include "csr_regs.h"
 #include "noise.h"
 #include "wg_session.h"
+#include "rtc.h"
 #include "chacha20poly1305.h"
 #include "xchacha20poly1305.h"
 #include "blake2s.h"
@@ -264,6 +265,7 @@ static struct {
     wg_stats_t   stats;
     int          pool_free;
     uint32_t     nb[4];  // the LAN host's neighbor entry: ip, MAC 47:32, 31:0, valid
+    int          clock_ready;  // the clock's boot flash work done, no mark in flight (rtc.c)
 } hal;
 
 #define CK(e, w) ((uint32_t)CSR_REG32(cryptokey_table.entry[e].w))
@@ -301,6 +303,7 @@ extern "C" void wg_e2e_hook(void) {
     hal.peer      = *wg_peer(1);
     hal.stats     = *wg_stats();
     hal.pool_free = wg_pool_free();
+    hal.clock_ready = rtc_ready() && !rtc_state()->writing;  // rtc_state: ready, it does not wait
     hal.pending   = 0;
 }
 
@@ -571,9 +574,11 @@ static std::string cli_text(uint32_t from) {
     return s;
 }
 
-// the firmware waits for input: its output ends with a prompt (": " or "# ")
-// and nothing more came for a while
-static bool cli_wait_prompt(uint64_t max = 12500000) {  // 100 ms
+// the firmware waits for input: its output ends with a prompt (": " or "# "),
+// nothing more came for a while, and it has output at least `least` bytes
+// (the line just sent, echoed: the old prompt does not count while the
+// firmware is still busy, e.g. with the clock's flash work after its boot)
+static bool cli_wait_prompt(uint32_t least = 0, uint64_t max = 12500000) {  // 100 ms
     uint64_t t0 = peer->now;
     uint32_t last = 0xFFFFFFFF;
     uint64_t t_last = 0;
@@ -581,7 +586,7 @@ static bool cli_wait_prompt(uint64_t max = 12500000) {  // 100 ms
         run(2000);
         uint32_t n = cli_count();
         if (n != last) { last = n; t_last = peer->now; continue; }
-        if (n >= 2 && ReadRamWord(CLI_TX_ADDR, 1, MEM_NODE) == 0 && peer->now - t_last >= 20000) {
+        if (n >= 2 && n >= least && ReadRamWord(CLI_TX_ADDR, 1, MEM_NODE) == 0 && peer->now - t_last >= 20000) {
             char a = (char)ReadRamByte(CLI_RX_ADDR + 4 + ((n - 2) % CLI_RX_SIZE), MEM_NODE);
             char b = (char)ReadRamByte(CLI_RX_ADDR + 4 + ((n - 1) % CLI_RX_SIZE), MEM_NODE);
             if ((a == ':' || a == '#') && b == ' ') return true;
@@ -597,7 +602,7 @@ static std::string cli(const char *line) {
     for (size_t i = 0; i < n; i++) WriteRamByte(CLI_TX_ADDR + 4 + i, (uint8_t)line[i], MEM_NODE);
     WriteRamByte(CLI_TX_ADDR + 4 + n, '\r', MEM_NODE);
     WriteRamWord(CLI_TX_ADDR, (uint32_t)(n + 1), 1, MEM_NODE);
-    if (!cli_wait_prompt()) check("cli", false, "no prompt after '%s'", line);
+    if (!cli_wait_prompt(from + (uint32_t)n + 2)) check("cli", false, "no prompt after '%s'", line);
     return cli_text(from);
 }
 
@@ -717,6 +722,18 @@ static void test(void) {
     // forgotten again, so that 2n sees the miss
     a = cli("neighbor clear 1");
     if (!has(a, "Cleared.")) check("2p-port", false, "neighbor clear 1: %s", a.c_str());
+
+    // the clock's boot flash work (rtc.c) runs in the background, at the
+    // flash's real speed: steps of up to 1.3 ms, seconds of the scaled
+    // timers (on the hardware nothing next to them). The timed tests start
+    // once it is done
+    bool clk = false;
+    for (int i = 0; i < 1000 && !clk; i++) {
+        snap();
+        clk = hal.clock_ready;
+        if (!clk) run(ms(1000));
+    }
+    if (!clk) check("clock", false, "the clock's boot flash work not done");
 
     // ---- 1: handshake, the peer initiates ----
     peer_initiate();

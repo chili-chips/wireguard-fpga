@@ -100,6 +100,8 @@ void wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t len) {
     tx_n++;
 }
 void rtc_host_advance_ms(uint64_t ms);  // rtc_host.c
+void rtc_host_jump(uint64_t s);         // rtc_host.c
+extern int rtc_host_wall_reads;         // rtc_host.c
 
 // the X25519 calls, counted (the Makefile links them with --wrap)
 #include "curve25519.h"
@@ -479,7 +481,7 @@ int main(void) {
         } while (0)
 #define RX(m) wg_session_rx((m), sizeof(m), &src, out, &out_len, &dst)
         check("WG_LOAD_MAX from the handshake cost: 2 a second", WG_LOAD_MAX == 2);
-        wg_set_time((uint64_t)wg_now_seconds() + 2);  // 1 .. 4b long ago
+        rtc_host_advance_ms(2000);  // 1 .. 4b long ago
         wg_set_load_mode(WG_LOAD_AUTO);
         check("auto, idle: not under load", !wg_under_load());
         uint32_t hits = wg_stats()->load_hits;
@@ -501,7 +503,13 @@ int main(void) {
         check("under load, valid mac2: answered", RX(m1) == 0 && out_len == WG_MSG_RESP_LEN
               && table[next_of(1)].remote_id == 0x8005);
         check("still under load", wg_under_load());
-        wg_set_time((uint64_t)wg_now_seconds() + 1);  // the flood stops: 1 s later
+        {
+            uint64_t ws;
+            uint32_t wn;
+            rtc_get(&ws, &wn);
+            check("a clock set (an hour on) does not end it", wg_set_time(ws + 3600) == 0 && wg_under_load());
+        }
+        rtc_host_advance_ms(1000);  // the flood stops: 1 s later
         check("1 s after the flood: not under load", !wg_under_load());
         PEER_INIT(0x8006);
         check("... no mac2 answered again", RX(m1) == 0 && out_len == WG_MSG_RESP_LEN);
@@ -519,7 +527,7 @@ int main(void) {
         wg_set_load_mode(WG_LOAD_AUTO);
         check("... back to auto: under load (the flood)", wg_under_load());
         wg_set_load_mode(WG_LOAD_ON);
-        wg_set_time((uint64_t)wg_now_seconds() + 2);
+        rtc_host_advance_ms(2000);
         PEER_INIT(0x8020);
         check("wg load on, idle: a cookie reply", wg_under_load() && RX(m1) == 0
               && out_len == WG_MSG_COOKIE_LEN);
@@ -605,9 +613,11 @@ int main(void) {
         check("... our copy of the send key = the entry's", memcmp(p->cur.send_key, table[cur_of(tn)].send_key, 32) == 0
               && cur_of(tn) == 1 && next_of(tn) == 0 && tx_len[tx_n - 1] == WG_MSG_KEEPALIVE_LEN);
 
-        int tx0 = tx_n;
+        int tx0 = tx_n, wr0 = rtc_host_wall_reads;
         run_ms(30000, 0, 0);
         check("idle both ways 30 s: nothing sent, no keepalive due", tx_n == tx0 && !(p->tm & WG_TM_KA));
+        check("... the timers never read the clock (rtc_get): they run before its flash work is done",
+              rtc_host_wall_reads == wr0);
 
         // keepalive: data received, nothing sent for KEEPALIVE_TIMEOUT
         hw_send_cnt[cur_of(tn)] = 7;  // 7 packets out earlier
@@ -637,6 +647,15 @@ int main(void) {
         run_ms(250, 1, 1);
         run_ms(11000, 0, 0);
         check("in and out in one poll: no keepalive", tx_n == tx0 + 1);
+
+        // a clock jump not through clock set (rtc.c: the boot's retry after a
+        // busy flash, to the stored mark months on): no timer sees it
+        uint32_t age0 = age_ms(), rj0 = wg_stats()->rejected, rk0 = wg_stats()->rekeys;
+        rtc_host_jump(200ull * 86400);
+        run_ms(1000, 1, 1);
+        check("a clock jump of months (a busy boot's retry): the session lives, no timer fires",
+              p->live && table_set[cur_of(tn)] && age_ms() - age0 >= 1000 && age_ms() - age0 < 1100
+              && wg_stats()->rejected == rj0 && wg_stats()->rekeys == rk0 && tx_n == tx0 + 1);
 
         // rekey: the initiator sends and the session is REKEY_AFTER_TIME old
         run_ms(REKEY_AFTER_TIME_MS - 1000 - age_ms(), 1, 1);

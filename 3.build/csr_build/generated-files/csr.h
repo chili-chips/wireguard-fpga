@@ -654,6 +654,19 @@ typedef struct __attribute__ ((__packed__)) {
     csr__trng__apt_max_t apt_max;
 } csr__trng_t;
 
+// reg - csr::hw_cfg
+#define CSR__HW_CFG__SIM_bm 0x1
+#define CSR__HW_CFG__SIM_bp 0
+#define CSR__HW_CFG__SIM_bw 1
+#define CSR__HW_CFG__SIM_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t sim :1;
+        uint32_t :31;
+    } f;
+    uint32_t w;
+} csr__hw_cfg_t;
+
 // reg - csr::rtc::nsec
 #define CSR__RTC__NSEC__NSEC_bm 0x3fffffff
 #define CSR__RTC__NSEC__NSEC_bp 0
@@ -1444,7 +1457,8 @@ typedef struct __attribute__ ((__packed__)) {
     csr__dpe_t dpe;
     csr__cycle_t cycle;
     csr__trng_t trng;
-    uint8_t RESERVED_a8_ff[0x58];
+    csr__hw_cfg_t hw_cfg;
+    uint8_t RESERVED_ac_ff[0x54];
     csr__rtc_t rtc;
     uint8_t RESERVED_11c_13f[0x24];
     csr__flash_t flash;

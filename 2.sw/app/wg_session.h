@@ -213,9 +213,9 @@ int  wg_route_set(int r, int n);
 int  wg_route_peer(int r);                       // the peer route r leads to, 0: none
 
 // ---- the clock: rtc.c (#30), or the test's stand-in ----
-int  wg_set_time(uint64_t unix_seconds);         // only forward: 0, or -1
+int  wg_set_time(uint64_t unix_seconds);         // only forward: 0, -1, or -2 (mark not stored)
 void wg_now_tai64n(uint8_t ts[WG_TAI64N_LEN]);   // strictly increasing
-// wg_now_seconds() (cookie.h): the clock's seconds, for the cookie ages
+// wg_now_seconds() (cookie.h): the monotonic clock's seconds (rtc_mono), for the cookie ages
 
 // ---- messages ----
 // A WireGuard message from src: 0 and the reply in out (len in *out_len, 0
@@ -285,7 +285,7 @@ int  wg_session_initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst
 // Call often (the main loop): every WG_TIMER_POLL_MS it polls the peers and
 // sends what the timers want (wg_hw_send). The messages sent (0: none)
 int      wg_session_timers(void);
-// the timers' clock, ms: the RTC less the jumps of wg_set_time
+// the timers' clock, ms: rtc.c's monotonic one (rtc_mono: no clock jump moves it)
 uint32_t wg_timer_ms(void);
 // persistent keepalive interval of peer n, s (0: off): 0, or -1
 int      wg_peer_set_keepalive(int n, uint16_t seconds);

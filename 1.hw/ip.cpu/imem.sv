@@ -45,7 +45,11 @@
 //==========================================================================
 
 module imem #(
-    parameter int NUM_WORDS = 8192  // in 32-bit: 8KWords = 32KBytes
+    parameter int    NUM_WORDS = 8192,  // in 32-bit: 8KWords = 32KBytes
+    // the program at time 0: "" includes imem.INIT.vh (synthesis, lint);
+    // a file name reads that $readmemh image instead (the co-simulation:
+    // the program is then no part of the compiled model)
+    parameter string INIT_FILE = ""
 ) (
     // Clock & reset
     input  logic        clk,
@@ -86,8 +90,25 @@ module imem #(
   //  'syn_romstyle' attributes: <block_rom, distributed_rom, logic>
 `endif
 
-  initial begin
-    `include "imem.INIT.vh"
+  if (INIT_FILE == "") begin : g_init_vh
+    initial begin
+      `include "imem.INIT.vh"
+    end
+  end
+  else begin : g_init_file
+    initial begin
+`ifndef SYNTHESIS
+      // a missing file only warns in $readmemh, and IMEM stays zero (a run
+      // without a CPU): stop instead
+      int fd;
+      fd = $fopen(INIT_FILE, "r");
+      if (fd == 0) begin
+        $fatal(1, "imem: no program file %s", INIT_FILE);
+      end
+      $fclose(fd);
+`endif
+      $readmemh(INIT_FILE, mem);
+    end
   end
 
   //------------------------------------------------------------

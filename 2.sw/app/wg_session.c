@@ -49,9 +49,7 @@ static uint32_t load_n, load_i;      // messages in the ring, the oldest's slot
 static uint64_t load_hit;
 static int      load_hit_set;
 
-// the timers (#80): the clock jumps of wg_set_time (the timers do not see
-// them), the last poll
-static uint64_t clock_jump_ms;
+// the timers (#80): the last poll
 static uint32_t tm_last;
 static int      tm_started;
 
@@ -79,7 +77,6 @@ static int hw_install(int e, const wg_install_t *in) {
     return 0;
 }
 
-static uint64_t now_ms(void);
 static int send_keepalive(wg_peer_t *p, uint32_t now);
 static int retire_prev(wg_peer_t *p);
 static void hw_failed(wg_peer_t *p, uint32_t now);
@@ -306,40 +303,40 @@ const wg_stats_t *wg_stats(void) { return &st; }
 // ---- the clock ----------------------------------------------------------------
 // The real-time clock (rtc.c, #30): it starts at boot from a high-water mark
 // in the configuration flash, and is only set forward, so our timestamps grow
-// also across a reboot and a peer's replay check never refuses them. The
-// cookie ages (cookie.h) take its seconds too: a clock that is never set back
-// cannot make a cookie or the cookie secret look new.
+// also across a reboot and a peer's replay check never refuses them.
 
-// The timers (#80) run on wg_timer_ms(): the same clock less these jumps,
-// so setting the clock does not age a session or fire a timer
+// The timers (#80), the load detection and the cookie ages (cookie.h) run on
+// rtc.c's monotonic clock (rtc_mono): the clock less all its jumps (clock
+// set, the boot's retry after a busy flash), so none ages a session, fires
+// a timer, ends a load or expires a cookie
 
-int wg_set_time(uint64_t unix_seconds) {
-    uint64_t t0 = now_ms();
-    int      rc = rtc_set_time(unix_seconds);
-    if (rc == 0) clock_jump_ms += now_ms() - t0;
-    return rc;
-}
+int wg_set_time(uint64_t unix_seconds) { return rtc_set_time(unix_seconds); }
 
 // WG_TIME_SCALE: the co-simulation's end-to-end test (4.sim, WG_E2E=1) runs
 // the timers and the load detection that many times faster (proto_ms), so
 // REKEY_AFTER_TIME and the rest fit in simulated time; the timestamps and
-// the cookie ages keep the real clock. Hardware builds: 1
+// the cookie ages keep the real rate. Hardware builds: 1
 #ifndef WG_TIME_SCALE
 #define WG_TIME_SCALE 1
 #endif
 static uint64_t proto_ms(void) {
 #if WG_TIME_SCALE == 1
-    return now_ms();
+    return rtc_mono_ms();
 #else
     uint64_t sec;
     uint32_t nsec;
-    rtc_get(&sec, &nsec);
+    rtc_mono(&sec, &nsec);
     return sec * 1000u * WG_TIME_SCALE + (uint64_t)nsec * WG_TIME_SCALE / 1000000u;
 #endif
 }
-uint32_t wg_timer_ms(void) { return (uint32_t)(proto_ms() - clock_jump_ms * WG_TIME_SCALE); }
+uint32_t wg_timer_ms(void) { return (uint32_t)proto_ms(); }
 void wg_now_tai64n(uint8_t ts[WG_TAI64N_LEN]) { rtc_now_tai64n(ts); }
-uint32_t wg_now_seconds(void) { return rtc_now_seconds(); }
+uint32_t wg_now_seconds(void) {
+    uint64_t sec;
+    uint32_t nsec;
+    rtc_mono(&sec, &nsec);
+    return (uint32_t)sec;
+}
 
 // ---- messages -------------------------------------------------------------------
 
@@ -348,15 +345,7 @@ uint32_t wg_now_seconds(void) { return rtc_now_seconds(); }
 // (#81, wg_session.h): more than WG_LOAD_MAX messages with a valid mac1 in
 // WG_LOAD_WINDOW_MS, and WG_LOAD_AFTER_MS after the last time that was so.
 // The cookie replies count too: a flood that gets them is still a flood. The
-// clock is rtc.c's (ms, 64 bits: no wrap; proto_ms); setting it forward ends a
-// load early
-
-static uint64_t now_ms(void) {
-    uint64_t sec;
-    uint32_t nsec;
-    rtc_get(&sec, &nsec);
-    return sec * 1000u + nsec / 1000000u;
-}
+// clock is the monotonic one (proto_ms: ms, 64 bits, no wrap)
 
 // one more handshake message with a valid mac1
 static void load_count(void) {

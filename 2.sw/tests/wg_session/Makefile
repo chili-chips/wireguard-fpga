@@ -5,8 +5,9 @@
 # Host tests of the WireGuard session layer (2.sw/app/wg_session.c), on Linux/WSL:
 #   make test      wg_session against a peer driven with noise.c: answers,
 #                  replay, unknown peers, a busy data plane, our initiation,
-#                  the table entry it writes, load detection (cookies), the
-#                  timers (#80) on a fake clock and fake table counters, the
+#                  the table entry it writes, load detection (cookies; a clock
+#                  set does not end it), the timers (#80) on a fake clock (a
+#                  clock jump unseen) and fake table counters, the
 #                  session pool (#85) on fake routes
 #   make interop   against the Linux kernel's WireGuard (wireguard-tools, the
 #                  wireguard module loaded), in a user+net namespace: the keys
