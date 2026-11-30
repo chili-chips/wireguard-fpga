@@ -1070,13 +1070,23 @@ No supported members.
 
 <p>Build configuration, from top's parameters</p>
 
-|Bits|Identifier|Access|Reset|     Name     |
-|----|----------|------|-----|--------------|
-|  0 |    sim   |   r  | 0x0 |csr.hw_cfg.sim|
+|Bits|  Identifier  |Access|Reset|             Name             |
+|----|--------------|------|-----|------------------------------|
+|  0 |      sim     |   r  | 0x0 |        csr.hw_cfg.sim        |
+| 7:4|uart_rx_awidth|   r  | 0x0 |csr.hw_cfg.uart_rx_awidth[3:0]|
+|15:8|uart_tick_clks|   r  | 0x0 |csr.hw_cfg.uart_tick_clks[7:0]|
 
 #### sim field
 
 <p>1: a simulation bench (top SIM_BENCH, set by 4.sim/tb.sv); the firmware then skips its banner. 0 in hardware</p>
+
+#### uart_rx_awidth field
+
+<p>The UART's RX FIFO holds 2**n bytes (top UART_RX_AWIDTH); the firmware's console drains at most that many a call</p>
+
+#### uart_tick_clks field
+
+<p>The UART's time base: a tick every n + 1 clocks, a bit in 8.68 ticks (top UART_TICK_CLKS; 79 in hardware: 1 us, 115200 baud)</p>
 
 ## rtc register file
 

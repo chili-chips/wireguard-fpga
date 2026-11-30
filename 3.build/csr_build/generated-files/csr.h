@@ -659,10 +659,21 @@ typedef struct __attribute__ ((__packed__)) {
 #define CSR__HW_CFG__SIM_bp 0
 #define CSR__HW_CFG__SIM_bw 1
 #define CSR__HW_CFG__SIM_reset 0x0
+#define CSR__HW_CFG__UART_RX_AWIDTH_bm 0xf0
+#define CSR__HW_CFG__UART_RX_AWIDTH_bp 4
+#define CSR__HW_CFG__UART_RX_AWIDTH_bw 4
+#define CSR__HW_CFG__UART_RX_AWIDTH_reset 0x0
+#define CSR__HW_CFG__UART_TICK_CLKS_bm 0xff00
+#define CSR__HW_CFG__UART_TICK_CLKS_bp 8
+#define CSR__HW_CFG__UART_TICK_CLKS_bw 8
+#define CSR__HW_CFG__UART_TICK_CLKS_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t sim :1;
-        uint32_t :31;
+        uint32_t :3;
+        uint32_t uart_rx_awidth :4;
+        uint32_t uart_tick_clks :8;
+        uint32_t :16;
     } f;
     uint32_t w;
 } csr__hw_cfg_t;

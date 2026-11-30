@@ -115,6 +115,9 @@ reset 'bus_dmem\.rdat'
 reset 'u_dpe\.u_dpe_switch\.u_(cryptokey|routing|neighbor)_table\.dout_a'
 reset 'u_dpe\.u_dpe_switch\.u_egress\.u_mem\.rdata'
 reset 'u_dpe\.u_dpe_switch\.u_egress\.nb_rd_data'
+#   and the UART's RX FIFO storage (sync_fifo_srl: SRLs, which have no reset),
+#   read over csr.uart.rx with its valid bit, which is reset
+reset 'u_uart\.u_rx_fifo\.g_srl\[[0-9]+\]\.srl'
 # CPU=picorv32 with RV32M: the multiplier's and divider's operands
 reset 'u_cpu\.u_cpu\.(g_enable_mul\.pcpi_mul\.rs1|g_enable_div\.pcpi_div\.(dividend|divisor))'
 

@@ -19,9 +19,9 @@ include ../sim.mk
 # Self-checking by its output: under stalls on every link, each frame of the
 # encryptor bench's plaintext_mix.pcap must come back, except frame 3, whose
 # ciphertext the bench corrupts (tb.sv: CORRUPT_FRAME)
-CHECK = @python3 ../wg_check.py $(if $(filter 0,$(LOOPBACK)),decx,dec) ../dpe_wg_encryptor/plaintext_mix.pcap output/decrypted_mix.pcap 3 \
+CHECK = @python3 ../wg_check.py $(if $(filter 0,$(LOOPBACK)),decx,dec) ../dpe_wg_encryptor/plaintext_mix.pcap $(OUT)/decrypted_mix.pcap 3 \
 	&& echo "RESULT: PASS (plaintext_mix.pcap back, corrupted frame 3 dropped)" \
-	|| { echo "RESULT: FAIL (output/decrypted_mix.pcap, see above)"; exit 1; }
+	|| { echo "RESULT: FAIL ($(OUT)/decrypted_mix.pcap, see above)"; exit 1; }
 
 # -----------------------------------------------------------------------------
 # Project:     WireGuard-FPGA

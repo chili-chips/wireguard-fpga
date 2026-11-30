@@ -58,7 +58,7 @@ ${HW_SRC}/ip.infra/debounce.sv
 ${HW_SRC}/ip.infra/rtc.sv
 ${HW_SRC}/ip.infra/flash_spi.sv
 ${HW_SRC}/ip.infra/sync_fifo_ram.sv
-#${HW_SRC}/ip.infra/sync_fifo_srl.sv
+${HW_SRC}/ip.infra/sync_fifo_srl.sv
 ${HW_SRC}/ip.dpe/dpe_if_skid_buffer.sv
 ${HW_SRC}/ip.infra/tdp_ram.sv
 #---True random number generator (#2)

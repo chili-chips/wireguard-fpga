@@ -361,11 +361,19 @@ static void key_words(const uint8_t key[32], uint32_t w[8]) {
 
 // ---- console input ----
 
-// a prompt, then wait for the answer line
+// A prompt, then its answer line. The main loop's work (main_work: the
+// timers, the clock's flash work, the neighbors, the CPU's frames) runs
+// while it waits (#102): the commands stay plain sequential code, and a
+// prompt left open stops nothing. A table entry can change meanwhile:
+// config cryptokeys writes nothing if its entry changed, config routes
+// takes the peer's current entry as it writes
+static void main_work(void);
+static bool asking;  // an ask() waits: main_work holds back its own notes
+
 static void ask(const char *prompt, char *buf) {
-   uart_send(prompt);
-   while (!uart_recv(buf)) {
-   }
+   asking = true;
+   uart_ask(prompt, buf, main_work);
+   asking = false;
 }
 
 static bool is_empty(const char *buf) { return buf[0] == '\n' || buf[0] == '\0'; }
@@ -1058,15 +1066,28 @@ void show_cryptokeys(void) {
 // As config_routes: the DPE pauses only for the writes
 void config_cryptokeys(void) {
    char     buf[UART_RXBUF_SIZE];
-   uint32_t e = 1, v[CK_WORDS];
+   uint32_t e = 1, v[CK_WORDS], shown[CK_KEYED];
 
    uart_send("Enter new cryptokey table entry:\r\n");
    ask("  Entry index (1-63) [1]: ", buf);
    str_parse_uint32(buf, &e, 1, 63);
    csr_read_words(ck_addr((int)e), v, CK_WORDS);
+   for (int w = 0; w < CK_KEYED; w++) shown[w] = v[w];
    edit_fields(ck_fields, N_FIELDS(ck_fields), v, buf);
    ask("  Reset send/recv counters? (y/n) [n]: ", buf);
    bool reset_cnt = is_yes(buf);
+
+   // the sessions ran during the prompts (ask): an entry that changed
+   // meanwhile (a session installed in it, its keys rejected) is not written
+   // over, nor its counters reset under its new keys
+   uint32_t now[CK_KEYED];
+   csr_read_words(ck_addr((int)e), now, CK_KEYED);
+   for (int w = 0; w < CK_KEYED; w++) {
+      if (now[w] != shown[w]) {
+         uart_send("  Entry changed during the prompts; not written.\r\n");
+         return;
+      }
+   }
 
    // the peer tag: the entry itself
    v[3] = CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__PORT, v[3]) |
@@ -1702,6 +1723,104 @@ static void debug_packet(const char *dir, net_protocol_t protocol, uint32_t len)
    send_dec_s(len, "\r\n");
 }
 
+static const char PROMPT[] = "(wireguard-fpga)# ";
+
+// The main loop's work but the console: the main loop runs it, and so does
+// ask() while it waits (#102)
+static void main_work(void) {
+   static bool clock_told = false;  // the no-flash note, once
+   static bool busy_told  = false;  // the busy-flash note (rtc.h), once
+#if defined(VPROC) && defined(WG_E2E_HOOK)
+   wg_e2e_hook();
+#endif
+   // the boot's flash work, a step at a time; then a new high-water mark
+   // in the flash before the clock reaches it
+   rtc_poll();
+   // a note of the clock's: only at the idle prompt (not inside a line)
+   if (!clock_told && !asking && uart_idle() && rtc_ready()) {
+      const rtc_state_t *s = rtc_state();
+      const char        *m = NULL;
+      clock_told           = !s->busy;  // busy: told again once the mark is read
+      if (s->busy) {
+         if (!busy_told) m = "the flash stays busy; the mark not read, timestamps held, tried every 10 s";
+      } else if (s->flash_id == 0) {
+         m = "no flash, starts at 2026-01-01 (clock set)";
+      } else if (!s->flash_ok) {  // #89
+         m = "the flash did not take the boot record; after a reboot the timestamps may repeat";
+      } else if (busy_told) {
+         m = "boot record written";
+      }
+      if (m) {
+         uart_send("\r\nClock: ");
+         if (busy_told && !s->busy && s->flash_id) uart_send("the flash answers, mark read; ");
+         uart_send(m);
+         uart_send(s->busy || s->flash_id ? " (clock)\r\n" : "\r\n");  // the console shows its prompt again
+      }
+      busy_told = busy_told || s->busy;
+   }
+   // WireGuard timers (#80): every 200 ms, the peers' counters polled;
+   // rekeys, retransmits, keepalives, keys rejected (a handshake
+   // initiation: 2 X25519). From boot on: they run on rtc_mono, not on
+   // the clock's flash work; only an initiation's timestamp waits for
+   // that (rtc_ensure)
+   if (wg_session_timers()) stack_scrub();
+   // the neighbors' ages (#82), once a second: a few asked again, others
+   // forgotten
+   static uint32_t nbr_tick;
+   if (cycles() - nbr_tick >= CPU_FREQ_HZ) {
+      nbr_tick = cycles();
+      for (int k = 0; k < NET_NBR_AGE_ASKS &&
+                      net_nbr_age(&net_config, &net_arp_cache, &eth_packet_tx, net_ms());
+           k++) {
+         eth_send_packet(&eth_packet_tx);
+         debug_packet(">>", NET_PROTO_ARP, eth_packet_tx.len);
+      }
+   }
+   // Receive Ethernet packet for CPU FIFO
+   if (eth_receive_packet(&eth_packet_rx)) {
+      bool consumed = false;  // a WireGuard handshake: not forwarded below
+      bool reply    = false;  // an ARP or ICMP answer in eth_packet_tx
+      CSR_RMW(gpio, CSR__GPIO__LED2, 1);
+      // Parse packet header
+      net_protocol_t protocol = net_parse_packet_header(&eth_packet_rx);
+      debug_packet("<<", protocol, eth_packet_rx.len);
+      switch (protocol) {
+         case NET_PROTO_UNKNOWN:
+            break;
+         case NET_PROTO_ARP:
+            reply = net_process_arp(&net_config, &net_arp_cache, &eth_packet_rx, &eth_packet_tx,
+                                    net_ms());
+            break;
+         case NET_PROTO_ICMP:
+            reply = net_process_icmp(&net_config, &eth_packet_rx, &eth_packet_tx);
+            break;
+         case NET_PROTO_UDP:
+            consumed = wg_udp_rx(&eth_packet_rx, debug_enabled);
+            break;
+      }
+      // not for us, routed out of a port: the data plane had no MAC for
+      // its next hop (#82). Dropped; an ARP request for it goes out
+      if (!consumed && !reply) {
+         uint8_t miss = net_nbr_miss(&net_config, &net_arp_cache, &eth_packet_rx,
+                                     &eth_packet_tx, net_ms());
+         consumed = miss != 0;
+         reply    = miss == 2;
+         if (reply) protocol = NET_PROTO_ARP;
+      }
+      if (reply) {
+         eth_send_packet(&eth_packet_tx);
+         debug_packet(">>", protocol, eth_packet_tx.len);
+      }
+
+      // the rest ends here: the data plane routes (#82), the CPU does not
+      // bridge ports
+      (void)consumed;
+      stack_scrub();
+   } else {
+      CSR_RMW(gpio, CSR__GPIO__LED2, 0);
+   }
+}
+
 int main(void) {
    char uart_rx_data[UART_RXBUF_SIZE];
    uint8_t uart_rx_len;
@@ -1749,100 +1868,11 @@ int main(void) {
 
    // CLI prompt
    if (!sim) uart_send("\r\nType 'help' to display commands.\r\n");
-   uart_send("(wireguard-fpga)# ");
+   uart_prompt(PROMPT);
 
    stack_scrub();  // the start-up key generation
-   bool clock_told = false;  // the no-flash note, once
-   bool busy_told  = false;  // the busy-flash note (rtc.h), once
    while (1) {
-#if defined(VPROC) && defined(WG_E2E_HOOK)
-      wg_e2e_hook();
-#endif
-      // the boot's flash work, a step at a time; then a new high-water mark
-      // in the flash before the clock reaches it
-      rtc_poll();
-      if (!clock_told && rtc_ready()) {
-         const rtc_state_t *s = rtc_state();
-         const char        *m = NULL;
-         clock_told           = !s->busy;  // busy: told again once the mark is read
-         if (s->busy) {
-            if (!busy_told) m = "the flash stays busy; the mark not read, timestamps held, tried every 10 s";
-         } else if (s->flash_id == 0) {
-            m = "no flash, starts at 2026-01-01 (clock set)";
-         } else if (!s->flash_ok) {  // #89
-            m = "the flash did not take the boot record; after a reboot the timestamps may repeat";
-         } else if (busy_told) {
-            m = "boot record written";
-         }
-         if (m) {
-            uart_send("\r\nClock: ");
-            if (busy_told && !s->busy && s->flash_id) uart_send("the flash answers, mark read; ");
-            uart_send(m);
-            uart_send(s->busy || s->flash_id ? " (clock)\r\n(wireguard-fpga)# " : "\r\n(wireguard-fpga)# ");
-         }
-         busy_told = busy_told || s->busy;
-      }
-      // WireGuard timers (#80): every 200 ms, the peers' counters polled;
-      // rekeys, retransmits, keepalives, keys rejected (a handshake
-      // initiation: 2 X25519). From boot on: they run on rtc_mono, not on
-      // the clock's flash work; only an initiation's timestamp waits for
-      // that (rtc_ensure)
-      if (wg_session_timers()) stack_scrub();
-      // the neighbors' ages (#82), once a second: a few asked again, others
-      // forgotten
-      static uint32_t nbr_tick;
-      if (cycles() - nbr_tick >= CPU_FREQ_HZ) {
-         nbr_tick = cycles();
-         for (int k = 0; k < NET_NBR_AGE_ASKS &&
-                         net_nbr_age(&net_config, &net_arp_cache, &eth_packet_tx, net_ms());
-              k++) {
-            eth_send_packet(&eth_packet_tx);
-            debug_packet(">>", NET_PROTO_ARP, eth_packet_tx.len);
-         }
-      }
-      // Receive Ethernet packet for CPU FIFO
-      if (eth_receive_packet(&eth_packet_rx)) {
-         bool consumed = false;  // a WireGuard handshake: not forwarded below
-         bool reply    = false;  // an ARP or ICMP answer in eth_packet_tx
-         CSR_RMW(gpio, CSR__GPIO__LED2, 1);
-         // Parse packet header
-         net_protocol_t protocol = net_parse_packet_header(&eth_packet_rx);
-         debug_packet("<<", protocol, eth_packet_rx.len);
-         switch (protocol) {
-            case NET_PROTO_UNKNOWN:
-               break;
-            case NET_PROTO_ARP:
-               reply = net_process_arp(&net_config, &net_arp_cache, &eth_packet_rx, &eth_packet_tx,
-                                       net_ms());
-               break;
-            case NET_PROTO_ICMP:
-               reply = net_process_icmp(&net_config, &eth_packet_rx, &eth_packet_tx);
-               break;
-            case NET_PROTO_UDP:
-               consumed = wg_udp_rx(&eth_packet_rx, debug_enabled);
-               break;
-         }
-         // not for us, routed out of a port: the data plane had no MAC for
-         // its next hop (#82). Dropped; an ARP request for it goes out
-         if (!consumed && !reply) {
-            uint8_t miss = net_nbr_miss(&net_config, &net_arp_cache, &eth_packet_rx,
-                                        &eth_packet_tx, net_ms());
-            consumed = miss != 0;
-            reply    = miss == 2;
-            if (reply) protocol = NET_PROTO_ARP;
-         }
-         if (reply) {
-            eth_send_packet(&eth_packet_tx);
-            debug_packet(">>", protocol, eth_packet_tx.len);
-         }
-
-         // the rest ends here: the data plane routes (#82), the CPU does not
-         // bridge ports
-         (void)consumed;
-         stack_scrub();
-      } else {
-         CSR_RMW(gpio, CSR__GPIO__LED2, 0);
-      }
+      main_work();
 
       // Receive and process CLI command
       uart_rx_len = uart_recv(uart_rx_data);
@@ -1859,7 +1889,7 @@ int main(void) {
             uart_send("Unknown command\r\n");
          }
          stack_scrub();
-         uart_send("(wireguard-fpga)# ");
+         uart_prompt(PROMPT);
       }
    }
 

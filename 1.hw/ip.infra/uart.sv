@@ -61,11 +61,15 @@ module uart
 #(
     // the bus-master timeout: 2**TIMEOUT_LOG2 ticks of tick_1us without a
     // byte ends the session (about 2.1 s in hardware); a bench sets it lower
-    parameter int TIMEOUT_LOG2 = 21,           // at most 21: the timeout counter is 22 bits
+    parameter int TIMEOUT_LOG2 = 21,            // at most 21: the timeout counter is 22 bits
     // the time base, in clocks (-1): the 1us tick in hardware; a bench sets
     // it lower, and the UART runs (NUM_1US_CLKS+1)/(TICK_CLKS+1) times faster;
     // 0: a tick every clock, a bit in 8.68 clocks
-    parameter int TICK_CLKS    = NUM_1US_CLKS
+    parameter int TICK_CLKS    = NUM_1US_CLKS,
+    // the RX FIFO: 2**RX_AWIDTH bytes, an SRL per bit (sync_fifo_srl: 4 to
+    // 8); 64 hold 5.6 ms of input at 115200 baud, while the firmware is
+    // busy (#102; the firmware reads it: csr.hw_cfg.uart_rx_awidth, top)
+    parameter int RX_AWIDTH    = 6
 ) (
     input  logic           arst_n,
     input  logic           clk,
@@ -320,6 +324,7 @@ module uart
 
   logic        [7:0] rx_shift;
   logic rx_fifo_we, rx_fifo_full, rx_oflow;
+  logic       rx_fifo_wr;  // a received byte, while the bus does not read the FIFO
   logic       rx_fifo_empty;
   logic [7:0] rx_fifo_dout;
 
@@ -328,6 +333,7 @@ module uart
     rx_nextbit    = tick_1us & rx_cnt1us_is0;
 
     rx_fifo_we    = rx_nextbit & (rx_state == STOP);
+    rx_fifo_wr    = ~r.bus_vld & rx_fifo_we;
   end
 
   always_ff @(negedge arst_n or posedge clk) begin
@@ -345,13 +351,15 @@ module uart
         rx_cnt1us <= rx_cnt1us - cnt1us_t'(1);
       end
 
-      // latch overflow condition
-      if ({rx_fifo_we, rx_fifo_full} == 2'b11) begin
+      // latch overflow condition: a console byte into the full FIFO, lost
+      // (a byte of a UART bus session never goes in). Sticky until a read
+      // of csr.uart.rx, which returns it (the firmware: "input lost")
+      if ({rx_fifo_wr, rx_fifo_full} == 2'b11) begin
         rx_oflow <= 1'b1;
       end
       // SW Clear-on-Read is async to UART traffic
-      //  and with lower priority to HW Set
-      //else if (from_csr.uart.rx_trigger.read.value == 1'b1) begin
+      //  and with lower priority to HW Set: a loss in the clock of a read
+      //  stays for the next read
       else if (from_csr.uart.rx.data.swacc == 1'b1) begin
         rx_oflow <= 1'b0;
       end
@@ -434,13 +442,10 @@ module uart
 
 
 
-  logic  rx_fifo_wr;  // a received byte, while the bus does not read the FIFO
-  assign rx_fifo_wr = ~r.bus_vld & rx_fifo_we;
-
   // synchronous RxFIFO absorbs the variability of CPU reads
-  sync_fifo_ram #(
+  sync_fifo_srl #(
       .DWIDTH (8),
-      .AWIDTH (4)   // 16 entries
+      .AWIDTH (RX_AWIDTH)
   ) u_rx_fifo (
 
       // Inputs

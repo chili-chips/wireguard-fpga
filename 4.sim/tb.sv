@@ -64,6 +64,8 @@ module tb #(
    // the end-to-end WireGuard test (MakefileVProc.mk WG_E2E=1,
    // usercode/VUserMainWg.cpp): bfm_uart is the user code's console
    parameter bit WG_E2E            = 1'b0,
+   // bfm_uart's console pacing (CLI_PACE); -GUART_CLI_PACE=0: full speed
+   parameter bit UART_CLI_PACE     = 1'b1,
    // the RTL CPU's program (top, imem.sv), read at time 0 from this
    // $readmemh file (MakefileVProc.mk makes it from 3.build/sw_build/main.bin
    // and passes its absolute path), not compiled in: a new firmware leaves
@@ -412,6 +414,7 @@ assign gmii[3].txd  = e4_txd;
       .TICK_CLKS    (UART_TICK_CLKS),
       .BUS_STRESS_N (UART_BUS_STRESS_N),
       .CLI_MAILBOX  (WG_E2E),
+      .CLI_PACE     (UART_CLI_PACE),
       .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 1 ms), before the end
    ) bfm_uart (
       .uart_rx  (uart_tx), //i

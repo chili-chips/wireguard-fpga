@@ -45,6 +45,7 @@
     "1.hw/ip.infra/rtc.sv",
     "1.hw/ip.infra/flash_spi.sv",
     "1.hw/ip.infra/sync_fifo_ram.sv",
+    "1.hw/ip.infra/sync_fifo_srl.sv",
     "1.hw/ip.dpe/dpe_if_skid_buffer.sv",
     "1.hw/ip.infra/tdp_ram.sv",
     "1.hw/ip.infra/trng/trng_pkg.sv",

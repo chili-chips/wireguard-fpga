@@ -70,6 +70,7 @@ EXPECTED_MODULES = {
     'uart': 'module',
     'dpe_if_skid_buffer': 'module',
     'sync_fifo_ram': 'module',
+    'sync_fifo_srl': 'module',
     'clk_rst_gen': 'module',
     
     # DPE modules

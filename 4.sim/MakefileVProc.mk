@@ -51,6 +51,24 @@ TRACE            = 1
 # own defaults then
 WG_E2E           = 0
 WG_TIME_SCALE    = 20000
+# a folder of its own for the build and the run (run-regression.sh's runs side
+# by side), below this one: obj/, output/, the libraries, top.filelist and
+# wave.fst go there, and the simulation runs in it. Empty: all in this folder
+RUN_DIR          =
+
+ifeq ("$(strip $(RUN_DIR))", "")
+  RUN_ABS        = $(CURDIR)
+  RUN_PFX        =
+else
+  # its real path (symbolic links resolved; it need not exist yet)
+  RUN_ABS       := $(shell realpath -m -- '$(RUN_DIR)')
+  RUN_PFX        = $(RUN_ABS)/
+  RUN_CD         = cd $(RUN_ABS) &&
+  # make clean deletes in it: only a folder below this one
+  ifneq ("$(words $(RUN_DIR)):$(filter $(realpath $(CURDIR))/%,$(RUN_ABS))", "1:$(RUN_ABS)")
+    $(error RUN_DIR must be a folder below this one (got "$(RUN_DIR)"))
+  endif
+endif
 
 ifeq ("$(WG_E2E)", "1")
   ifeq ($(origin TRACE), file)
@@ -96,7 +114,7 @@ UDPCODEDIR     = $(CURDIR)/usercode
 # faster, and deterministic). The HDL and headers in models/cosim are the same
 # version and patch (tools/vip-upgrade.sh).
 VPROC_REPO     = https://github.com/wyvernSemi/vproc.git
-VLIB           = $(CURDIR)/libvproc.a
+VLIB           = $(RUN_ABS)/libvproc.a
 VPROCVERSION   = ae80e5b5
 VPROC_PATCH    = $(COSIMDIR)/vproc-coroutine.patch
 VPROC_PATCHID := $(shell sha256sum $(VPROC_PATCH) | cut -c1-8)
@@ -125,7 +143,7 @@ ISS_USER_C     = VUserMain0.cpp mem_vproc_api.cpp uart.cpp rv32_cache.cpp vuseru
 # If BUILD is ISS, then override user source code list and directory
 # and define extra flags
 #
-VOBJDIR          = $(CURDIR)/obj
+VOBJDIR          = $(RUN_ABS)/obj
 
 ifeq ("$(BUILD)", "ISS")
 
@@ -202,7 +220,7 @@ FW_HOST_FLAGS    = -x c++ -Dmain=fw_main -Wno-volatile -DTCM=1 -DHARVARD=1 -DUAR
                    -I$(FW_SRC_DIR) -I$(BLD_DIR)/csr_build -I$(BLD_DIR)/csr_build/generated-files
 FW_HOST_DEPS     = $(wildcard $(FW_SRC_DIR)/*.h) $(BLD_DIR)/csr_build/csr_regs.h
 
-USERLIB          = libuser.a
+USERLIB          = $(RUN_PFX)libuser.a
 
 # Rule to build object file temporary directories
 $(USROBJDIR) $(VPROCOBJDIR):
@@ -278,8 +296,10 @@ USRCDEFS      = -DMEM_MODEL_DEFAULT_ENDIAN=1
 # --------------------------------------------
 
 TBFILELIST    = $(TB_NAME).filelist
+# the local copy of $(HW_SRC)/$(TOPFILELIST), soc_cpu filtered (see its rule)
+TOPLOCAL      = $(RUN_PFX)$(TOPFILELIST)
 
-WORKDIR          = output
+WORKDIR          = $(RUN_PFX)output
 
 SIMOPTS       = --cc                                          \
                 --timescale 1ns/1ns                           \
@@ -324,7 +344,7 @@ ifeq ("$(SIM)", "janushdl")
   SIMCMD         = jhdl --top $(TB_NAME)                      \
                    $(SIMDEFS)                                 \
                    $(patsubst -I%,+incdir+%,$(SIMINCLPATHS))  \
-                   -f $(TOPFILELIST) -f $(TBFILELIST)         \
+                   -f $(TOPLOCAL) -f $(abspath $(TBFILELIST)) \
                    $(VPROCDIR)/verilator/verilator_sim_ctrl.sv \
                    -gRUN_SIM_US=$(TIMEOUTUS)                  \
                    -gDISABLE_SIM_CTRL=$(DISABLE_SIM_CTRL)     \
@@ -335,7 +355,7 @@ else ifneq ("$(SIM)", "verilator")
   $(error SIM must be verilator or janushdl (got "$(SIM)"))
 endif
 
-WAVEFILE         = wave.fst
+WAVEFILE         = $(RUN_PFX)wave.fst
 
 #
 # Formatting
@@ -351,7 +371,7 @@ SPC =
 
 # make with no target builds: the first rule above is $(BUILD_STAMP)
 .DEFAULT_GOAL := all
-all: $(TOPFILELIST) $(SIMEXE)
+all: $(TOPLOCAL) $(SIMEXE)
 
 #
 # Call VProc's Verilator test makefile to compile library into
@@ -367,7 +387,7 @@ $(VLIB): $(BUILD_STAMP) $(VPROCDIR) $(MEMMODELDIR) $(addprefix $(VPROC_USRCDIR)/
               MEM_C="$(MEM_C)"                                \
               AUXDIR=$(AUXDIR)                                \
               AUX_C="$(AUX_C)"                                \
-              TESTDIR=$(CURDIR)                               \
+              TESTDIR=$(RUN_ABS)                              \
               VOBJDIR=$(VPROCOBJDIR)                          \
               $(VLIB)
 
@@ -376,10 +396,10 @@ $(VLIB): $(BUILD_STAMP) $(VPROCDIR) $(MEMMODELDIR) $(addprefix $(VPROC_USRCDIR)/
 # Verilator make file does not track the libraries, and the linker (mold)
 # fails to overwrite an existing executable on a network share.
 #
-compile: $(USERLIB) $(VLIB) $(RV32LIB) $(TOPFILELIST)
+compile: $(USERLIB) $(VLIB) $(RV32LIB) $(TOPLOCAL)
 	@rm -f $(SIMEXE)
 	@verilator    $(WARNOPTS)                            \
-	               -F $(TOPFILELIST)                      \
+	               -F $(TOPLOCAL)                         \
                    -F $(TBFILELIST)                       \
 	               $(SIMOPTS)                             \
 	               $(SIMDEFS) $(SIMINCLPATHS)             \
@@ -389,8 +409,8 @@ compile: $(USERLIB) $(VLIB) $(RV32LIB) $(TOPFILELIST)
 	   -CFLAGS    "$(SIMCFLAGS)"                          \
 	   -LDFLAGS   "$(SIMLDFLAGS)                          \
 	               -Wl,-whole-archive                     \
-	               -L$(CURDIR) -lvproc                    \
-	               -L$(CURDIR) -luser                     \
+	               -L$(RUN_ABS) -lvproc                   \
+	               -L$(RUN_ABS) -luser                    \
 	               -L$(UDPDIR)/lib $(UDPLDOPT)            \
 	               -Wl,-no-whole-archive                  \
 	               -ldl $(RV32LDOPTS)"
@@ -440,12 +460,27 @@ $(IMEM_HEX): $(BLD_DIR)/sw_build/main.bin
 	@mkdir -p $(VOBJDIR)
 	@od -An -v -tx4 -w4 --endian=little $< | tr -d ' ' > $@
 endif
-$(TOPFILELIST): $(HW_SRC)/$(TOPFILELIST) $(BUILD_STAMP)
+$(TOPLOCAL): $(HW_SRC)/$(TOPFILELIST) $(BUILD_STAMP)
 	@sed -e "/$(SOCCPUMATCH)/d" $< > $@
 
-# The generated ChaCha20-Poly1305 core, kept gzip'd (3.build/pypeline_build/soc)
+# RUN_DIR: what the simulation reads from its folder, there too:
+# vusermain.cfg, its ./ and ../ paths made absolute, and tools/
+ifneq ("$(RUN_ABS)", "$(CURDIR)")
+  RUN_INPUTS     = $(RUN_ABS)/vusermain.cfg $(RUN_ABS)/tools
+all: $(RUN_INPUTS)
+$(RUN_ABS)/vusermain.cfg: vusermain.cfg
+	@mkdir -p $(RUN_ABS)
+	@sed -e 's#\([ \t]\)\(\.\.\?/\)#\1$(CURDIR)/\2#g' $< > $@
+$(RUN_ABS)/tools:
+	@mkdir -p $(RUN_ABS)
+	@ln -sfn $(CURDIR)/tools $@
+endif
+
+# The generated ChaCha20-Poly1305 core, kept gzip'd (3.build/pypeline_build/soc).
+# make unpack: only this (run-regression.sh, before its runs side by side)
 CORE_V = $(BLD_DIR)/pypeline_build/soc/chacha20poly1305_encrypt_decrypt_shared.v
-compile all: $(CORE_V)
+.PHONY: unpack
+compile all unpack: $(CORE_V)
 $(CORE_V): $(CORE_V).gz
 	@gunzip -c $< > $@
 
@@ -474,12 +509,12 @@ $(MEMMODELDIR):
 #======================================================
 
 run: all
-	@$(SIMCMD)
+	@$(RUN_CD) $(SIMCMD)
 
 # run, then show the waveform in WaveCrux; the session (decoders, colors) is
 # opened with File > Open, as WaveCrux takes only a waveform on its command line
 rungui: all
-	@$(SIMEXE) | tee sim.log
+	@$(RUN_CD) $(SIMEXE) | tee $(RUN_PFX)sim.log
 	@case "$(WAVECRUX)" in *.exe) w=$$(wslpath -w $(WAVEFILE));; *) w=$(WAVEFILE);; esac; \
 	    "$(WAVECRUX)" "$$w" >/dev/null 2>&1 &
 	@echo "WaveCrux: File > Open $(WAVESESSION) for the decoded view"
@@ -514,14 +549,21 @@ help:
 	@$(info $(SPC) $(SPC) TRACE:            0: no waveform, faster (default 1; 0 with WG_E2E=1))
 	@$(info $(SPC) $(SPC) WG_E2E:           1: the end-to-end WireGuard test, usercode/VUserMainWg.cpp (default 0))
 	@$(info $(SPC) $(SPC) WG_TIME_SCALE:    WG_E2E=1: the firmware's WireGuard timers this many times faster (default 20000))
+	@$(info $(SPC) $(SPC) RUN_DIR:          a folder below this one for the build and the run (default blank: this one))
+	@$(info $(SPC) $(SPC) NPROC:            jobs of the generated C++ build (default all the cores))
 	@$(info )
 
 #======================================================
 # CLEANING RULES
 #======================================================
 
+# (RUN_DIR's tools: only the link this make file made)
 clean:
-	@rm -rf $(WORKDIR) $(WAVEFILE) $(TOPFILELIST) $(VOBJDIR) $(USERLIB) $(VLIB) obj_dir
+	@rm -rf $(WORKDIR) $(WAVEFILE) $(TOPLOCAL) $(VOBJDIR) $(USERLIB) $(VLIB) obj_dir
+ifneq ("$(RUN_INPUTS)", "")
+	@rm -f $(RUN_ABS)/vusermain.cfg
+	@[ ! -L $(RUN_ABS)/tools ] || rm -f $(RUN_ABS)/tools
+endif
 
 # -----------------------------------------------------------------------------
 # Project:     WireGuard-FPGA

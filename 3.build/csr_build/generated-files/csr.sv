@@ -1792,6 +1792,8 @@ module csr (
         end
         if(rd_mux_addr == 14'ha8) begin
             readback_data_var[0] = hwif_in.hw_cfg.sim.next;
+            readback_data_var[7:4] = hwif_in.hw_cfg.uart_rx_awidth.next;
+            readback_data_var[15:8] = hwif_in.hw_cfg.uart_tick_clks.next;
         end
         if(rd_mux_addr == 14'h100) begin
             readback_data_var[29:0] = hwif_in.rtc.nsec.nsec.next;

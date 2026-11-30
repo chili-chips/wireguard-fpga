@@ -40,7 +40,7 @@ Still open:
 - static keys are in the image ([#4](https://github.com/chili-chips/wireguard-fpga/issues/4))
 - firmware state bugs ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)-[#89](https://github.com/chili-chips/wireguard-fpga/issues/89))
 
-Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 67,348 of 72 KiB (91%), DMEM 40,528 of 56 KiB with the 4 KiB stack (71%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
+Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 68,624 of 72 KiB (93%), DMEM 40,796 of 56 KiB with the 4 KiB stack (71%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
 
 ## curve25519 (x25519) lib
 This component provides a minimal Curve25519 (X25519) implementation used for
@@ -355,15 +355,28 @@ Both parts pass (2026-11-24, kernel 6.18 in WSL2, wireguard-tools 1.0.20210914).
 - `make test` checks the draft's HChaCha20 and AEAD vectors, and compares XAEAD outputs, a cookie reply and mac2 on messages 1 and 2 byte for byte with [`cookie_ref.py`](tests/cookie/cookie_ref.py) (from the specs, on `hashlib` and pyca/cryptography). It also covers tampered replies, a reply to an older mac1, the wrong IP or port, the time limits on both sides (120 s secret, 115 s cookie) and a clock wrap. 271 checks.
 - `make interop` runs against the Linux kernel's WireGuard, as in `tests/noise`. Part C floods the kernel with initiations (one sender per CPU) until it is under load. Our initiator opens the kernel's cookie reply, and our next initiation with mac2 gets a response while the kernel is still under load. In part D we play the responder under load: the kernel takes our cookie reply, and its retransmit 5 s later has a valid mac2. Both pass (2026-11-25, kernel 6.18 in WSL2).
 
+## Console
+The CLI reads the UART without waiting ([#102](https://github.com/chili-chips/wireguard-fpga/issues/102)). `uart_recv()` (`uart.c`) takes what the RX FIFO holds, at most its depth a call (`csr.hw_cfg.uart_rx_awidth`, from `top`), echoes it, and returns a line once it ends; the main loop runs between the calls. A command's prompt (`ask()`) runs the main loop's work while it waits (`uart_ask`, `main_work`), so the commands stay sequential code. The WireGuard timers, the clock's flash work, the neighbors' ages and the CPU's frames go on while a line is half typed or a prompt stays open.
+
+- **Editing:** CR, LF or CR LF ends a line (echoed as CR LF). BS or DEL takes back a character. A line holds at most 46 characters (a base64 key is 44); more are dropped. Other control bytes (SOP `0x12`, a UART bus session; TAB, NUL) and ESC sequences (arrow and function keys: `ESC [ ... final`, `ESC O x`) are dropped, not echoed.
+- **Lost input:** a byte into the full RX FIFO is lost and sets `csr.uart.rx.oflow`, which stays until the next read of `csr.uart.rx`. Every read checks it. The line is dropped and `input lost` printed; then all input is dropped until none came for 1200 byte times (104 ms at 115200; the time base from `csr.hw_cfg.uart_tick_clks`), so the rest of a paste does not run as commands or answers, also one a terminal sends in chunks (a per-line delay, USB-serial buffering). Then the prompt again, on a line of its own: type the line again.
+- **Other output** (a debug line, a note), inside a line or at an empty one: the prompt's whole line (a field's name too) and the line so far are shown again below it. The clock's boot notes wait for an empty line at the main prompt.
+- **Secrets:** the editor's line buffer is wiped once the line is handed over or dropped, so a typed key does not stay in DMEM; the echo is not kept either. What was sent (kept for the prompt's line) is wiped at its line end, and the recorded prompt once answered: a key read back or a key's hex words in a prompt (`[xxxxxxxx]`) do not stay either.
+- **A table entry can change during a prompt:** `config cryptokeys` reads its entry again and writes nothing if it changed (a session installed in it, its keys rejected): "Entry changed during the prompts; not written." `config routes` takes the peer's current entry as it writes.
+- **The RX FIFO** holds 64 bytes, 5.6 ms at 115200 baud: more than a flash step or a slot scan. A handshake (200-300 ms) or `clock set` (up to 2 s) still blocks the main loop: a paste then may lose bytes, and the console says so.
+- **Tests:** `tests/console` (host, `make test`): partial lines, backspace, CR / LF / CR LF, the line limit, SOP, control bytes and ESC sequences, overflow and the quiet wait (also a paste in chunks), the wipes, the prompt line shown again, `uart_ask` running the work. The end-to-end co-simulation keeps `config cryptokeys` prompts open while `REJECT_AFTER_TIME` clears the entry (`5d-prompt-guard`), and overflows the FIFO on purpose (`9-input-lost`, [4.sim](../4.sim/README.md#end-to-end-wireguard-test)).
+
 ## Memory
 The CPU runs from block RAM: IMEM (code and constants, the initial `.data`) and DMEM (data, the 4 KiB stack at its top). Their sizes are set in one place, [`soc_pkg.sv`](../1.hw/ip.infra/soc_pkg.sv) (`IMEM_BYTES`, `DMEM_BYTES`): `top.sv` builds the memories from it, `MakefileSW` gives it to the linker script, `MakefileCSR` to the memory map, and `imem.INIT.py`, `imem.UART.py` check the image against it. The linker stops on either overflow ("IMEM overflow", "Stack overflow").
 
 | | Size | RAMB36 | Used (2026-11) |
 |---|---|---|---|
-| IMEM | 72 KiB | 18 | 67,348 B (91%) |
-| DMEM | 56 KiB | 14 | 40,528 B with the stack (71%) |
+| IMEM | 72 KiB | 18 | 68,624 B (93%) |
+| DMEM | 56 KiB | 14 | 40,796 B with the stack (71%) |
 
 The two were 64 KiB each until the code outgrew its half (#82 took it to 94%); the total stays 128 KiB, 32 RAMB36. Code is the tighter one: the next features (#4) add code more than data.
+
+The deepest call path takes 2,736 B of the 4 KiB stack (each function's frame along its calls, from the disassembly): a `config cryptokeys` prompt waiting in `ask()` while `main_work` answers a handshake (X25519). Before `ask()` ran the main loop's work ([Console](#console)): 2,144 B.
 
 ## Ports, ARP and the neighbor table
 Each Ethernet port is an interface of its own, as on a router: its own IPv4 address and subnet, and its own MAC (`config network`; `net_config_t`).

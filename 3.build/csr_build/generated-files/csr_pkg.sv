@@ -271,7 +271,17 @@ package csr_pkg;
     } csr__hw_cfg__sim__in_t;
 
     typedef struct {
+        logic [3:0] next;
+    } csr__hw_cfg__uart_rx_awidth__in_t;
+
+    typedef struct {
+        logic [7:0] next;
+    } csr__hw_cfg__uart_tick_clks__in_t;
+
+    typedef struct {
         csr__hw_cfg__sim__in_t sim;
+        csr__hw_cfg__uart_rx_awidth__in_t uart_rx_awidth;
+        csr__hw_cfg__uart_tick_clks__in_t uart_tick_clks;
     } csr__hw_cfg__in_t;
 
     typedef struct {

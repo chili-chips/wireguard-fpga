@@ -82,6 +82,7 @@ static const uint16_t IN_PORT_PEER = 5000, IN_PORT_LAN = 6000;  // the inner UDP
 
 // the shared mem_model memory (models/bfm_uart.sv, CLI_MAILBOX)
 #define CLI_TX_ADDR 0x50010000u  // a line for the console: length, then the bytes
+#define CLI_UNPACED 0x80000000u  // in the length: the line at full speed (no pacing)
 #define CLI_RX_ADDR 0x50020000u  // what the firmware printed: count, then the bytes
 #define CLI_RX_SIZE 65536u
 #define MEM_NODE    0
@@ -608,6 +609,12 @@ static std::string cli(const char *line) {
 
 static bool has(const std::string &s, const char *what) { return s.find(what) != std::string::npos; }
 
+static int count(const std::string &s, const char *what) {
+    int n = 0;
+    for (size_t i = s.find(what); i != std::string::npos; i = s.find(what, i + 1)) n++;
+    return n;
+}
+
 // ---- the test ------------------------------------------------------------------------
 static uint32_t pseq = 1;   // the peer's next inner sequence number
 static uint32_t lseq = 1;   // the LAN's
@@ -894,12 +901,34 @@ static void test(void) {
           "a packet on its keys still decrypts", e1, 2 * REKEY_TIMEOUT_MS);
 
     // ---- 5c: REJECT_AFTER_TIME ----
+    // config cryptokeys on the session's entry, its prompts open over
+    // REJECT_AFTER_TIME (5d, #102): the timers run while ask() waits
     int      init_pre = n_init_rx;
     uint64_t t_rej = t_hs2 + ms(REJECT_AFTER_TIME_MS + 1000);
+    cli("config cryptokeys");
+    char e2s[8];
+    snprintf(e2s, sizeof(e2s), "%d", e2);
+    std::string ck = cli(e2s);  // the next prompt stays open
     if (peer->now < t_rej) run(t_rej - peer->now);
     snap();
     ok = hal.stats.rejected == 1 && !hal.peer.live && hal.ck[e2].local_id == 0 &&
          key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr);
+    // ---- 5d: the prompts answered after the keys left: the entry is not
+    // written back (nor its counters reset): Enter for each field, a key
+    // for each key prompt, "y" to reset the counters ----
+    const std::string key_ask = "base64 (Enter: 8 hex words): ";
+    b64(peer_priv, k64);
+    for (int i = 0; i < 20 && !has(ck, "written.") && !has(ck, "updated."); i++) {
+        bool key = ck.size() >= key_ask.size() &&
+                   ck.compare(ck.size() - key_ask.size(), key_ask.size(), key_ask) == 0;
+        bool cnt = has(ck, "counters? (y/n)");
+        ck = cli(key ? k64 : cnt ? "y" : "");
+    }
+    snap();
+    check("5d-prompt-guard", has(ck, "Entry changed during the prompts; not written.") &&
+          hal.ck[e2].local_id == 0 && key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr),
+          "config cryptokeys on entry %d, its prompts open while REJECT_AFTER_TIME cleared its keys "
+          "(the timers ran during ask()); answered after: nothing written back", e2);
     // the old entry went at its own REJECT_AFTER_TIME, before
     bool old_gone = hal.peer.prev.entry == 0 && hal.stats.retired == 1 && hal.ck[e1].local_id == 0 &&
                     key_is(hal.ck[e1].enc, nullptr) && key_is(hal.ck[e1].dec, nullptr);
@@ -1038,6 +1067,26 @@ static void test(void) {
           (int)hal.route_peer_idx[0] == e8 && hal.stats.switches == sw8 + 1,
           "the peer's new session (entry %d) pending in the firmware; its keepalive alone confirms it: "
           "the routes switch to it (switches %u)", e8, hal.stats.switches);
+
+    // ---- 9: input lost (#102): "help", then at once, unpaced, a burst of
+    // 100 bytes, more than the RX FIFO's 64, while the firmware prints the
+    // help (about 1.5 KB) and reads nothing: bytes lost. The firmware drops
+    // what it holds, says "input lost" with a new prompt; the next command
+    // works ----
+    std::string burst = "help\r" + std::string(100, 'x');
+    uint32_t    from9 = cli_count();
+    for (size_t i = 0; i < burst.size(); i++) WriteRamByte(CLI_TX_ADDR + 4 + i, (uint8_t)burst[i], MEM_NODE);
+    WriteRamWord(CLI_TX_ADDR, (uint32_t)burst.size() | CLI_UNPACED, 1, MEM_NODE);
+    bool        prompt9 = cli_wait_prompt(from9 + 1000);
+    std::string out9 = cli_text(from9);
+    const std::string lost9 = "\r\ninput lost\r\n(wireguard-fpga)# ";  // how out9 ends
+    a = cli("show drops");
+    check("9-input-lost", prompt9 && has(out9, "Available commands:") && count(out9, "input lost") == 1 &&
+          out9.size() >= lost9.size() && out9.compare(out9.size() - lost9.size(), lost9.size(), lost9) == 0 &&
+          !has(out9, "xx") && has(a, "Frames the data plane dropped:") && !has(a, "Unknown command") &&
+          !has(a, "input lost"),
+          "a 100-byte burst while the firmware prints the help overflows its 64-byte RX FIFO: "
+          "\"input lost\" once, the burst dropped, a new prompt; the next command (show drops) works");
 }
 
 // ----------------------------------------------------------------------------------------

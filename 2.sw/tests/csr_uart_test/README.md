@@ -12,7 +12,7 @@ SPDX-License-Identifier: BSD-3-Clause
 
 The functional test is simple:
 `bfm_uart.sv` transmits **“Mi smo FPGA raja\r\n”**, the firmware calls
-`uart_recv()`, and we watch the 16‑byte RX FIFO fill/overflow.
+`uart_recv()`, and we watch the RX FIFO fill and drain. It holds 64 bytes (#102), so this 18-byte message cannot overflow it: `oflow` stays 0.
 The address map must span **`0x1000_0000 – 0x3FFF_FFFF`** so that **DMEM**
 is visible.
 
@@ -35,6 +35,6 @@ is visible.
 * **`from_csr/uart/tx/data`** — bytes sent by BFM: **M i s m o F P G A …**
 * **`to_csr/uart/rx/data`** — same bytes as firmware reads
 * **`to_csr/uart/rx/valid`** — pulse per byte
-* **`to_csr/uart/rx/oflow`** — asserts if `uart_recv()` lags behind (FIFO = 16 B)
+* **`to_csr/uart/rx/oflow`** — stays 0 here; it would set on a byte into the full FIFO (64 B), cleared by the next read
 
 ![UART RX waveform](https://github.com/user-attachments/assets/ad248d4e-de57-423d-b88f-8cc1a7c7debf)

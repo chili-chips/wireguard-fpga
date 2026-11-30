@@ -15,7 +15,7 @@ make SIM=janushdl     # JanusHDL 0.21 or later
 make wave             # GTKWave on output/wave.fst
 ```
 
-The rules are in [`sim.mk`](sim.mk): `output/sim.log` and `output/wave.fst` with every simulator, timescale `1ns/1ns` unless a bench sets `TIMESCALE` (the TRNG bench: `1ns/1ps`), and `PLUSARGS` for the simulation (`make PLUSARGS=+trng_rings=1`).
+The rules are in [`sim.mk`](sim.mk): `output/sim.log` and `output/wave.fst` with every simulator, timescale `1ns/1ns` unless a bench sets `TIMESCALE` (the TRNG bench: `1ns/1ps`), and `PLUSARGS` for the simulation (`make PLUSARGS=+trng_rings=1`). `OUT=output-<name>` builds and runs in that folder instead of `output/`, so two runs of one bench can go side by side (`run-regression.sh`); `NPROC` sets the C++ build's jobs (default: all cores).
 
 ## Self-checking DPE benches
 

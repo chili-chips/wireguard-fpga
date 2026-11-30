@@ -57,6 +57,8 @@ The UART interface is implemented with a dual purpose:
 - Standard data exchange of printable characters between the PC host and the CPU within the FPGA SoC, supporting a CLI in the software
 - A special mode for binary data exchange between the PC host and the FPGA SoC
 
+Console bytes go to a 64-byte RX FIFO (`sync_fifo_srl`, `uart.sv` parameter `RX_AWIDTH` = 6: an SRL per bit, two LUT6 and a MUXF7 at 64 deep; [#102](https://github.com/chili-chips/wireguard-fpga/issues/102)). A byte into the full FIFO is lost and sets `csr.uart.rx.oflow`, sticky until the CPU's next read of `csr.uart.rx` (a loss in the clock of that read stays for the read after). The bytes of a special-mode session never enter the FIFO, only its SOP. `top` passes the depth (`UART_RX_AWIDTH`) and the UART's time base (`UART_TICK_CLKS`) to `csr.hw_cfg` too: the firmware's console drains and times by them.
+
 The special mode enables four functionalities:
 - Programming the IMEM, ie. modifying the entire content with CPU reset (`IMPR`)
 - Modifying a single instruction in the IMEM without resetting the CPU (`IMWR`)

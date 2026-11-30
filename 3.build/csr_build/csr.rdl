@@ -714,6 +714,20 @@ addrmap csr {
          sw = r;
          hw = w;
       } sim[0:0] = 0;
+
+      field {
+         name = "csr.hw_cfg.uart_rx_awidth[3:0]";
+         desc = "The UART's RX FIFO holds 2**n bytes (top UART_RX_AWIDTH); the firmware's console drains at most that many a call";
+         sw = r;
+         hw = w;
+      } uart_rx_awidth[7:4] = 0;
+
+      field {
+         name = "csr.hw_cfg.uart_tick_clks[7:0]";
+         desc = "The UART's time base: a tick every n + 1 clocks, a bit in 8.68 ticks (top UART_TICK_CLKS; 79 in hardware: 1 us, 115200 baud)";
+         sw = r;
+         hw = w;
+      } uart_tick_clks[15:8] = 0;
    } hw_cfg @ 0x00A8;
 
    // 0x00AC to 0x00FF: free

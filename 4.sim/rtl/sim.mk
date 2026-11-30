@@ -11,9 +11,10 @@
 #   make                  Verilator (default)
 #   make SIM=icarus       Icarus Verilog (iverilog -g2012, vvp)
 #   make SIM=janushdl     JanusHDL (jhdl 0.21 or later)
-# Each simulator writes output/sim.log and output/wave.fst. PLUSARGS reach the
-# simulation (e.g. PLUSARGS=+trng_rings=1). TIMESCALE is 1ns/1ns unless a bench
-# sets another: no `timescale in our HDL, the command line gives it.
+# Each simulator builds and runs in OUT (default output/): sim.log, wave.fst.
+# PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1). TIMESCALE is
+# 1ns/1ns unless a bench sets another: no `timescale in our HDL, the command
+# line gives it.
 #==========================================================================
 
 SHELL   := /bin/bash
@@ -22,6 +23,13 @@ SIM     ?= verilator
 TB_NAME ?= tb
 # a bench may need a finer one (trng: 1ns/1ps)
 TIMESCALE ?= 1ns/1ns
+# the build and run folder, output or output-<name>, in the bench folder (the
+# benches read ../<file>): runs of one bench side by side each have their own
+# (run-regression.sh). Not from the environment: make clean deletes it
+OUT      = output
+ifneq ("1:$(filter output output-%,$(OUT))$(findstring /,$(OUT))", "$(words $(OUT)):$(OUT)")
+  $(error OUT must be output or output-<name> (got "$(OUT)"))
+endif
 BLD_DIR ?= $(CURDIR)/../../../3.build
 HW_SRC  ?= $(CURDIR)/../../../1.hw
 SIM_SRC ?= $(CURDIR)/../../../4.sim
@@ -31,11 +39,11 @@ export BLD_DIR HW_SRC SIM_SRC TB_NAME
 EXPAND   = sed -e 's|$${HW_SRC}|$(HW_SRC)|g' -e 's|$${BLD_DIR}|$(BLD_DIR)|g' \
                -e 's|$${SIM_SRC}|$(SIM_SRC)|g'
 SRC_ABS  = $(abspath $(SRC))
-TOP_DUMMY_F = output/top.DUMMY.filelist  # see its rule below
+TOP_DUMMY_F = $(OUT)/top.DUMMY.filelist  # see its rule below
 
 # A bench with a scoreboard prints RESULT: PASS or RESULT: FAIL; FAIL fails
 # the make. A bench without one passes when its simulator ends without error.
-CHECK    = @! grep -q "RESULT: FAIL" output/sim.log
+CHECK    = @! grep -q "RESULT: FAIL" $(OUT)/sim.log
 # the generated C++ built in parallel
 NPROC   ?= $(shell nproc 2>/dev/null || echo 1)
 
@@ -43,16 +51,16 @@ NPROC   ?= $(shell nproc 2>/dev/null || echo 1)
 all: clean sim
 
 clean:
-	rm -rf output
+	rm -rf $(OUT)
 
-output/files.f: $(SRC_F)
-	@mkdir -p output
+$(OUT)/files.f: $(SRC_F)
+	@mkdir -p $(OUT)
 	@for f in $(SRC_F); do $(EXPAND) $$f; done > $@
 
 # top.filelist with the DUMMY switch (the fixed crossbar) in place of the
 # WireGuard data path, for a bench that sets SRC_F = $(TOP_DUMMY_F)
 $(TOP_DUMMY_F): $(HW_SRC)/top.filelist
-	@mkdir -p output
+	@mkdir -p $(OUT)
 	@sed -e 's|^#\(.*/dpe_switch\.DUMMY\.sv\)$$|\1|' \
 	     -e '/pypeline_build\/soc\/\|\/lkup_route_mem\.sv\|\/lkup_egress\.sv\|\/lkup_peer_table\.sv\|\/dpe_if_pipeline\.sv\|\/dpe_wg_[a-z]*\.sv\|\/dpe_switch\.sv/s|^|#|' \
 	     $< > $@
@@ -69,36 +77,36 @@ ifeq ($(SIM),verilator)
 
 compile: unpack
 	verilator $(VFLAGS) --cc --timing --trace-fst --trace-structs \
-		--timescale $(TIMESCALE) --exe versimSV.cpp --Mdir ./output \
+		--timescale $(TIMESCALE) --exe versimSV.cpp --Mdir ./$(OUT) \
 		../waivers.vlt +define+SIM_ONLY \
 		$(addprefix -f ,$(SRC_F)) $(SRC) --top-module $(TB_NAME)
 
 sim: compile
-	cd output && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) $(PLUSARGS) | tee sim.log
+	cd $(OUT) && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) $(PLUSARGS) | tee sim.log
 	$(CHECK)
 
 #------------------------
 else ifeq ($(SIM),icarus)
 
-compile: unpack output/files.f
-	echo "+timescale+$(TIMESCALE)" > output/icarus.cmd
-	iverilog -g2012 -DSIM_ONLY -o output/$(TB_NAME).vvp \
-		-s $(TB_NAME) -s sim_dump -c output/icarus.cmd -c output/files.f \
+compile: unpack $(OUT)/files.f
+	echo "+timescale+$(TIMESCALE)" > $(OUT)/icarus.cmd
+	iverilog -g2012 -DSIM_ONLY -o $(OUT)/$(TB_NAME).vvp \
+		-s $(TB_NAME) -s sim_dump -c $(OUT)/icarus.cmd -c $(OUT)/files.f \
 		$(SRC) ../sim_dump.sv
 
 sim: compile
-	cd output; vvp -n $(TB_NAME).vvp -fst $(PLUSARGS) | tee sim.log
+	cd $(OUT); vvp -n $(TB_NAME).vvp -fst $(PLUSARGS) | tee sim.log
 	$(CHECK)
 
 #------------------------
 else ifeq ($(SIM),janushdl)
 
-compile: unpack output/files.f
+compile: unpack $(OUT)/files.f
 	jhdl --elaborate-only --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
-		-f output/files.f $(SRC)
+		-f $(OUT)/files.f $(SRC)
 
-sim: unpack output/files.f
-	cd output; jhdl --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
+sim: unpack $(OUT)/files.f
+	cd $(OUT); jhdl --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
 		-f files.f $(SRC_ABS) --fst wave.fst $(PLUSARGS) | tee sim.log
 	$(CHECK)
 
@@ -109,7 +117,7 @@ endif
 
 #------------------------
 wave:
-	cd output; \
+	cd $(OUT); \
 	gtkwave --saveonexit --slider-zoom --logfile sim.log --dump wave.fst &
 
 # -----------------------------------------------------------------------------

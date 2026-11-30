@@ -149,6 +149,7 @@ Each open item has an issue here, labelled `openXC7`. Upstream numbers without a
 
 | Issue | Toolchain | Status | Ours | Upstream | Workaround |
 |---|---|---|---|---|---|
+| A shift register of words, or one read through `$bmux` (`read_slang` of `sr[addr]`), stays in flip-flops, not SRLs | main | open | [#103](https://github.com/chili-chips/wireguard-fpga/issues/103) | [yosys#6582](https://github.com/YosysHQ/yosys/issues/6582), [nextpnr#278](https://github.com/openXC7/nextpnr/issues/278) | one vector per bit, read with `[addr+:1]` (`sync_fifo_srl.sv`) |
 | router2 runs for hours in its first iteration on the real `dpe_switch` (84 % of the LUT6 sites; long searches around PCIE and GTP); no iteration cap or timeout | main | open, maintainers working on it | [#68](https://github.com/chili-chips/wireguard-fpga/issues/68) | [nextpnr#230](https://github.com/openXC7/nextpnr/issues/230) | `dpe_switch.DUMMY.sv` for a bitstream |
 | Post-place `bus_cpu.clk` fell from 42 to 32 MHz between `accdf864` and `34bcb0d0` (our RTL, not nextpnr) | main | open | [#99](https://github.com/chili-chips/wireguard-fpga/issues/99) | - | none |
 | No mapping for `BUFGMUX` | v1.0.0 | fixed in `main` ([nextpnr#132](https://github.com/openXC7/nextpnr/pull/132)), which we build since 2026-11-26 | [#5](https://github.com/chili-chips/wireguard-fpga/issues/5) | nextpnr#125 | none: `bufgmux_map.v` (a `BUFGCTRL` after synthesis) removed; nextpnr maps `BUFGMUX` as Vivado does |

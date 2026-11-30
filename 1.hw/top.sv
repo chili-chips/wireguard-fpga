@@ -51,6 +51,8 @@ module top
     // uart.sv's time base (clocks - 1, the 1us tick); the co-simulation runs
     // the UART faster with a lower one (0: a tick every clock, a bit in 8.68)
     parameter int    UART_TICK_CLKS    = NUM_1US_CLKS,
+    // uart.sv's RX FIFO: 2**n bytes (sync_fifo_srl: 4 to 8; #102)
+    parameter int    UART_RX_AWIDTH    = 6,
     // 1: a simulation bench (4.sim/tb.sv), csr.hw_cfg.sim: the firmware
     // skips its banner. 0 in hardware
     parameter bit    SIM_BENCH         = 1'b0,
@@ -236,7 +238,8 @@ module top
   //---------------------------------
   uart #(
       .TIMEOUT_LOG2 (UART_TIMEOUT_LOG2),
-      .TICK_CLKS    (UART_TICK_CLKS)
+      .TICK_CLKS    (UART_TICK_CLKS),
+      .RX_AWIDTH    (UART_RX_AWIDTH)
   ) u_uart (
       .arst_n (sys_rst_n),  //i
       .clk    (sys_clk),    //i
@@ -295,8 +298,14 @@ module top
   // free-running cycle counter (csr.cycle): the firmware's time base
   assign to_csr.cycle.count.incr = 1'b1;
 
-  // the build configuration (csr.hw_cfg)
-  assign to_csr.hw_cfg.sim.next  = SIM_BENCH;
+  // the build configuration (csr.hw_cfg): the firmware's console reads the
+  // UART's FIFO depth and time base from it (2.sw/app/uart.c)
+  if (UART_TICK_CLKS > 255) begin : g_bad_tick
+    $error("top: UART_TICK_CLKS = %0d, at most 255 (csr.hw_cfg.uart_tick_clks)", UART_TICK_CLKS);
+  end
+  assign to_csr.hw_cfg.sim.next            = SIM_BENCH;
+  assign to_csr.hw_cfg.uart_rx_awidth.next = 4'(UART_RX_AWIDTH);
+  assign to_csr.hw_cfg.uart_tick_clks.next = 8'(UART_TICK_CLKS);
 
   // true random number generator (csr.trng, #2): ring oscillators, health tests
   trng u_trng (

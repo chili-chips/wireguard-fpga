@@ -62,6 +62,11 @@ module bfm_uart #(
    parameter int TICK_CLKS    = soc_pkg::NUM_1US_CLKS,  // the DUT's UART time base (top UART_TICK_CLKS)
    parameter int BUS_STRESS_N = 0,     // #61: bus_stress() writes before the routes; 0 = off
    parameter bit CLI_MAILBOX  = 1'b0,  // the console for the user code (cli_mailbox), no routes
+   // the console paced (cli_mailbox): each byte at most CLI_AHEAD ahead of
+   // the firmware's echo. 0: full speed (the firmware's RX FIFO may then
+   // overflow: "input lost"); a line the user code marks unpaced goes at
+   // full speed either way
+   parameter bit CLI_PACE     = 1'b1,
    parameter int FW_READY_US  = 30_000 // not booted by then: the neighbors anyway
 ) (
    input  logic  uart_rx,
@@ -375,19 +380,27 @@ module bfm_uart #(
    localparam int CLI_WAIT_BITS = 20_000;
 
    byte unsigned cli_echo_q[$];  // the firmware's output since the line began
+   // the line being sent (or the last) went unpaced: the firmware may lose
+   // some. Paced, it must lose none (receiver: an "input lost" fails the run)
+   bit cli_unpaced = 1'b0;
 
+   // CLI_TX_ADDR: the length, bit 31 set for a line at full speed (unpaced)
    task automatic cli_mailbox ();
       int  len, w, echoed;
+      bit  pace;
       byte unsigned line[$];
       forever begin
          MemModelRead (CLI_TX_ADDR, len, 4'hF);
-         if (len > 0) begin
+         if (len != 0) begin
+            pace = CLI_PACE & ~len[31];
+            len  = len & 32'h7FFF_FFFF;
+            cli_unpaced = ~pace;  // a paced line: from here on nothing may be lost
             cli_echo_q.delete();
             line.delete();
             echoed = 0;
             for (int i = 0; i < len; i++) begin
                if (i % 4 == 0) MemModelRead (CLI_TX_ADDR + 4 + i, w, 4'hF);
-               for (int t = 0; t < CLI_WAIT_BITS && i - echoed >= CLI_AHEAD; t++) begin
+               for (int t = 0; t < CLI_WAIT_BITS && pace && i - echoed >= CLI_AHEAD; t++) begin
                   #(BITIME_NS * 1ns);
                   while (cli_echo_q.size() > 0 && echoed < i) begin
                      if (cli_echo_q.pop_front() == line[echoed]) echoed++;
@@ -512,6 +525,12 @@ module bfm_uart #(
       // the console: one log line per received text line (CR dropped)
       if (recv_data == 8'h0A) begin
          $display("UART: %s", recv_line);
+         // the firmware lost input (its RX FIFO overflowed, #102): never
+         // with the console paced
+         if (recv_line == "input lost") begin
+            if (!cli_unpaced) $error("UART: FAIL input lost with the console paced (CLI_PACE)");
+            cli_unpaced = 1'b0;
+         end
          recv_line = "";
       end
       else if (recv_data != 8'h0D) begin

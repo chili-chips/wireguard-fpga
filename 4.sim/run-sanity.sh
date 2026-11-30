@@ -63,7 +63,7 @@ cosim() {  # name, the line that must appear, make variables
   report "$n" $ok $((SECONDS - t0)) "$*" "${r:-no result, see $LOG/$n.log}"
 }
 
-for t in noise cookie wg_session network rng rtc flash; do host $t; done
+for t in noise cookie wg_session network rng rtc flash console; do host $t; done
 
 bench dec-hostile   dpe_wg_decryptor LOOPBACK=0
 bench dec-loopback  dpe_wg_decryptor LOOPBACK=1

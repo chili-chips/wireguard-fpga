@@ -41,6 +41,64 @@
 //==========================================================================
 
 #include "uart.h"
+#include "timer.h"
+
+//--------------------------------------------------------------------------
+// The console's line editor (#102). uart_recv() never waits: each call
+// reads what the RX FIFO holds (at most its depth, csr.hw_cfg), echoes it,
+// and returns a line once its end arrives; the main loop's work runs between
+// the calls, also while a line is half typed or an ask() waits (uart_ask).
+// A line ends with CR, LF or CR LF (one end); BS or DEL takes back a
+// character; past UART_RXBUF_SIZE - 2 characters the rest are dropped.
+// Other control bytes and ESC sequences (arrow and function keys) are
+// dropped, not echoed. A lost byte (csr.uart.rx.oflow): the line dropped,
+// "input lost", then all input dropped until none came for UART_QUIET_BYTES
+// byte times (the rest of a paste, also one sent in chunks), then the prompt
+// again. Another's output (a debug line, a note): the prompt and the line
+// again below it. The line is wiped once handed over or dropped, and what
+// was sent (a key read back, a key's hex words in a prompt) once its line
+// ended or the prompt was answered: no key stays in DMEM
+//--------------------------------------------------------------------------
+
+// The prompt's line, kept to show it again. The longest now: 60 characters
+// (config routes' "Peer index"); a longer line is shown again cut here
+#define UART_PROMPT_MAX  96
+#if UART_PROMPT_MAX > 255
+#error "UART_PROMPT_MAX: at most 255 (an uint8_t length)"
+#endif
+// After a loss: quiet this long ends it. About 100 ms at 115200 (104 ms), past
+// a terminal's per-line paste delay and USB-serial buffering; in byte times,
+// so a bench's fast UART scales it (1.3 ms at UART_TICK_CLKS 0)
+#define UART_QUIET_BYTES 1200
+
+static uint32_t tx_count;                  // bytes sent
+static char     tx_last;                   // the last one
+static char     tx_line[UART_PROMPT_MAX];  // sent since the last line end, not the echo
+static uint8_t  tx_line_len;
+
+enum { ESC_NONE, ESC_START, ESC_CSI, ESC_SS3 };  // con.esc: in an ESC sequence
+
+static struct {
+   char     prompt[UART_PROMPT_MAX];  // the prompt's whole line (uart_prompt)
+   uint8_t  prompt_len;
+   char     buf[UART_RXBUF_SIZE];     // the line so far
+   uint8_t  len;                      // its characters
+   uint8_t  cr;                       // the last byte ended a line with CR: an LF next is its pair
+   uint8_t  esc;                      // in an ESC sequence: dropped up to its end
+   uint8_t  lost;                     // a byte lost: input dropped until quiet
+   uint32_t quiet;                    // cycles() at the last byte dropped
+   uint32_t tx_seen;                  // tx_count after our own output
+} con;
+
+// one byte to the TX FIFO, counted; the echo goes only here
+static void tx_byte(char c) {
+   // wait for HW "not busy", then send the byte/character. Co-simulation runs
+   // this same code; its UART runs faster (top's UART_TICK_CLKS parameter)
+   while (CSR_GET(uart.tx, CSR__UART__TX__BUSY));
+   CSR_SET(uart.tx, CSR__UART__TX__DATA, c);
+   tx_count++;
+   tx_last = c;
+}
 
 /**********************************************************************
  * Function:    uart_send_char()
@@ -50,10 +108,13 @@
  * Returns:     None
  **********************************************************************/
 void uart_send_char(char c) {
-   // wait for HW "not busy", then send the byte/character. Co-simulation runs
-   // this same code; its UART runs faster (top's UART_TICK_CLKS parameter)
-   while (CSR_GET(uart.tx, CSR__UART__TX__BUSY));
-   CSR_SET(uart.tx, CSR__UART__TX__DATA, c);
+   tx_byte(c);
+   if (c == '\r' || c == '\n') {
+      bare_wipe(tx_line, tx_line_len);  // it may hold a key read back
+      tx_line_len = 0;
+   } else if (tx_line_len < UART_PROMPT_MAX) {
+      tx_line[tx_line_len++] = c;
+   }
 }
 
 /**********************************************************************
@@ -166,83 +227,166 @@ void uart_send_mac(const uint8_t *mac) {
 }
 
 /**********************************************************************
- * Function:    uart_recv()
+ * Function:    uart_prompt()
  *
- * Description: Receive data from UART HW until <CR> or <CR><LF>
- *              arrives, printing echo
+ * Description: Sends the prompt the next line follows; its whole line
+ *              (with what was sent before it on that line, e.g. a
+ *              field's name) is shown again after "input lost" or
+ *              another's output
  *
  * Returns:     None
  **********************************************************************/
-uint8_t uart_recv(char *s) {
-   uint32_t uart_rx;
+void uart_prompt(const char *p) {
+   uart_send(p);
+   for (con.prompt_len = 0; con.prompt_len < tx_line_len; con.prompt_len++) {
+      con.prompt[con.prompt_len] = tx_line[con.prompt_len];
+   }
+   con.tx_seen = tx_count;
+}
 
-   // Check for available data:
-   uart_rx = CSR_REG32(uart.rx);
-   if (uart_rx & UART_RX_VALID) {
-      // if SOP received, ignore RX;
-      if ((uart_rx & UART_RX_DATA) == UART_SOP)
-         return 0;
+// no line in progress and no loss being dropped
+uint8_t uart_idle(void) { return con.len == 0 && !con.lost; }
 
-      // otherwise, keep reading from UART until user enters <ENTER>,
-      //  or allocated buffer is exhausted
-      //  (UART_RXBUF_SIZE-1) opens space to append NULL
-      int i = 0;
-      while (i < UART_RXBUF_SIZE-1) {
-         // Store received character
-         *s = (char)(uart_rx & UART_RX_DATA);
+// the prompt's line again, on a line of its own
+static void con_show_prompt(void) {
+   if (tx_last != '\n') uart_send("\r\n");
+   for (uint8_t k = 0; k < con.prompt_len; k++) uart_send_char(con.prompt[k]);
+}
 
-         // <CR> or <CR><LF> indicates end of user input
-         // Append <LF> and exit
-         if (*s == '\n') {
-            s++;
-            i++;
-            break;
-         // On <CR> echo back <CR><LF> and exit
-         } else if (*s == '\r') {
-            uart_send_char('\r');
-            uart_send_char('\n');
-            *s = '\n';
-            s++;
-            i++;
-            break;
-         } else {
-            // On <BS> or <DEL> remove previously received
-            //  character and echo back <BS><SPACE><BS>;
-            if (*s == '\b' || *s == UART_DEL) {
-               if (i > 0) {
-                  s--;
-                  i--;
-                  uart_send_char('\b');
-                  uart_send_char(' ');
-                  uart_send_char('\b');
-               }
-            // otherwise, echo back and append received character
-            } else {
-               uart_send_char(*s);
-               s++;
-               i++;
-            }
-         }
+// the RX FIFO's bytes (csr.hw_cfg.uart_rx_awidth, top UART_RX_AWIDTH)
+static uint32_t rx_depth(void) {
+   static uint32_t depth;
+   if (depth == 0) depth = 1u << CSR_GET(hw_cfg, CSR__HW_CFG__UART_RX_AWIDTH);
+   return depth;
+}
 
-         // wait for HW to collect one byte/character
-         //  (*) due to Clear-on-Read nature of VALID and OFLOW flags,
-         //      this MUST BE ONE SHOT READ. Otherwise, both data and
-         //      flags could be lost
-         //
-         // (**) since this is a tight loop, we in this case
-         //      don't need to look at 'uart_rx.fld.oflow'
-         do {
-            uart_rx = CSR_REG32(uart.rx);
-         } while (!(uart_rx & UART_RX_VALID));
-      };
+// UART_QUIET_BYTES byte times in clocks: a byte is 10 bits of 8.68 ticks, a
+// tick csr.hw_cfg.uart_tick_clks + 1 clocks (1 us in hardware; a bench's
+// fast UART: fewer)
+static uint32_t quiet_clks(void) {
+   return (CSR_GET(hw_cfg, CSR__HW_CFG__UART_TICK_CLKS) + 1u) * 87u * UART_QUIET_BYTES;
+}
 
-      // Append NULL
-      *s = '\0';
-
-      return i;
-   } else {
+// one byte of the line: its length with its '\n' when it ends it, else 0
+static uint8_t con_byte(char c) {
+   uint8_t u  = (uint8_t)c;
+   uint8_t cr = con.cr;
+   // control bytes but ESC, BS, CR, LF (also UART_SOP, the start of a UART
+   // bus session, uart.sv): not console input, dropped unseen
+   if (u < 0x20 && c != UART_ESC && c != '\b' && c != '\r' && c != '\n') return 0;
+   con.cr = 0;
+   if (con.esc != ESC_NONE && u >= 0x20) {  // an ESC sequence's byte: dropped
+      if (con.esc == ESC_START && (c == '[' || c == 'O')) {
+         con.esc = (c == '[') ? ESC_CSI : ESC_SS3;  // ESC [ ... final, ESC O x
+      } else if (con.esc != ESC_CSI || u >= 0x40) {
+         con.esc = ESC_NONE;  // its last byte
+      }
       return 0;
    }
+   con.esc = ESC_NONE;  // a control byte ends a sequence and counts as itself
+   if (c == UART_ESC) {
+      con.esc = ESC_START;
+      return 0;
+   }
+   if (c == '\n' && cr) return 0;  // the LF of a CR LF
+   if (c == '\r' || c == '\n') {
+      uart_send("\r\n");
+      con.cr = (c == '\r');
+      con.buf[con.len++] = '\n';
+      con.buf[con.len] = '\0';
+      uint8_t n = con.len;
+      con.len = 0;
+      return n;
+   }
+   if (c == '\b' || c == UART_DEL) {
+      if (con.len > 0) {
+         con.len--;
+         tx_byte('\b');
+         tx_byte(' ');
+         tx_byte('\b');
+      }
+   } else if (con.len < UART_RXBUF_SIZE - 2) {  // room for '\n' and '\0'
+      con.buf[con.len++] = c;
+      tx_byte(c);
+   }
+   return 0;
+}
+
+// a byte lost: the line dropped and wiped, "input lost"; then the input
+// dropped until quiet (uart_recv)
+static void con_lost(void) {
+   bare_wipe(con.buf, sizeof(con.buf));
+   con.len   = 0;
+   con.cr    = 0;
+   con.esc   = ESC_NONE;
+   con.lost  = 1;
+   con.quiet = cycles();
+   uart_send("\r\ninput lost\r\n");
+}
+
+/**********************************************************************
+ * Function:    uart_recv()
+ *
+ * Description: Reads what the RX FIFO holds, without waiting, echoing
+ *              it (the line editor above); a line ended: it in s,
+ *              its '\n' kept, then NULL (UART_RXBUF_SIZE bytes)
+ *
+ * Returns:     the line's length with its '\n', or 0: no line yet
+ **********************************************************************/
+uint8_t uart_recv(char *s) {
+   uint32_t depth = rx_depth();
+   uint8_t  n     = 0;
+   if (con.lost) {  // after a loss: dropped until none came for a while
+      for (uint32_t k = 0; k < depth && (CSR_REG32(uart.rx) & UART_RX_VALID); k++) {
+         con.quiet = cycles();
+      }
+      if (cycles() - con.quiet >= quiet_clks()) {
+         con.lost = 0;
+         con_show_prompt();
+      }
+      con.tx_seen = tx_count;
+      return 0;
+   }
+   if (tx_count != con.tx_seen) {  // another's output: the prompt and the line again
+      con_show_prompt();
+      for (uint8_t k = 0; k < con.len; k++) tx_byte(con.buf[k]);
+   }
+   for (uint32_t k = 0; k < depth && n == 0; k++) {
+      // one read: valid, oflow and the byte together (it pops the byte and
+      // clears oflow, uart.sv)
+      uint32_t rx = CSR_REG32(uart.rx);
+      if (rx & UART_RX_OFLOW) {
+         con_lost();
+         break;
+      }
+      if (!(rx & UART_RX_VALID)) break;
+      n = con_byte((char)(rx & UART_RX_DATA));
+   }
+   if (n > 0) {
+      for (uint8_t k = 0; k <= n; k++) s[k] = con.buf[k];  // with its NULL
+      bare_wipe(con.buf, sizeof(con.buf));
+      bare_wipe(con.prompt, sizeof(con.prompt));  // answered: it may show a key's words
+      con.prompt_len = 0;
+   }
+   con.tx_seen = tx_count;
+   return n;
+}
+
+/**********************************************************************
+ * Function:    uart_ask()
+ *
+ * Description: A prompt, then its answer line in s (as uart_recv);
+ *              work(), the caller's main-loop work, runs while it waits
+ *
+ * Returns:     the line's length with its '\n'
+ **********************************************************************/
+uint8_t uart_ask(const char *prompt, char *s, void (*work)(void)) {
+   uint8_t n;
+   uart_prompt(prompt);
+   while ((n = uart_recv(s)) == 0) {
+      if (work) work();
+   }
+   return n;
 }
 
 #ifdef UART_TEST
