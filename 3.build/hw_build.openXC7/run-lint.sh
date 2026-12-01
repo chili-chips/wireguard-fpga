@@ -404,7 +404,7 @@ run_ram() {
   for t in $TOPS; do
     syn="synth_xilinx -family xc7 -top $t"
     "$YOSYS" $YOSYS_ARGS -q -l ram.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
-        bb.sv $(top_sv $t); hierarchy -check -top $t; proc; write_json ram.$t.json; \
+        bb.sv $(top_sv $t); hierarchy -check -top $t; proc; flatten; write_json ram.$t.json; \
         $syn -run begin:map_memory; debug $syn -run map_memory:map_ffram" \
         >/dev/null 2>&1
     rc=$?

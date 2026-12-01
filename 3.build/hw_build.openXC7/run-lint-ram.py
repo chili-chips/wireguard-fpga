@@ -40,13 +40,15 @@ with open(json_path) as f:
     netlist = json.load(f)
 for mod_name, mod in netlist.get("modules", {}).items():
     for cell in mod.get("cells", {}).values():
-        if not cell["type"].startswith("$mem"):
+        # a read or write port, not an init ($meminit: the line of an
+        # initial value, e.g. in imem.INIT.vh); the first one found
+        if not cell["type"].startswith("$mem") or cell["type"].startswith("$meminit"):
             continue
         memid = cell["parameters"].get("MEMID", "").lstrip("\\")
         s = cell.get("attributes", {}).get("src", "")
         # "file:l1.c1-l2.c2|..." -> file:l1
         m = re.match(r"([^:|]+):(\d+)", s)
-        src[f"{mod_name}.{memid}"] = f"{m.group(1)}:{m.group(2)}" if m else "?:0"
+        src.setdefault(f"{mod_name}.{memid}", f"{m.group(1)}:{m.group(2)}" if m else "?:0")
 
 # candidates per memory: cell type -> the (read port, emulation) it needs
 cands = {}  # memory -> {cell: set()}

@@ -1638,7 +1638,12 @@ module picorv32 #(
 
 `else
   //---------------------------------
-  always_ff @(posedge clk) begin
+  // A plain always, not always_ff, by design (our RAM rule): IEEE 1800-2017
+  // 9.2.2.4 forbids any other process to write a variable that an always_ff
+  // writes, and the initial block that zeroes the FPGA register file is one.
+  // Plain always is the legal form, and the one in the vendor RAM templates, so
+  // synthesis still infers a block RAM.
+  always @(posedge clk) begin
     if (cpuregs_we == 1'b1) begin
       cpuregs[latched_rdst] <= cpuregs_wrdata;
     end
