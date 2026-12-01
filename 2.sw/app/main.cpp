@@ -1049,6 +1049,27 @@ static void ck_write(int e, const uint32_t *v, int n) {
    }
 }
 
+// every cryptokey entry cleared, all its words (#86): after a reboot or a
+// reset of the CPU alone the data plane still holds the sessions of the
+// firmware before, which this one does not know and would never expire.
+// The routes stay (#4 will restore them): an encrypt route to a cleared
+// entry drops on its zero key, until a new session takes that entry. A
+// DPE that does not drain (a port that takes no frame): cleared anyway,
+// under pause, as stale keys must not stay. A packet in flight may then
+// meet a half-cleared entry and go out under a partly cleared, weak key;
+// a valid bit per entry in the data plane would close that (#105)
+static void ck_reset(void) {
+   const uint32_t end  = ck_addr(0) + 4u * CK_WORDS * WG_ENTRIES;
+   bool           idle = false;
+   for (int k = 0; k < 3 && !idle; k++) idle = dpe_pause();
+   if (!idle) CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 1);  // dpe_pause() ended it
+   // word stores, also to the 16-bit words (ck_write's halves): the table
+   // keeps every byte (lkup_peer_table), so their upper halves clear too
+   for (uint32_t a = ck_addr(0); a < end; a += 4) CSR_AT(a) = 0;
+   dpe_resume();
+   if (!idle) uart_send("Cryptokeys: the DPE did not drain; cleared under pause all the same\r\n");
+}
+
 // R&D: shows the keys too (removed for the final product)
 void show_cryptokeys_entry(int i) {
    uint32_t v[CK_WORDS];
@@ -1840,6 +1861,7 @@ int main(void) {
    // work runs from the main loop (rtc_poll); whatever needs the time
    // before then finishes it first (rtc.h)
    rtc_boot();
+   ck_reset();  // first: the data plane must not run on old sessions (#86)
    init_network(&net_config);
    for (int k = 0; !nbr_reset(); k++) {
       if (k == 2) {

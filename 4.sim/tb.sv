@@ -51,6 +51,9 @@ module tb #(
    // USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"
    parameter int UART_TIMEOUT_LOG2 = 21,
    parameter bit UART_SOP_TEST     = 1'b0,
+   // #86: a cryptokey entry must not survive "reboot" (bfm_uart reboot_ck,
+   // needs the RTL CPU: VProc parks on reboot); the run ends after it
+   parameter bit UART_REBOOT_TEST  = 1'b0,
    // the UART's time base (top, uart.sv: clocks - 1 per tick; 79 = hardware),
    // which bfm_uart follows; MakefileVProc.mk sets 0, 80 times faster (a bit
    // in 8.68 clocks)
@@ -136,6 +139,7 @@ module tb #(
                end
                begin : test_done
                   @(posedge halt_req);
+                  if (UART_REBOOT_TEST) wait (bfm_uart.reboot_done);
                   $display("\n%t  TB  *** test done, run ends in %0d us ***", $time,
                            HALT_TAIL_US);
                   #(HALT_TAIL_US * 1us);
@@ -415,6 +419,7 @@ assign gmii[3].txd  = e4_txd;
       .BUS_STRESS_N (UART_BUS_STRESS_N),
       .CLI_MAILBOX  (WG_E2E),
       .CLI_PACE     (UART_CLI_PACE),
+      .REBOOT_TEST  (UART_REBOOT_TEST),
       .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 1 ms), before the end
    ) bfm_uart (
       .uart_rx  (uart_tx), //i

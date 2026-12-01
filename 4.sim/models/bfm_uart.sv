@@ -67,6 +67,7 @@ module bfm_uart #(
    // overflow: "input lost"); a line the user code marks unpaced goes at
    // full speed either way
    parameter bit CLI_PACE     = 1'b1,
+   parameter bit REBOOT_TEST  = 1'b0,  // #86: reboot_ck() after the neighbors
    parameter int FW_READY_US  = 30_000 // not booted by then: the neighbors anyway
 ) (
    input  logic  uart_rx,
@@ -360,6 +361,150 @@ module bfm_uart #(
                   $time, csr_hits, rx_q.size(), rdat);
    endtask: csr_read_once
 
+//- - - - - - - - - - - - - - - - - - -
+// #86: no cryptokey entry may survive a reboot. At the firmware's prompt, an
+// entry is set over the console (config cryptokeys: addresses, ports, ids,
+// both keys) and read back over the UART bus; then the console's "reboot".
+// Once the new boot has cleared the table (its last write: entry 63, word
+// 31), all 32 words of the entry must read back 0. LED1 cannot mark that
+// boot: a restart of the CPU alone leaves it on. Set over the console, as
+// a user would
+   localparam logic [31:0] CK_TABLE = soc_pkg::CSR_BASE + 32'h2000;  // 128 bytes an entry
+   localparam logic [31:0] CK_LAST  = CK_TABLE + 32'(128 * 63 + 4 * 31);
+   localparam int          CK_E     = 5;  // the entry set
+   localparam string       PROMPT   = "(wireguard-fpga)# ";  // main.cpp
+
+   int  prompts     = 0;  // the firmware's main prompts so far (receiver)
+   int  asks        = 0;  // its output ending in ": " or "# " so far (receiver)
+   time rx_t        = 0;  // the last byte's time (receiver)
+   int  ck_cleared  = 0;  // the CPU's writes of CK_LAST: one a boot
+   time ck_t        = 0;  // the last one's time
+   bit  reboot_done = 1'b0;  // reboot_ck() ended (tb: the run ends after it)
+
+   always @(posedge tb.dut.u_fabric.cpu.clk) begin
+      if (REBOOT_TEST && tb.dut.u_fabric.cpu.vld && tb.dut.u_fabric.cpu.rdy &&
+          tb.dut.u_fabric.cpu.we != '0 && tb.dut.u_fabric.cpu.addr == CK_LAST[31:2]) begin
+         ck_cleared++;
+         ck_t = $time;
+      end
+   end
+
+   // one console line and CR, at full speed (at most 46 bytes: the RX FIFO
+   // holds 64); then wait for the next prompt (main: the main one) and 30
+   // quiet bit times
+   task automatic cli_line (input string s, input bit main = 1'b0);
+      int n0, p0, us;
+      n0 = asks;
+      p0 = prompts;
+      for (int i = 0; i < s.len(); i++) send_char (.char(s[i]));
+      send_char (.char("\r"));
+      for (us = 0; us < 20_000; us++) begin
+         if ((main ? prompts > p0 : asks > n0) && $time - rx_t > 30 * BITIME_NS * 1ns) break;
+         #1us;
+      end
+   endtask: cli_line
+
+   // the entry's 32 words, read in one UART bus session (5.test/busr.UART.py:
+   // commands follow each other until EOP) into ck_rd; false: no answer. One
+   // session, one SOP: only that byte reaches the console's RX FIFO. The
+   // answers (4 data bytes, then their checksum with the address's) come in
+   // a row: the CPU, its bus held, adds no text among them; text it sent
+   // before comes first, text after the session after them
+   logic [31:0] ck_rd [32];
+
+   function automatic logic [31:0] ck_addr (input int w);
+      return CK_TABLE + 32'(128 * CK_E + 4 * w);
+   endfunction: ck_addr
+
+   // the 32 answers at rx_q[s ..], their checksums right
+   function automatic bit ck_answers (input int s);
+      logic [31:0] a;
+      logic [7:0]  sum;
+      for (int w = 0; w < 32; w++) begin
+         a   = ck_addr(w);
+         sum = '0;
+         for (int i = 0; i < 4; i++) sum += a[i*8 +: 8] + rx_q[s + 5*w + i];
+         if (rx_q[s + 5*w + 4] != sum) return 1'b0;
+      end
+      return 1'b1;
+   endfunction: ck_answers
+
+   task automatic ck_read (output bit ok);
+      logic [31:0] a;
+      ok = 1'b0;
+      rx_q.delete ();
+      send_char (.char(8'h12));  // SOP
+      for (int w = 0; w < 32; w++) begin
+         a = ck_addr(w);
+         send_char (.char(8'h0F));  // BUSR
+         for (int i=0; i<4; i++) send_char (.char(a[i*8 +: 8]));
+         #(60 * BITIME_NS * 1ns);   // the answer comes back meanwhile
+      end
+      send_char (.char(8'h14));  // EOP
+      // the answers, after the text in the TX FIFO before them
+      for (int t = 0; t < 1000 && !ok; t++) begin
+         #(10 * BITIME_NS * 1ns);
+         for (int s = 0; s + 160 <= rx_q.size() && !ok; s++) begin
+            if (ck_answers(s)) begin
+               ok = 1'b1;
+               for (int w = 0; w < 32; w++) begin
+                  for (int i = 0; i < 4; i++) ck_rd[w][i*8 +: 8] = rx_q[s + 5*w + i];
+               end
+            end
+         end
+      end
+   endtask: ck_read
+
+   task automatic reboot_ck ();
+      int    bad_clr, us;
+      bit    set_ok, rd_ok;
+      string cmd;
+      time   t_cmd;
+      // the entry, as config cryptokeys asks for it (Enter: kept, 0)
+      string lines[$] = '{"config cryptokeys", $sformatf("%0d", CK_E), "", "10.1.2.3", "1234",
+                          "12345678", "", "10.1.2.4", "4321", "9abcdef0",
+                          "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",  // bytes 1 .. 32
+                          "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=",  // 33 .. 64
+                          "y"};
+      bad_clr = 0;
+      for (us = 0; us < FW_READY_US && prompts == 0; us++) #1us;
+      foreach (lines[i]) cli_line (lines[i], i == lines.size() - 1);
+      ck_read (set_ok);
+      // the words set (words 10 and 18: key bytes 32 .. 29 and 64 .. 61);
+      // the MACs and counters stay 0
+      set_ok = set_ok && ck_rd[2] === 32'h0A01_0203 && ck_rd[3] === {10'b0, 6'(CK_E), 16'd1234} &&
+                       ck_rd[4] === 32'h1234_5678 && ck_rd[7] === 32'h0A01_0204 &&
+                       ck_rd[8] === 32'd4321 && ck_rd[9] === 32'h9ABC_DEF0 &&
+                       ck_rd[10] === 32'h201F_1E1D && ck_rd[18] === 32'h403F_3E3D;
+      for (int w = 10; w < 26; w++) if (ck_rd[w] === '0 || $isunknown(ck_rd[w])) set_ok = 1'b0;
+      if (!set_ok) begin
+         for (int w = 0; w < 32; w++) $display("%t UART_REBOOT_TEST: word %0d = %h", $time, w, ck_rd[w]);
+      end
+      cmd   = "reboot\r";
+      t_cmd = $time;
+      for (int i = 0; i < cmd.len(); i++) send_char (.char(cmd[i]));
+      // the new boot's clear (reboot() first waits for the flash)
+      for (us = 0; us < FW_READY_US && ck_cleared < 2; us++) #1us;
+      rd_ok = 1'b0;
+      if (ck_cleared >= 2) begin
+         ck_read (rd_ok);
+         for (int w = 0; w < 32 && rd_ok; w++) begin
+            if (ck_rd[w] !== '0) begin
+               bad_clr++;
+               $display("%t UART_REBOOT_TEST: word %0d = %h after the reboot, not 0", $time, w,
+                        ck_rd[w]);
+            end
+         end
+      end
+      if (set_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0)
+         $display("%t UART_REBOOT_TEST: PASS (entry %0d set, reboot, the table cleared %0t after the command, the entry read back 0)",
+                  $time, CK_E, ck_t - t_cmd);
+      else
+         $display("%t UART_REBOOT_TEST: FAIL (entry set and read back: %0d, table clears: %0d (want 2), read after: %0d, %0d words not 0)",
+                  $time, set_ok, ck_cleared, rd_ok, bad_clr);
+      reboot_done = 1'b1;
+   endtask: reboot_ck
+
 
 //- - - - - - - - - - - - - - - - - - -
 // The console for the VProc user code (CLI_MAILBOX; tb WG_E2E,
@@ -460,6 +605,7 @@ module bfm_uart #(
      end
      program_neighbors ();  // after the firmware's boot
      MemModelWrite (ROUTES_DONE_ADDR, 1, 4'hF);  // the UDP senders go
+     if (REBOOT_TEST) reboot_ck ();  // at the prompt, after the UDP test
      //send_string ("Mi nismo mehke koze\n");
 
      //__for Command parsing and dispatch test
@@ -534,8 +680,13 @@ module bfm_uart #(
          recv_line = "";
       end
       else if (recv_data != 8'h0D) begin
+         // a prompt: the main one, or any (": ", "# ")
+         if (recv_data == " " && recv_line.len() > 0 &&
+             (recv_line[recv_line.len()-1] == ":" || recv_line[recv_line.len()-1] == "#")) asks++;
          recv_line = {recv_line, string'(recv_data)};
+         if (recv_line == PROMPT) prompts++;
       end
+      rx_t = $time;
    if (debug) begin
       recv_data = 'X;
    end

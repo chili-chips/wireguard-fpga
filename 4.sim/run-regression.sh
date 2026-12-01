@@ -6,9 +6,10 @@
 # Regression, before a push (about 13.5 min at the default JOBS, 8 here: all of it
 # cosim-e2e, which starts first; about 34 min with JOBS=1): run-sanity.sh, then the other
 # block benches, the DPE throughput (perf: clocks per frame, a ceiling),
-# other simulators, and the co-simulation with the VProc CPU and under UART
-# bus stress (#61), a PCAP replay, and the end-to-end WireGuard test. Prints one line per
-# run, logs in logs/regression/; exits 1 if any run fails.
+# other simulators, and the co-simulation with the VProc CPU, under UART
+# bus stress (#61) and across a reboot (#86), a PCAP replay, and the end-to-end
+# WireGuard test. Prints one line per run, logs in logs/regression/; exits 1 if
+# any run fails.
 #
 # REGRESS_RINGS=1 also runs the TRNG bench on its ring-oscillator model
 # (+trng_rings=1, about 30 min more).
@@ -100,8 +101,9 @@ do_cosim() {  # name, the line that must appear, make variables
   make -f MakefileVProc.mk run $(own_run $n) "$@" > "$LOG/$n.log" 2>&1 && ok=1
   grep -a -q -i "All frames received" "$LOG/$n.log" || ok=0  # (PCAP: "all frames")
   [ -z "$want" ] || grep -a -q "$want" "$LOG/$n.log" || ok=0
-  ! grep -a -q -E "(UART_SOP_TEST|CHK_UART_BUS).*FAIL" "$LOG/$n.log" || ok=0
-  r=$(grep -a -i -E "All frames received|UART_SOP_TEST|UART_BUS_STRESS:|time limit" "$LOG/$n.log" | tail -1)
+  ! grep -a -q -E "(UART_SOP_TEST|UART_REBOOT_TEST|CHK_UART_BUS).*FAIL" "$LOG/$n.log" || ok=0
+  r=$(grep -a -i -E "All frames received|UART_SOP_TEST|UART_REBOOT_TEST|UART_BUS_STRESS:|time limit" \
+    "$LOG/$n.log" | tail -1)
   tidy $ok "$LOG/$n"
   result "$n" $ok $((SECONDS - t0)) "$*" "${r:-no result, see $LOG/$n.log}"
 }
@@ -109,8 +111,8 @@ do_cosim() {  # name, the line that must appear, make variables
 # the end-to-end WireGuard test (README.md "End-to-end WireGuard test"):
 # every check must print its PASS line
 E2E_CHECKS="0-config 0-net 2p-port 2d-default 1-handshake 4a-confirm-wait 2n-neighbor 2x-ingress 2a-peer-to-lan 4b-confirmed 2b-lan-to-peer
-  3-replay 5a-keepalive 4c-rekey-peer 4d-keep 5c-reject 4e-initiator 5b-rekey-time
-  7-keepalive-only 6-cookie 8-keepalive-confirms 9-input-lost"
+  3-replay 5a-keepalive 4c-rekey-peer 4d-keep 5d-prompt-guard 5c-reject 4e-initiator 5b-rekey-time
+  7-keepalive-only 6-cookie 8-keepalive-confirms 9-input-lost 10-net-change"
 do_e2e() {  # name, make variables
   local n=$1 t0=$SECONDS ok=0 r c
   shift
@@ -152,7 +154,7 @@ perf()   { job "$1" 1 do_perf "$@"; }
 # a run's seconds (JOBS=8, a fresh copy, 2026-11-30) until a pass times it
 # (.times): so the longest start first on a fresh copy too. Not listed: 30
 declare -A EST=([cosim-e2e]=800 [sanity]=340 [cosim-pcap]=300 [cosim-stress]=220
-  [cosim-vproc]=150 [dpe-switch]=80 [perf-enc]=80 [perf-dec]=70 [perf-mix]=50
+  [cosim-vproc]=150 [cosim-reboot]=620 [dpe-switch]=80 [perf-enc]=80 [perf-dec]=70 [perf-mix]=50
   [flash-janushdl]=40 [trng-janushdl]=35 [trng-rings]=2100)
 
 sanity
@@ -178,6 +180,9 @@ cosim cosim-vproc  "" CPU=vproc
 # the UART takes the bus while the firmware stores (#61): every write lands
 cosim cosim-stress "UART_BUS_STRESS: 4 bus writes, 0 data errors" CPU=rtl \
   USRSIMOPTS="-GUART_BUS_STRESS_N=4"
+# no cryptokey entry survives "reboot" (#86): 19 ms on the RTL CPU (VProc parks
+# on reboot), no waveform
+cosim cosim-reboot "UART_REBOOT_TEST: PASS" CPU=rtl TRACE=0 USRSIMOPTS="-GUART_REBOOT_TEST=1"
 # a PCAP replayed through the device to two receivers (usercode/VUserMainPcap.cpp,
 # the firmware on the rv32 ISS): routed to each receiver's MAC (#82), every frame in
 cosim cosim-pcap   "PCAP: all frames received" BUILD=ISS UDP_C=VUserMainPcap.cpp
