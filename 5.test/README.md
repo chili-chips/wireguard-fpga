@@ -35,7 +35,7 @@ Each node is a router: every Ethernet port is an interface of its own, with its 
 | eth2, the LAN | 192.168.10.1/24, host A 192.168.10.2 | 192.168.20.1/24, host B 192.168.20.2 |
 | The other side's LAN | 192.168.20.0/24 through the tunnel | 192.168.10.0/24 through the tunnel |
 
-> The topology picture above predates this addressing: it shows hosts A and B in one subnet, which a router does not join. Cable as in the table.
+WireGuard listens on eth1, UDP port 51820. The Wireshark analyzer in the picture listens on the tunnel cable through an Ethernet tap: it has no address and does not take part.
 
 Each host takes its node's eth2 address as its gateway to the other side, for example on Linux:
 
@@ -273,10 +273,10 @@ Host A finds its gateway's MAC by ARP (the left node answers for eth2's address)
 
 > **Blueprint, work in progress.** The image below is the target this test is heading for, not a result of the current build. The default DPE now has the WireGuard switch with the shared ChaCha20-Poly1305 core, but this capture has not been reproduced on the board. The procedure above is checked in simulation only ([End-to-end WireGuard test](../4.sim/README.md#end-to-end-wireguard-test)); the capture below was taken with the older addressing (one subnet for both hosts).
 
-The image shows the first encrypted packet (ICMP Echo Request) captured on the node 192.168.1.1.
+The image shows the first encrypted packet (ICMP Echo Request) captured between the two nodes (then by an analyzer at 192.168.1.1).
 
 <div align="center">
-  <img width="70%" alt="Blueprint (WIP): the first encrypted packet, an ICMP Echo Request, captured on node 192.168.1.1" src="../0.doc/Wireguard/wireguard_test_wireshark.png">
+  <img width="70%" alt="Blueprint (WIP): the first encrypted packet, an ICMP Echo Request, captured between the two nodes" src="../0.doc/Wireguard/wireguard_test_wireshark.png">
 </div>
 
 ## WireGuard Test Scripts

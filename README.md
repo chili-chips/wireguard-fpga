@@ -289,7 +289,7 @@ The last step drops the generated C++ class trees (`csr_hw.h`, `csr_cosim.h` and
 The details of the build process can be found in the [README.md](3.build/README.md) in the `3.build/` directory.
 
 ## Lab Test and Validation Setup
-The figure illustrates a test topology consisting of two remote hosts, A and B, connected in a VPN implemented using two WireGuard-FPGA nodes interconnected over a public network. An additional node in the public network is included to demonstrate traffic encryption. Detailed instructions for configuring the WireGuard-FPGA nodes are provided in [README.md](5.test/README.md) in the `5.test/` directory.
+The figure shows the test topology: hosts A and B, each on its own LAN subnet, connected in a VPN by two WireGuard-FPGA routers. The nodes' eth1 ports, cabled together, stand in for the public network and carry the WireGuard tunnel. A Wireshark analyzer on that cable shows that the traffic is encrypted. Detailed instructions for configuring the WireGuard-FPGA nodes are provided in [README.md](5.test/README.md) in the `5.test/` directory.
 
 <div align="center">
   <img width="70%" src="0.doc/Wireguard/wireguard-fpga-Test-Topology.png">
