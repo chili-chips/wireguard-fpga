@@ -40,7 +40,7 @@ Still open:
 - static keys are in the image ([#4](https://github.com/chili-chips/wireguard-fpga/issues/4))
 - firmware state bugs ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)-[#89](https://github.com/chili-chips/wireguard-fpga/issues/89))
 
-Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 68,848 of 72 KiB (93%), DMEM 40,796 of 56 KiB with the 4 KiB stack (71%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
+Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 68,848 of 80 KiB (84%), DMEM 40,796 of 48 KiB with the 4 KiB stack (83%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
 
 ## curve25519 (x25519) lib
 This component provides a minimal Curve25519 (X25519) implementation used for
@@ -372,10 +372,10 @@ The CPU runs from block RAM: IMEM (code and constants, the initial `.data`) and 
 
 | | Size | RAMB36 | Used (2026-11) |
 |---|---|---|---|
-| IMEM | 72 KiB | 18 | 68,848 B (93%) |
-| DMEM | 56 KiB | 14 | 40,796 B with the stack (71%) |
+| IMEM | 80 KiB | 20 | 68,848 B (84%) |
+| DMEM | 48 KiB | 12 | 40,796 B with the stack (83%) |
 
-The two were 64 KiB each until the code outgrew its half (#82 took it to 94%); the total stays 128 KiB, 32 RAMB36. Code is the tighter one: the next features (#4) add code more than data.
+The two were 64 KiB each until the code outgrew its half (#82 took it to 94%), then 72 and 56 KiB, then 80 and 48 KiB for #4; the total stays 128 KiB, 32 RAMB36. Code is the tighter one: the next features (#4) add code more than data.
 
 The deepest call path takes 2,736 B of the 4 KiB stack (each function's frame along its calls, from the disassembly): a `config cryptokeys` prompt waiting in `ask()` while `main_work` answers a handshake (X25519). Before `ask()` ran the main loop's work ([Console](#console)): 2,144 B.
 

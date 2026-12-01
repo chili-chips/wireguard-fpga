@@ -51,8 +51,8 @@
 //  is starting from 0x1000_0000, leaving 256MB for CODE and 256MB for DATA.
 //
 // The memory map (soc_pkg: IMEM_BYTES, DMEM_BYTES, DMEM_BASE; csr.rdl):
-//  0x0000_0000 - IMEM (72 KiB, its own port: up to 0x0001_1FFF)
-//  0x1000_0000 - DMEM (56 KiB: up to 0x1000_DFFF), the stack at its top
+//  0x0000_0000 - IMEM (80 KiB, its own port: up to 0x0001_3FFF)
+//  0x1000_0000 - DMEM (48 KiB: up to 0x1000_BFFF), the stack at its top
 //                (STACKADDR = DMEM_BASE + DMEM_BYTES = 0x1000_E000)
 //  0x2000_0000 - CSR
 // A memory decodes its address up to the next power of two of its size:

@@ -96,3 +96,6 @@ tb.stems
 
 # LintCrux: run-lintcrux.sh copies run-lint.verible here for Verible
 /1.hw/.rules.verible_lint
+
+# Python byte code
+__pycache__/

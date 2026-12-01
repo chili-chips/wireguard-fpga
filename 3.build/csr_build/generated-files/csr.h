@@ -12,12 +12,12 @@ extern "C" {
 
 // mem - wireguard::imem
 typedef struct __attribute__ ((__packed__)) {
-    uint32_t mem[18432];
+    uint32_t mem[20480];
 } wireguard__imem_t;
 
 // mem - wireguard::dmem
 typedef struct __attribute__ ((__packed__)) {
-    uint32_t mem[14336];
+    uint32_t mem[12288];
 } wireguard__dmem_t;
 
 // reg - csr::cpu_fifo::rx::data_31_0
@@ -1486,9 +1486,9 @@ typedef struct __attribute__ ((__packed__)) {
 // addrmap - wireguard
 typedef struct __attribute__ ((__packed__)) {
     wireguard__imem_t imem;
-    uint8_t RESERVED_12000_fffffff[0xffee000];
+    uint8_t RESERVED_14000_fffffff[0xffec000];
     wireguard__dmem_t dmem;
-    uint8_t RESERVED_1000e000_1fffffff[0xfff2000];
+    uint8_t RESERVED_1000c000_1fffffff[0xfff4000];
     csr_t csr;
 } wireguard_t;
 

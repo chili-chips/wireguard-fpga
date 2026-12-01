@@ -165,8 +165,8 @@ methodology ^TIMING-47 Warning: A False Path timing constraint is set between sy
 
 # IMEM and DMEM read in one clock by design (eduBOS5 fetch ignores imem_rdy,
 # soc_ram answers the next cycle): no output register in the block RAM
-# (user, 2026-11-26). With ram_decomp "power" (imem.sv, soc_ram.sv: 72 and
-# 56 KiB in 18 and 14 RAMB36) Vivado names the blocks mem_reg_bram_<n>, and
+# (user, 2026-11-26). With ram_decomp "power" (imem.sv, soc_ram.sv: 80 and
+# 48 KiB in 20 and 12 RAMB36) Vivado names the blocks mem_reg_bram_<n>, and
 # builds DMEM's byte writes in the block (no SYNTH-15 BWWE warning any more)
 methodology ^SYNTH-6 Warning: The timing for the instance (u_cpu/u_imem|u_dmem)/mem_reg_bram_[0-9]+, implemented as a RAM block
 

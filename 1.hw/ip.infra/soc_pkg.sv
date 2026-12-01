@@ -113,8 +113,8 @@ package soc_pkg;
   // (csr.rdl), and imem.INIT.py, imem.UART.py check the image against
   // IMEM_BYTES. Multiples of 4 KiB. Together 128 KiB (32 RAMB36): the code
   // outgrew 64 KiB, the data needs less (2.sw/README.md, "Memory")
-  localparam int                   IMEM_BYTES = 72 * 1024;               // 18 RAMB36
-  localparam int                   DMEM_BYTES = 56 * 1024;               // 14 RAMB36
+  localparam int                   IMEM_BYTES = 80 * 1024;               // 20 RAMB36
+  localparam int                   DMEM_BYTES = 48 * 1024;               // 12 RAMB36
   localparam int                   IMEM_WORDS = IMEM_BYTES / SOC_BYTES;
   localparam int                   DMEM_WORDS = DMEM_BYTES / SOC_BYTES;
 

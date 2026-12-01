@@ -45,8 +45,8 @@
 //   and muxing of data returned by the Slaves.
 //--------------------------------------------------------------------------
 // Address Decoding is as follows:
-//  0x1000_0000 - 0x1FFF_FFFF - DMEM (soc_pkg DMEM_BYTES, 56 KiB: the stack top at
-//                              DMEM_BASE + DMEM_BYTES, 0x1000_E000)
+//  0x1000_0000 - 0x1FFF_FFFF - DMEM (soc_pkg DMEM_BYTES, 48 KiB: the stack top at
+//                              DMEM_BASE + DMEM_BYTES, 0x1000_C000)
 //  0x2000_0000 - 0x3FFF_FFFF - CSR
 //
 //  This shows total allocation. Actual resources take much less: DMEM decodes
