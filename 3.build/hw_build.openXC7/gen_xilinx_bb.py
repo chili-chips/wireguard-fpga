@@ -8,10 +8,12 @@ for Yosys's SystemVerilog front end (read_slang: run-lint.sh, run-leq.sh).
 read_slang elaborates the whole hierarchy up front, so every primitive must be
 declared -- with its parameters, or every parameter the RTL sets is rejected.
 Blackboxes loaded into Yosys with read_verilog -lib carry no parameters into
-slang (povik/sv-elab#367 would change that), and Yosys's cells_sim.v does not
-pass slang's checks (parameters in specify blocks). So the declarations are
-taken from Yosys's own cells_xtra.v / cells_sim.v and reduced to header, ports
-and parameters.
+slang (povik/sv-elab#367 was closed unmerged). Since yosys#6512 (Yosys main
+f960e972) slang parses cells_sim.v / cells_xtra.v, and read with -v and
+--blackboxed-module they give the same netlist as these stubs, but one thing
+still fails (#84): a real-valued parameter default (PLLE2_BASE: 15 of them,
+STARTUPE2: SIM_CCLK_FREQ). So the declarations are taken from Yosys's own
+cells_xtra.v / cells_sim.v and reduced to header, ports and parameters.
 
 Two adjustments, both for upstream problems:
   * real-valued parameter defaults become strings -- sv-elab cannot pass a real
@@ -19,18 +21,20 @@ Two adjustments, both for upstream problems:
     leaves its own real-valued settings out under `define SYN_YOSYS_BUG.
   * IBUFDS_GTE2.CLKSWING_CFG defaults to "TRUE" in cells_xtra.v; Xilinx's
     unisims say 2'b11, and nextpnr aborts on "TRUE" ("Expecting numeric value").
+    Fixed on Yosys main after f960e972 (yosys#6498, #6562).
 
 usage: python3 gen_xilinx_bb.py <yosys datdir>/xilinx <out.sv> PRIMITIVE [...]
 """
 
-# FIXME: this whole script is a tool workaround (openPCIE #7); drop it once
-# read_slang can take cells_sim.v or sv-elab#367 is merged.
+# FIXME: this whole script is a tool workaround (openPCIE #7, #84); drop it once
+# read_slang takes a real-valued parameter default of a blackbox
+# (povik/sv-elab#282): then read the library with -v and --blackboxed-module.
 
 import re
 import sys
 
 # Defaults that Yosys's cells_xtra.v gets wrong (Vivado unisims are the reference)
-# FIXME: remove once Yosys fixes CLKSWING_CFG (openPCIE #5)
+# FIXME: remove once our openXC7 Yosys is past yosys#6562 (CLKSWING_CFG, openPCIE #5)
 DEFAULT_FIXES = {("IBUFDS_GTE2", "CLKSWING_CFG"): "2'b11"}
 
 
