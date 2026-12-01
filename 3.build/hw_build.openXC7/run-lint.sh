@@ -24,7 +24,11 @@
 #   iob        the same netlist and run-lint-iob.py: every data pin of top
 #              reaches its flop directly (input: pin to D; output: Q to pin
 #              and nothing else), so the flop can sit in the I/O tile
-#   slang     read_slang -Wextra: strict IEEE parse, second opinion
+#   slang      slang -Wextra: strict IEEE parse and elaboration, second
+#              opinion; every error is a finding. The chip view through
+#              read_slang (the synthesis front end), the simulation view
+#              through standalone slang: read_slang rejects simulation-only
+#              constructs ($value$plusargs, strings, reals, SVA action blocks)
 #   verible    Verible style rules (run-lint.verible) on our own RTL: our case
 #              rule -- signals and ports lower case, constants UPPER case --
 #              and Verible's defaults
@@ -57,8 +61,7 @@
 #
 # usage:  bash run-lint.sh [phase ...]    default: all phases
 #         VIEW=sim bash run-lint.sh        lint the simulation view (SIM_ONLY
-#                                          defined, # delays ignored by read_slang;
-#                                          default chip: SYNTHESIS)
+#                                          defined; default chip: SYNTHESIS)
 #         CPU=edubos5 bash run-lint.sh     lint with the other CPU (picorv32 or edubos5;
 #                                          default: the one top.filelist lists)
 #         LINT_TOPS="top ..." bash run-lint.sh   the tops the verilator, yosys
@@ -69,13 +72,14 @@
 # black boxes (gen_core_bb.py), as in run-leq.sh.
 #
 # A phase whose tool is not found is skipped. The tool commands can be
-# overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, PYTHON, VERIBLE,
+# overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, SLANG, PYTHON, VERIBLE,
 # VIVADO, GHDL, GHDL_YOSYS (+ GHDL_YOSYS_ARGS, default "-m ghdl"; default YOSYS) and
 # PYPELINEC (PipelineC's src/pypelinec, as for pypeline_build/build.py).
 # PYPELINE_TOP selects the Pypeline top (default: the shared encrypt/decrypt one).
 # read_slang is built into the openXC7 Yosys, a plugin in the OSS CAD Suite:
 # when YOSYS_ARGS is not set, it is "" if the Yosys has read_slang, else
-# "-m slang". The Xilinx primitives come from the Yosys
+# "-m slang". Standalone slang (SLANG, default slang) is in the OSS CAD Suite.
+# The Xilinx primitives come from the Yosys
 # library (yosys-config --datdir), as blackboxes (gen_xilinx_bb.py).
 #
 # external_lib (our fork of Alex Forencich's verilog-ethernet and
@@ -115,6 +119,7 @@ if [ -z "${YOSYS_ARGS+set}" ]; then
     YOSYS_ARGS="-m slang"
   fi
 fi
+SLANG=${SLANG:-slang}
 VERIBLE=${VERIBLE:-verible-verilog-lint}
 VIVADO=${VIVADO:-vivado}
 PART=xc7a200tfbg484-2
@@ -127,7 +132,7 @@ PYP_TOP=${PYPELINE_TOP:-chacha20poly1305_encrypt_decrypt_shared}
 VIEW=${VIEW:-chip}
 case $VIEW in
   chip) VL_DEFS="-DSYNTHESIS -DSYN_YOSYS_BUG"; SL_DEFS="-D SYNTHESIS -D SYN_YOSYS_BUG" ;;
-  sim)  VL_DEFS="-DSIM_ONLY -DSYN_YOSYS_BUG"; SL_DEFS="-D SIM_ONLY -D SYN_YOSYS_BUG --ignore-timing" ;;
+  sim)  VL_DEFS="-DSIM_ONLY -DSYN_YOSYS_BUG"; SL_DEFS="-D SIM_ONLY -D SYN_YOSYS_BUG" ;;
   *) echo "VIEW must be chip or sim, got \"$VIEW\""; exit 1 ;;
 esac
 
@@ -222,10 +227,18 @@ failed() {  # $1 phase, $2 reason, $3 its log (default $W/<phase>.log)
   echo "-- $1: FAILED, $2"
 }
 
-# after found: a tool that exits non-zero must have reported something (waived
-# or not); a non-zero exit with nothing to show is the tool failing
-exit_check() {  # $1 phase, $2 exit status
-  if [ "$2" -ne 0 ] && [ ! -s "$1.all" ]; then failed "$1" "exit $2, nothing reported"; fi
+# after found: a tool that exits non-zero must show why. By default the
+# findings left after the waivers must hold an error (Verilator's %Error, a
+# "file:line[:col]: error:" or GHDL's ":error:"): a waived warning never stands
+# for a failed run. "any" (Verible, which exits 1 on any rule violation, waived
+# or not): something must have been reported
+exit_check() {  # $1 phase, $2 exit status, $3 "any" (optional)
+  [ "$2" -eq 0 ] && return 0
+  if [ "${3:-}" = any ]; then
+    [ -s "$1.all" ] || failed "$1" "exit $2, nothing reported"
+  elif ! grep -q -E '^%Error|^error:|: ?error:' "$1.findings"; then
+    failed "$1" "exit $2, no unwaived error reported"
+  fi
 }
 
 run_tags() {
@@ -437,23 +450,42 @@ run_iob() {
   found iob < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' iob.out | sort -u)
 }
 
+# The chip view through read_slang, the front end that synthesizes it; the
+# simulation view through standalone slang, a full IEEE compiler: read_slang
+# rejects the SIM_ONLY constructs a synthesis front end has no use for
+# ($value$plusargs, dynamic strings, reals, SVA action blocks), and the
+# simulation view is never synthesized
 run_slang() {
-  have "$YOSYS" || { skip slang "$YOSYS not found"; return; }
   bb || { skip slang "no Xilinx stubs"; return; }
   local t rc=0
-  : > slang.log
-  for t in $TOPS; do
-    "$YOSYS" $YOSYS_ARGS -q -l slang.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
-        -Wextra bb.sv $(top_sv $t)" >/dev/null 2>&1 || rc=$?
-    cat slang.$t.log >> slang.log
-  done
-  # the yosys-slang plugin prints "file:line: Warning:", the built-in read_slang
-  # "file:line:col: warning:"; bring both to the second form so the waivers
-  # match either. Paths come relative to the work directory, after any ../
+  if [ $VIEW = sim ]; then
+    have "$SLANG" || { skip slang "$SLANG not found (standalone slang, OSS CAD Suite)"; return; }
+    for t in $TOPS; do
+      "$SLANG" -q --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC -Wextra \
+        bb.sv $(top_sv $t) > slang.$t.log 2>&1 || rc=$?
+    done
+  else
+    have "$YOSYS" || { skip slang "$YOSYS not found"; return; }
+    for t in $TOPS; do
+      "$YOSYS" $YOSYS_ARGS -q -l slang.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS \
+          --top $t -I $INC -Wextra bb.sv $(top_sv $t)" >/dev/null 2>&1 || rc=$?
+    done
+  fi
+  for t in $TOPS; do echo "-- top $t"; cat slang.$t.log; done > slang.log
+  # slang and the built-in read_slang print "file:line:col: warning:" and
+  # "error:"; the yosys-slang plugin "file:line: Warning:", read_slang's
+  # elaboration errors "file:line: ERROR:" (or "Error:"): bring all to the first
+  # form, so the waivers match either and every error is a finding. A Yosys
+  # ERROR with no source line is one too ("Design elaboration failed" only sums
+  # up the errors above it). Paths come relative to the work directory, after
+  # any ../. The stubs' and PicoRV32's warnings are not shown, their errors are
   found slang < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#;
                           s/^([^ :]+:[0-9]+): Warning:/\1:0: warning:/;
-                          s/^([^ :]+:[0-9]+): Error:/\1:0: error:/' slang.log |
-                  grep -E 'warning:|error:' | grep -v -E '^(bb\.sv|1\.hw/ip\.cpu/cpu\.PICORV32/)')
+                          s/^([^ :]+:[0-9]+): (Error|ERROR):/\1:0: error:/;
+                          /^ERROR: Design elaboration failed/d;
+                          s/^ERROR: /yosys: error: /' slang.log |
+                  grep -E '^([^ ]+: )?(warning|error):' |
+                  grep -v -E '^(bb\.sv|1\.hw/ip\.cpu/cpu\.PICORV32/[^ :]+):[0-9:]+ warning:')
   exit_check slang $rc
 }
 
@@ -464,7 +496,7 @@ run_verible() {
   local rc=$?
   [ $rc -le 1 ] || { failed verible "exit $rc"; return; }
   found verible < <(grep -E ':[0-9]+:[0-9]+' verible.log)
-  exit_check verible $rc
+  exit_check verible $rc any
 }
 
 # Pypeline VHDL, generated once into $W/pypeline for both ghdl phases

@@ -20,6 +20,7 @@ Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 20
 | Vivado | 2026.2 (Artix-7) | reference flow, Pypeline core synthesis | [AMD](https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vivado.html) |
 | openXC7 | main (2026-11-26): Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 1.0.0-396-g7077312a | open-source flow | [openXC7](https://github.com/openXC7) |
 | yosys-slang | OSS CAD Suite 2026-11-26 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
+| slang | 12.1.0 (OSS CAD Suite 2026-11-26) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
 | sv2v | 0.0.13 | `FRONTEND=sv2v` | [zachjs/sv2v](https://github.com/zachjs/sv2v) |
 | Verible | v0.0-4302-gc6b29d62 | format, lint | [chipsalliance/verible](https://github.com/chipsalliance/verible) |
 | Verilator | 5.055 devel (master `v5.054-420-g1b3f232f`, 2026-11-27; CI builds the same) | lint | [verilator.org](https://verilator.org) |

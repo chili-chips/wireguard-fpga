@@ -141,15 +141,11 @@ cdc CDC-6 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/speed_reg_reg\[1:0\]/C +u_eth_
 # glitch-free (CLK_SEL_TYPE SYNC: it waits for each clock's own low phase), so
 # an asynchronous select is its intended use (UG472)
 cdc CDC-13 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/mii_select_reg_reg/C +u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/CE[01]$
-# slang, VIEW=sim: the TRNG ring model (SIM_ONLY, never synthesized) has
-# delayed assignments in an always with a sensitivity list. always_comb takes
-# no delay, and always @* with a delay makes Verilator's scheduler grow
-# without bound (43 GB in 2 minutes)
-slang ^1\.hw/ip\.infra/trng/trng_bank\.sv:[0-9]+:[0-9]+: warning: non-edge sensitivity on a signal will be synthesized as @\* sensitivity$
-# verilator, VIEW=sim (Verilator v5.054-420 and later): the same model's
-# stage delays are in ps, which the lint's 1 ns precision truncates. Its
-# intended use: the rings run only with +trng_rings=1 and a 1 ps precision
-# (the TRNG bench), and trng_bank stops with $fatal at 1 ns
+# verilator, VIEW=sim (Verilator v5.054-420 and later): the TRNG ring model's
+# (SIM_ONLY, never synthesized) stage delays are in ps, which the lint's 1 ns
+# precision truncates. Its intended use: the rings run only with
+# +trng_rings=1 and a 1 ps precision (the TRNG bench), and trng_bank stops
+# with $fatal at 1 ns
 verilator ^%Warning-TIMEPRECTRUNC: 1\.hw/ip\.infra/trng/trng_bank\.sv:[0-9]+:[0-9]+: Time literal is not a multiple of time precision '1ns'$
 
 # check-timing and methodology (Vivado check_timing, report_methodology)

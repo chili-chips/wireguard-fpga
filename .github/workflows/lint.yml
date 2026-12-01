@@ -9,7 +9,8 @@
 # methodology phases need Vivado; the verible phase is gated in verible.yml.
 # Job pypeline-lint runs phases ghdl and ghdl-verilator on the Pypeline core.
 # The tools match the project's own runs (3.build/README.md, Tool versions):
-# OSS CAD Suite 2026-11-26 for Yosys with the yosys-slang plugin and GHDL, and
+# OSS CAD Suite 2026-11-26 for Yosys with the yosys-slang plugin, slang (the
+# simulation view's slang phase) and GHDL, and
 # Verilator built from master at VERILATOR_REV (cached), as its newer checks
 # are not in the suite yet.
 
