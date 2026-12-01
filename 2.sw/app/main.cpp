@@ -306,21 +306,26 @@ static uint8_t    debug_enabled = 0;
 
 #define DPE_PAUSE_TIMEOUT_MS 100
 
+// Set PAUSE and wait until the DPE holds no packet: true; false after
+// DPE_PAUSE_TIMEOUT_MS, PAUSE still set. Quiet: the caller reports
+static bool dpe_drain(void) {
+   CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 1);
+   uint32_t start = cycles();
+   while (!CSR_GET(dpe.fcr, CSR__DPE__FCR__IDLE)) {
+      if (cycles() - start > DPE_PAUSE_TIMEOUT_MS * CYCLES_PER_MS) return false;
+   }
+   return true;
+}
+
 // Pause the DPE and wait until it holds no packet (pause/drain), before a
 // table or wg_ip/wg_port write. An Ethernet port that does not send (no
 // link) back-pressures the DPE, so it may never drain: after
 // DPE_PAUSE_TIMEOUT_MS the pause ends and the caller writes nothing (false)
 bool dpe_pause(void) {
-   CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 1);
-   uint32_t start = cycles();
-   while (!CSR_GET(dpe.fcr, CSR__DPE__FCR__IDLE)) {
-      if (cycles() - start > DPE_PAUSE_TIMEOUT_MS * CYCLES_PER_MS) {
-         CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 0);
-         uart_send("Error: the data plane did not drain; nothing written.\r\n");
-         return false;
-      }
-   }
-   return true;
+   if (dpe_drain()) return true;
+   CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 0);
+   uart_send("Error: the data plane did not drain; nothing written.\r\n");
+   return false;
 }
 
 void dpe_resume(void) {
@@ -1049,25 +1054,33 @@ static void ck_write(int e, const uint32_t *v, int n) {
    }
 }
 
-// every cryptokey entry cleared, all its words (#86): after a reboot or a
-// reset of the CPU alone the data plane still holds the sessions of the
-// firmware before, which this one does not know and would never expire.
-// The routes stay (#4 will restore them): an encrypt route to a cleared
-// entry drops on its zero key, until a new session takes that entry. A
-// DPE that does not drain (a port that takes no frame): cleared anyway,
-// under pause, as stale keys must not stay. A packet in flight may then
-// meet a half-cleared entry and go out under a partly cleared, weak key;
-// a valid bit per entry in the data plane would close that (#105)
+// every encrypt route freed and every cryptokey entry cleared, all its
+// words (#86): after a reboot or a reset of the CPU alone the data plane
+// still holds the sessions of the firmware before, which this one does not
+// know and would never expire. An encrypt route would outlive them: once a
+// new session of another peer took its entry, that peer would get the
+// route's traffic. So the encrypt routes go first (valid 0, #4 will restore
+// them from flash), the plain routes stay. A DPE that does not drain in 3
+// tries (a port that takes no frame): cleared all the same, PAUSE held, as
+// stale keys must not stay; one console line. A packet in flight may then
+// meet a half-cleared entry and go out under a partly cleared, weak key; a
+// valid bit per entry in the data plane would close that (#105)
 static void ck_reset(void) {
    const uint32_t end  = ck_addr(0) + 4u * CK_WORDS * WG_ENTRIES;
    bool           idle = false;
-   for (int k = 0; k < 3 && !idle; k++) idle = dpe_pause();
-   if (!idle) CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 1);  // dpe_pause() ended it
+   for (int k = 0; k < 3 && !idle; k++) idle = dpe_drain();  // PAUSE stays set
+   for (int r = 0; r < WG_ROUTES; r++) {
+      if (CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT)) {
+         // dst and valid in one word, as config_routes writes them
+         CSR_REG32(routing_table.entry[r].dst) =
+            CSR_REG32(routing_table.entry[r].dst) & CSR__ROUTING_TABLE__ENTRY__DST__DST_bm;
+      }
+   }
    // word stores, also to the 16-bit words (ck_write's halves): the table
    // keeps every byte (lkup_peer_table), so their upper halves clear too
    for (uint32_t a = ck_addr(0); a < end; a += 4) CSR_AT(a) = 0;
    dpe_resume();
-   if (!idle) uart_send("Cryptokeys: the DPE did not drain; cleared under pause all the same\r\n");
+   if (!idle) uart_send("Boot: the data plane did not drain; cleared under pause all the same\r\n");
 }
 
 // R&D: shows the keys too (removed for the final product)

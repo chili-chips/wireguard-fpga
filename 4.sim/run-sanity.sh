@@ -18,6 +18,8 @@
 #                                CPU the bus back, with no CSR access meanwhile;
 #                                a UART read of a CSR must read it once
 #                                (tb.sv UART_SOP_TEST, set with -G)
+#   uart_bus                     a UART bus write lands once, also while the
+#                                CPU holds the bus, or answers its timeout
 #
 # Needs Verilator, python3, gcc and the RISC-V gcc (as the benches and
 # MakefileVProc.mk do). Run it in a local copy of the repo: the co-simulation
@@ -73,6 +75,7 @@ bench peer-table    lkup_peer_table
 bench egress        lkup_egress
 bench trng          trng
 bench flash-spi     flash_spi
+bench uart-bus      uart_bus
 
 cosim cosim-rtl-sop "UART_SOP_TEST: CSR read PASS" CPU=rtl \
   USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"

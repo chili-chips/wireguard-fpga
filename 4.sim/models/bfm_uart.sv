@@ -362,16 +362,21 @@ module bfm_uart #(
    endtask: csr_read_once
 
 //- - - - - - - - - - - - - - - - - - -
-// #86: no cryptokey entry may survive a reboot. At the firmware's prompt, an
-// entry is set over the console (config cryptokeys: addresses, ports, ids,
-// both keys) and read back over the UART bus; then the console's "reboot".
-// Once the new boot has cleared the table (its last write: entry 63, word
-// 31), all 32 words of the entry must read back 0. LED1 cannot mark that
-// boot: a restart of the CPU alone leaves it on. Set over the console, as
-// a user would
+// #86: no cryptokey entry and no encrypt route may survive a reboot. At the
+// firmware's prompt, an entry is set over the console (config cryptokeys:
+// addresses, ports, ids, both keys), and two routes (config routes): one
+// encrypt route to that entry, one plain; all read back over the UART bus.
+// Then the console's "reboot". Once the new boot has cleared the table (its
+// last write: entry 63, word 31), all 32 words of the entry must read back
+// 0, the encrypt route invalid, the plain one still valid. LED1 cannot mark
+// that boot: a restart of the CPU alone leaves it on. Set over the console,
+// as a user would
    localparam logic [31:0] CK_TABLE = soc_pkg::CSR_BASE + 32'h2000;  // 128 bytes an entry
    localparam logic [31:0] CK_LAST  = CK_TABLE + 32'(128 * 63 + 4 * 31);
    localparam int          CK_E     = 5;  // the entry set
+   localparam int          RT_ENC   = 10;  // its encrypt route
+   localparam int          RT_PLAIN = 11;  // a plain route
+   localparam int          CK_N     = 34;  // the words read: the entry's, then the routes' dst
    localparam string       PROMPT   = "(wireguard-fpga)# ";  // main.cpp
 
    int  prompts     = 0;  // the firmware's main prompts so far (receiver)
@@ -404,23 +409,26 @@ module bfm_uart #(
       end
    endtask: cli_line
 
-   // the entry's 32 words, read in one UART bus session (5.test/busr.UART.py:
-   // commands follow each other until EOP) into ck_rd; false: no answer. One
-   // session, one SOP: only that byte reaches the console's RX FIFO. The
-   // answers (4 data bytes, then their checksum with the address's) come in
-   // a row: the CPU, its bus held, adds no text among them; text it sent
-   // before comes first, text after the session after them
-   logic [31:0] ck_rd [32];
+   // the entry's 32 words and the two routes' dst words (valid: bit 8), read
+   // in one UART bus session (5.test/busr.UART.py: commands follow each other
+   // until EOP) into ck_rd; false: no answer. One session, one SOP: only that
+   // byte reaches the console's RX FIFO. The answers (4 data bytes, then
+   // their checksum with the address's) come in a row: the CPU, its bus
+   // held, adds no text among them; text it sent before comes first, text
+   // after the session after them
+   logic [31:0] ck_rd [CK_N];
 
    function automatic logic [31:0] ck_addr (input int w);
+      if (w == 32) return ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C);
+      if (w == 33) return ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C);
       return CK_TABLE + 32'(128 * CK_E + 4 * w);
    endfunction: ck_addr
 
-   // the 32 answers at rx_q[s ..], their checksums right
+   // the CK_N answers at rx_q[s ..], their checksums right
    function automatic bit ck_answers (input int s);
       logic [31:0] a;
       logic [7:0]  sum;
-      for (int w = 0; w < 32; w++) begin
+      for (int w = 0; w < CK_N; w++) begin
          a   = ck_addr(w);
          sum = '0;
          for (int i = 0; i < 4; i++) sum += a[i*8 +: 8] + rx_q[s + 5*w + i];
@@ -434,7 +442,7 @@ module bfm_uart #(
       ok = 1'b0;
       rx_q.delete ();
       send_char (.char(8'h12));  // SOP
-      for (int w = 0; w < 32; w++) begin
+      for (int w = 0; w < CK_N; w++) begin
          a = ck_addr(w);
          send_char (.char(8'h0F));  // BUSR
          for (int i=0; i<4; i++) send_char (.char(a[i*8 +: 8]));
@@ -444,10 +452,10 @@ module bfm_uart #(
       // the answers, after the text in the TX FIFO before them
       for (int t = 0; t < 1000 && !ok; t++) begin
          #(10 * BITIME_NS * 1ns);
-         for (int s = 0; s + 160 <= rx_q.size() && !ok; s++) begin
+         for (int s = 0; s + 5 * CK_N <= rx_q.size() && !ok; s++) begin
             if (ck_answers(s)) begin
                ok = 1'b1;
-               for (int w = 0; w < 32; w++) begin
+               for (int w = 0; w < CK_N; w++) begin
                   for (int i = 0; i < 4; i++) ck_rd[w][i*8 +: 8] = rx_q[s + 5*w + i];
                end
             end
@@ -466,10 +474,20 @@ module bfm_uart #(
                           "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=",  // bytes 1 .. 32
                           "ISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0A=",  // 33 .. 64
                           "y"};
+      // the routes, as config routes asks for them: IP, mask, peer index,
+      // encrypt, interface, gateway (Enter: kept, 0), valid (Enter: 1)
+      string enc[$]   = '{"config routes", $sformatf("%0d", RT_ENC), "10.8.8.0", "255.255.255.0",
+                          $sformatf("%0d", CK_E), "1", "1", "", ""};
+      string plain[$] = '{"config routes", $sformatf("%0d", RT_PLAIN), "10.9.9.0",
+                          "255.255.255.0", "0", "0", "3", "", ""};
+      bit    rt_ok;
       bad_clr = 0;
       for (us = 0; us < FW_READY_US && prompts == 0; us++) #1us;
       foreach (lines[i]) cli_line (lines[i], i == lines.size() - 1);
+      foreach (enc[i]) cli_line (enc[i], i == enc.size() - 1);
+      foreach (plain[i]) cli_line (plain[i], i == plain.size() - 1);
       ck_read (set_ok);
+      set_ok = set_ok && ck_rd[32][8] === 1'b1 && ck_rd[33][8] === 1'b1;  // both routes valid
       // the words set (words 10 and 18: key bytes 32 .. 29 and 64 .. 61);
       // the MACs and counters stay 0
       set_ok = set_ok && ck_rd[2] === 32'h0A01_0203 && ck_rd[3] === {10'b0, 6'(CK_E), 16'd1234} &&
@@ -478,7 +496,7 @@ module bfm_uart #(
                        ck_rd[10] === 32'h201F_1E1D && ck_rd[18] === 32'h403F_3E3D;
       for (int w = 10; w < 26; w++) if (ck_rd[w] === '0 || $isunknown(ck_rd[w])) set_ok = 1'b0;
       if (!set_ok) begin
-         for (int w = 0; w < 32; w++) $display("%t UART_REBOOT_TEST: word %0d = %h", $time, w, ck_rd[w]);
+         for (int w = 0; w < CK_N; w++) $display("%t UART_REBOOT_TEST: word %0d = %h", $time, w, ck_rd[w]);
       end
       cmd   = "reboot\r";
       t_cmd = $time;
@@ -486,8 +504,13 @@ module bfm_uart #(
       // the new boot's clear (reboot() first waits for the flash)
       for (us = 0; us < FW_READY_US && ck_cleared < 2; us++) #1us;
       rd_ok = 1'b0;
+      rt_ok = 1'b0;
       if (ck_cleared >= 2) begin
          ck_read (rd_ok);
+         // the encrypt route freed, the plain one kept
+         rt_ok = rd_ok && ck_rd[32][8] === 1'b0 && ck_rd[33][8] === 1'b1;
+         if (!rt_ok) $display("%t UART_REBOOT_TEST: route %0d dst %h, route %0d dst %h", $time,
+                              RT_ENC, ck_rd[32], RT_PLAIN, ck_rd[33]);
          for (int w = 0; w < 32 && rd_ok; w++) begin
             if (ck_rd[w] !== '0) begin
                bad_clr++;
@@ -496,12 +519,12 @@ module bfm_uart #(
             end
          end
       end
-      if (set_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0)
-         $display("%t UART_REBOOT_TEST: PASS (entry %0d set, reboot, the table cleared %0t after the command, the entry read back 0)",
-                  $time, CK_E, ck_t - t_cmd);
+      if (set_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok)
+         $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d set, reboot, the table cleared %0t after the command: the entry read back 0, the encrypt route invalid, the plain one valid)",
+                  $time, CK_E, RT_ENC, RT_PLAIN, ck_t - t_cmd);
       else
-         $display("%t UART_REBOOT_TEST: FAIL (entry set and read back: %0d, table clears: %0d (want 2), read after: %0d, %0d words not 0)",
-                  $time, set_ok, ck_cleared, rd_ok, bad_clr);
+         $display("%t UART_REBOOT_TEST: FAIL (entry and routes set and read back: %0d, table clears: %0d (want 2), read after: %0d, %0d words not 0, routes after: %0d)",
+                  $time, set_ok, ck_cleared, rd_ok, bad_clr, rt_ok);
       reboot_done = 1'b1;
    endtask: reboot_ck
 

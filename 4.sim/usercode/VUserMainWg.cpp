@@ -269,15 +269,16 @@ static struct {
     int          pool_free;
     uint32_t     nb[4];  // the LAN host's neighbor entry: ip, MAC 47:32, 31:0, valid
     int          clock_ready;  // the clock's boot flash work done, no mark in flight (rtc.c)
-    int          ck_also;      // an entry past 8 read too (0: none)
+    int          ck_also;      // an entry past 9 read too (0: none)
 } hal;
 
 #define CK(e, w) ((uint32_t)CSR_REG32(cryptokey_table.entry[e].w))
 extern "C" void wg_e2e_hook(void) {
     if (!hal.pending) return;
     for (int e = 1; e < WG_ENTRIES; e++) {
-        // the test uses the first entries of the pool, and ck_also
-        if (e > 8 && e != hal.ck_also) continue;
+        // entries 1..9, as before #88 (its loop read up to entry 9, then broke):
+        // the checks use the first entries of the pool; and ck_also (10-net-change)
+        if (e > 9 && e != hal.ck_also) continue;
         ck_entry_t *k = &hal.ck[e];
         k->local_mac_hi = CK(e, local_mac_47_32);
         k->local_mac_lo = CK(e, local_mac_31_0);

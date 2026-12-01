@@ -103,7 +103,9 @@ CHECKSUM = ADDR[7:0] + ADDR[15:8] + ADDR[23:16] + ADDR[31:24] + DATA[7:0] + DATA
 
 ![UARTBUSR](../0.doc/Wireguard/uart_busr.png)
 
-The `C_BUSW` command is used for writing data to the bus. Upon receiving `C_BUSW`, the UART FSM expects a 4-byte address and a 4-byte data word to be written to the specified address. After that, it responds with a checksum calculated in the same way as in the `BUSR` procedure.
+The `C_BUSW` command is used for writing data to the bus. Upon receiving `C_BUSW`, the UART FSM expects a 4-byte address and a 4-byte data word to be written to the specified address. After the write-enable byte it holds the write on the bus until ready (the CPU may hold the bus for a moment), then responds with a checksum calculated in the same way as in the `BUSR` procedure. No ready within the timeout: `C_TOUT`, nothing written.
+
+`C_TOUT` (`0x07`) ends the session (the bus goes back to the CPU; send no `C_EOP` after it). Besides the timeout, it answers at once an address that is neither DMEM nor CSR (`soc_pkg` `is_dmem`, `is_csr`, as `soc_fabric` decodes it): `C_BUSW` after the write-enable byte, nothing written; `C_BUSR` instead of the data. The host waits for each answer before it sends the next byte: bytes that come while the UART waits for the bus are dropped. A `C_BUSW` checksum of `0x07` cannot be told from `C_TOUT`; read the word back to be sure (`5.test/busw.UART.py` says so). A `C_BUSR` answer can: `C_TOUT` comes alone, the data with four more bytes. Changing the protocol to remove this would break existing hosts, so it stays.
 
 ![UARTBUSW](../0.doc/Wireguard/uart_busw.png)
 

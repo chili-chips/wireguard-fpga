@@ -61,6 +61,7 @@ JanusHDL: 0.21.0, run 2026-11-23 without `+define+SYNTHESIS`. "—": not tried. 
 | `lkup_egress` | PASS (26 s) | no: `csr_pkg.sv` ([#45](https://github.com/chili-chips/wireguard-fpga/issues/45)); then the `'1` default ([#57](https://github.com/chili-chips/wireguard-fpga/issues/57)) | PASS (5 s) |
 | `lkup_peer_table` | PASS (16 s) | no: `csr_pkg.sv` ([#45](https://github.com/chili-chips/wireguard-fpga/issues/45)); then the `'1` default ([#57](https://github.com/chili-chips/wireguard-fpga/issues/57)) | PASS (15 s) |
 | `flash_spi` (and `rtc`, #30) | PASS (40 s) | no: `csr_pkg.sv` | PASS (35 s) |
+| `uart_bus` (UART bus writes and reads: `uart`, `soc_fabric`) | PASS (2 s) | no: `csr_pkg.sv` | — |
 | `trng` (#2) | PASS (51 s; `+trng_rings=1` 2,103 s) | PASS (7 s) | PASS (28 s) |
 | `pcap_reader_writer` | PASS (10 s) | runs | PASS (5 s) |
 | `gmii2gmii_test` | runs (25 s) | no: compiles all of `top.filelist` (`csr_pkg.sv`) | runs (6 s) |

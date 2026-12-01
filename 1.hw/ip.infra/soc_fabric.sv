@@ -84,10 +84,11 @@ module soc_fabric
   assign grant_we   = cpu_ack ? cpu.we   : uart.we;
   assign grant_wdat = cpu_ack ? cpu.wdat : uart.wdat;
 
-  //a request is valid from the UART, or from the CPU while the UART does not
-  //have the bus: a waiting CPU request must not reach a peripheral with the
-  //UART's address (#61)
-  assign grant_vld  = uart.vld | cpu.vld & ~uart_busy;
+  //a request is valid from whoever has the bus: the UART once uart_busy, else
+  //the CPU. A waiting CPU request must not reach a peripheral with the UART's
+  //address (#61), nor a UART request before its grant: its rdy is gated by
+  //uart_busy, so the UART would repeat it (a write twice)
+  assign grant_vld  = uart.vld & uart_busy | cpu_ack;
 
   assign dmem.addr  = grant_addr;
   assign dmem.we    = grant_we;
@@ -140,8 +141,8 @@ module soc_fabric
     else begin
       uart_busy <= uart_busy
       // once started, UART keeps the bus while it holds vld (SOP to EOP, or
-      // its timeout); a read waits for its rdy, a write is one clock (DMEM and
-      // the CSR take it at once), and vld drops only bytes later, so nothing
+      // its timeout); a read or write waits for its rdy (DMEM and the CSR take
+      // a write at once), and vld drops only bytes later, so nothing
       // is in flight then. Not "no rdy yet | uart.vld": that
       // held the bus until a rdy after vld dropped, which only came while
       // the CSR answered the UART's half-built address every clock

@@ -111,7 +111,7 @@ module uart
     T_STATES_BUSW_WAIT_DATA2,
     T_STATES_BUSW_WAIT_DATA3,
     T_STATES_BUSW_WAIT_WE,
-    T_STATES_BUSW_CHECKSUM,
+    T_STATES_BUSW_WAIT_RDY,     // the write on the bus until its rdy
     T_STATES_BUSW_DONE,
     T_STATES_BUSR_WAIT_ADDR0,
     T_STATES_BUSR_WAIT_ADDR1,
@@ -1024,7 +1024,15 @@ module uart
           r_next.bus_we   = uart_rx_data[3:0];
           r_next.checksum = r.checksum + uart_rx_data;
           r_next.timeout  = '0;
-          r_next.state    = T_STATES_BUSW_CHECKSUM;
+          r_next.state    = T_STATES_BUSW_WAIT_RDY;
+          // neither DMEM nor CSR (the fabric's decode): no rdy would ever
+          // come, so C_TOUT at once, nothing written, the session ended
+          if (!is_dmem(r.bus_addr) && !is_csr(r.bus_addr)) begin
+            r_next.bus_we        = '0;
+            r_next.uart_tx_data  = C_TOUT;
+            r_next.uart_tx_valid = 1'b1;
+            r_next.state         = T_STATES_TIMEOUT;
+          end
         end
         else if (r.timeout[TIMEOUT_LOG2] == 1'b1) begin
           r_next.uart_tx_data  = C_TOUT;
@@ -1036,11 +1044,27 @@ module uart
         end
       end
 
-      T_STATES_BUSW_CHECKSUM: begin
-        r_next.bus_we        = '0;
-        r_next.uart_tx_data  = r.checksum;
-        r_next.uart_tx_valid = 1'b1;
-        r_next.state         = T_STATES_BUSW_DONE;
+      // the write held until its rdy: the fabric grants the UART only once
+      // the CPU drops vld, so a write of one clock could miss the grant and
+      // be lost with its checksum still sent. No rdy in the timeout: C_TOUT,
+      // nothing written, the bus freed. No strobes: nothing to write.
+      // A byte in this wait (or BUSR_WAIT_DATA's) is dropped: the host waits for the answer
+      T_STATES_BUSW_WAIT_RDY: begin
+        if ((bus.rdy == 1'b1) || (r.bus_we == '0)) begin
+          r_next.bus_we        = '0;
+          r_next.uart_tx_data  = r.checksum;
+          r_next.uart_tx_valid = 1'b1;
+          r_next.state         = T_STATES_BUSW_DONE;
+        end
+        else if (r.timeout[TIMEOUT_LOG2] == 1'b1) begin
+          r_next.bus_we        = '0;
+          r_next.uart_tx_data  = C_TOUT;
+          r_next.uart_tx_valid = 1'b1;
+          r_next.state         = T_STATES_TIMEOUT;
+        end
+        else if (tick_1us == 1'b1) begin
+          r_next.timeout = r.timeout + 22'd1;
+        end
       end
 
       T_STATES_BUSW_DONE: begin
@@ -1110,6 +1134,12 @@ module uart
           // read); a CSR at once, so it sees one read (its read side effects)
           if (is_dmem(r_next.bus_addr)) begin
             r_next.state = T_STATES_BUSR_SETUP;
+          end
+          // neither DMEM nor CSR: as BUSW, C_TOUT at once, the session ended
+          else if (!is_csr(r_next.bus_addr)) begin
+            r_next.uart_tx_data  = C_TOUT;
+            r_next.uart_tx_valid = 1'b1;
+            r_next.state         = T_STATES_TIMEOUT;
           end
         end
         else if (r.timeout[TIMEOUT_LOG2] == 1'b1) begin

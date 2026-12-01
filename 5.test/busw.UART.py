@@ -6,13 +6,14 @@
 import textwrap
 import serial
 import struct
+import sys
 import time
 
 C_SOP  = 0x12                           # Enter special mode
 C_EOP  = 0x14                           # Exit special mode
 C_IMPR = 0x05                           # Enter IMEM programming mode
 C_ACK  = 0x06                           # ACK for IMEM programming mode
-C_TOUT = 0x07                           # Timeout in IMEM programming mode
+C_TOUT = 0x07                           # Timeout, or a bus address neither DMEM nor CSR: the session ends
 C_BUSW = 0x0E                           # Enter DMEM/CSR write data mode
 C_BUSR = 0x0F                           # Enter DMEM/CSR read data mode
 C_IMWR = 0x1A                           # Enter IMEM write-single-instruction mode
@@ -23,7 +24,7 @@ ComPort.baudrate = 115200               # set Baud rate to 115200, fixed on FPGA
 ComPort.bytesize = serial.EIGHTBITS     # Number of data bits = 8
 ComPort.parity   = serial.PARITY_NONE   # No parity
 ComPort.stopbits = serial.STOPBITS_ONE  # Number of Stop bits = 1
-ComPort.timeout  = 1
+ComPort.timeout  = 3                   # s: above the UART's 2.1 s bus timeout
 
 ot = ComPort.write(struct.pack('B', int(C_SOP)))         #Send C_SOP to FPGA
 print("SOP:   ", hex(C_SOP))
@@ -62,8 +63,25 @@ checksum = 0x48 + 0x00 + 0x00 + 0x20 + 0x00 + 0x03 + 0x00 + 0x00 + 0x0F;
 checksum = int(checksum & 0xFF)
 print("ECS:   ", hex(checksum))
 
+# The answer: the checksum once the write is done, or C_TOUT (nothing written,
+# the session over: no bus ready within the UART's 2.1 s timeout, or an address
+# neither DMEM nor CSR). Send nothing before it: bytes meanwhile are dropped.
+# A checksum of 0x07 reads as C_TOUT: then the answer cannot tell them apart
+# (read the word back with busr.UART.py)
 it1 = (ComPort.read(1))                                  #Receive checksum from FPGA
-print(f"RCS:    {hex(int.from_bytes(it1, byteorder='big'))}")
+if len(it1) == 0:
+    ComPort.close()
+    sys.exit("Error: no answer within 3 s")
+rcs = it1[0]
+print(f"RCS:    {hex(rcs)}")
+if rcs == C_TOUT and checksum != C_TOUT:
+    ComPort.close()
+    sys.exit("Error: C_TOUT, nothing written: no bus ready within 2.1 s, or an address "
+             "neither DMEM nor CSR. The session is over (no EOP sent)")
+if rcs != checksum:
+    print("Error: checksum mismatch")
+if checksum == C_TOUT:
+    print("Note: checksum 0x07 equals C_TOUT; read the word back to be sure it landed")
 
 ot = ComPort.write(struct.pack('B', int(C_EOP)))         #Send C_EOP to FPGA
 print("EOP:   ", hex(C_EOP))
