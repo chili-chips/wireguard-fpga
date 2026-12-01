@@ -36,6 +36,16 @@ static uint8_t xfer(uint8_t b) {
     return (uint8_t)RDL_FIELD(s, CSR__FLASH__STATUS__DATA);
 }
 
+// four bytes back to back (csr.flash.tx4, #4): w's 7:0 first; the four read,
+// the first in 7:0. SCK runs on between them: a read streams at the SPI
+// clock, one CPU access per four bytes, not per byte
+static uint32_t xfer4(uint32_t w) {
+    CSR_REG32(flash.tx4) = w;
+    while (CSR_REG32(flash.status) & CSR__FLASH__STATUS__BUSY_bm) {
+    }
+    return CSR_REG32(flash.rx4);
+}
+
 static int fresh;  // deselected since this firmware started
 
 // chip select: every command starts here. The first time after a reset,
@@ -128,7 +138,15 @@ uint32_t flash_id(void) { return id; }
 void flash_read(uint32_t addr, uint8_t *buf, uint32_t n) {
     sel(1);
     cmd_addr(CMD_READ, addr);
-    for (uint32_t i = 0; i < n; i++) buf[i] = xfer(0);
+    uint32_t i = 0;
+    for (; i + 4 <= n; i += 4) {  // four at a time, the rest a byte at a time
+        uint32_t w = xfer4(0);
+        buf[i]     = (uint8_t)w;
+        buf[i + 1] = (uint8_t)(w >> 8);
+        buf[i + 2] = (uint8_t)(w >> 16);
+        buf[i + 3] = (uint8_t)(w >> 24);
+    }
+    for (; i < n; i++) buf[i] = xfer(0);
     sel(0);
 }
 

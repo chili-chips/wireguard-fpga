@@ -607,6 +607,8 @@ void rtc_ensure(void) {
     while (phase != P_READY) boot_step();
 }
 
+void rtc_flash_late(void) { w_late = 1; }
+
 int rtc_flash_wait(void) {
     rtc_ensure();
     while (st.writing) mark_step();

@@ -84,8 +84,21 @@ int memcmp(const void *s1, const void *s2, size_t len) {
 
 #endif  // VPROC
 
+// Word stores where aligned, 4 times fewer than byte stores: the boot wipes
+// the session layer's 32 KB (wg_session_init) before the data plane is up.
+// may_alias: the words may overlay objects of any type
+typedef uint32_t __attribute__((may_alias)) wipe_word_t;
+
 void bare_wipe(void *p, size_t n) {
    volatile uint8_t *v = (volatile uint8_t *)p;
+   while (n && ((uintptr_t)v & 3u)) {
+      *v++ = 0;
+      n--;
+   }
+   volatile wipe_word_t *w = (volatile wipe_word_t *)v;
+   for (; n >= 4; n -= 4)
+      *w++ = 0;
+   v = (volatile uint8_t *)w;
    while (n--)
       *v++ = 0;
 }

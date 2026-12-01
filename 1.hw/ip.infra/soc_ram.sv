@@ -75,7 +75,7 @@ module soc_ram
   // Vivado (this branch): ram_decomp "power" builds a depth that is not a power
   // of two from wide, shallow blocks (1K x 36 a RAMB36), one per 4 KiB; its
   // default, a 1- or 2-bit wide column per block, takes the next power of two
-  // (18K x 32: 32 RAMB36, not 18). Yosys (above) picks the 18 by cost
+  // (DMEM, 12K x 32: 16 RAMB36, not 12). Yosys (above) picks the 12 by cost
   (* ram_decomp = "power" *)
   soc_data_t mem[NUM_WORDS]  /* synthesis syn_ramstyle = "block_ram" */;
   //soc_data_t mem [NUM_WORDS] /* synthesis syn_ramstyle = "distributed_ram" */;

@@ -94,16 +94,20 @@ typedef struct {
     uint8_t        used;
     uint8_t        pub[WG_KEY_LEN];
     uint8_t        psk[WG_KEY_LEN];
-    uint8_t        ss[WG_KEY_LEN];          // wg_static_static with our key (zeros: none yet)
+    uint8_t        ss[WG_KEY_LEN];          // wg_static_static with our key, once ss_ok
+    uint8_t        ss_ok;       // ss computed: on first use (a handshake), not at wg key or add
     uint8_t        last_ts[WG_TAI64N_LEN];  // newest initiation accepted from it
     wg_endpoint_t  ep;          // the last authenticated source, or as configured
     uint8_t        has_ep;
+    wg_endpoint_t  cfg_ep;      // the endpoint as configured (wg peer add): what save keeps (#4)
+    uint8_t        cfg_has_ep;
     uint8_t        live;        // cur has keys: its routes send through it
     wg_keypair_t   cur;         // the routes point at cur.entry (zero keys: no session)
     wg_keypair_t   next;        // the new session before the switch
     wg_old_t       prev;        // the old one after it
     uint8_t        hs;          // its handshake pool slot + 1 (0: none), our initiation
-    wg_cookie_t    cookie;      // its cookie for our mac2, our last mac1 to it
+    wg_cookie_t    cookie;      // its cookie for our mac2, our last mac1 to it (peer_cookie)
+    uint8_t        cookie_ok;   // cookie set up (its key: one BLAKE2s): on first use, not at add
     // the timers (#80, wg_session_timers), on the current session
     uint16_t       tm;          // WG_TM_* flags
     uint16_t       keepalive;   // persistent keepalive interval, s (0: off)
@@ -189,13 +193,22 @@ int      wg_replay_update(uint64_t *cnt, uint64_t *win, uint64_t c);
 
 // ---- set-up ----
 void wg_session_init(void);                      // no key, no peers
+// our key pair from the private key (one X25519: the public key). Each
+// peer's static-static DH is computed on its first use (a handshake), not
+// here: no X25519 per peer
 void wg_set_private(const uint8_t priv[WG_KEY_LEN]);
+// our key pair as saved (#4, config.c): no X25519 at all, the public key
+// taken as it is (the record's CRC vouches for it)
+void wg_set_identity(const uint8_t priv[WG_KEY_LEN], const uint8_t pub[WG_KEY_LEN]);
 int  wg_has_private(void);
 const wg_identity_t *wg_identity(void);
 // add a peer (psk NULL: none, ep NULL: learn it from its first handshake):
 // its number 1 .. 63, or -1 (ourselves, already there, no free peer or
-// entry). It takes its current entry from the pool
+// entry). It takes its current entry from the pool; no X25519
 int  wg_peer_add(const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep);
+// the same at number n (a saved configuration keeps the numbers its routes
+// name): n, or -1 (n not 1 .. 63 or taken, or as wg_peer_add)
+int  wg_peer_add_at(int n, const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep);
 // 0 or -1: its routes to entry 0 (no keys: dropped), its entries cleared
 int  wg_peer_remove(int n);
 const wg_peer_t *wg_peer(int n);                 // NULL when not used

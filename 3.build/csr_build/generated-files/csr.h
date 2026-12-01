@@ -12,7 +12,7 @@ extern "C" {
 
 // mem - wireguard::imem
 typedef struct __attribute__ ((__packed__)) {
-    uint32_t mem[20480];
+    uint32_t mem[24576];
 } wireguard__imem_t;
 
 // mem - wireguard::dmem
@@ -825,11 +825,37 @@ typedef union {
     uint32_t w;
 } csr__flash__status_t;
 
+// reg - csr::flash::tx4
+#define CSR__FLASH__TX4__DATA_bm 0xffffffff
+#define CSR__FLASH__TX4__DATA_bp 0
+#define CSR__FLASH__TX4__DATA_bw 32
+#define CSR__FLASH__TX4__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t data :32;
+    } f;
+    uint32_t w;
+} csr__flash__tx4_t;
+
+// reg - csr::flash::rx4
+#define CSR__FLASH__RX4__DATA_bm 0xffffffff
+#define CSR__FLASH__RX4__DATA_bp 0
+#define CSR__FLASH__RX4__DATA_bw 32
+#define CSR__FLASH__RX4__DATA_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t data :32;
+    } f;
+    uint32_t w;
+} csr__flash__rx4_t;
+
 // regfile - csr::flash
 typedef struct __attribute__ ((__packed__)) {
     csr__flash__ctrl_t ctrl;
     csr__flash__tx_t tx;
     csr__flash__status_t status;
+    csr__flash__tx4_t tx4;
+    csr__flash__rx4_t rx4;
 } csr__flash_t;
 
 // reg - csr::dpe_drops::l2
@@ -1473,7 +1499,7 @@ typedef struct __attribute__ ((__packed__)) {
     csr__rtc_t rtc;
     uint8_t RESERVED_11c_13f[0x24];
     csr__flash_t flash;
-    uint8_t RESERVED_14c_15f[0x14];
+    uint8_t RESERVED_154_15f[0xc];
     csr__dpe_drops_t dpe_drops;
     csr__eth_ip_t eth_ip[4];
     uint8_t RESERVED_180_7ff[0x680];
@@ -1486,7 +1512,7 @@ typedef struct __attribute__ ((__packed__)) {
 // addrmap - wireguard
 typedef struct __attribute__ ((__packed__)) {
     wireguard__imem_t imem;
-    uint8_t RESERVED_14000_fffffff[0xffec000];
+    uint8_t RESERVED_18000_fffffff[0xffe8000];
     wireguard__dmem_t dmem;
     uint8_t RESERVED_1000c000_1fffffff[0xfff4000];
     csr_t csr;

@@ -68,6 +68,10 @@ void rtc_poll(void);
 // for a timed-out erase or program: before another use of the flash (CLI
 // flash id, reboot). 1: the flash idle; 0: still busy, leave it alone
 int  rtc_flash_wait(void);
+// Another user of the flash (config.c) timed out on an erase or program
+// that may still run: no write of the clock's starts until a status read
+// says the flash is done (as after a timeout of its own)
+void rtc_flash_late(void);
 // The timestamps (rtc_now_tai64n) stay below the last mark written (#89),
 // written meaning read back from the flash as written, so a reboot never
 // starts below them: a mark write that fails is tried again every

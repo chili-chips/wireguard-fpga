@@ -57,6 +57,7 @@
 #include "wg_session.h"
 #include "flash.h"
 #include "rtc.h"
+#include "config.h"
 
 //--------------------------------------------------------------------------
 // Stack scrub: crypto code leaves keys and intermediate values in its stack
@@ -472,7 +473,7 @@ static void send_ifc(uint32_t v) {
 //--------------------------------------------------------------------------
 
 enum {
-   F_DEC,     // decimal, bits bp up of word w, hi is the mask: lo .. hi
+   F_DEC,     // decimal, bits bp up of word w, lo .. hi (its bits: fmask(hi))
    F_IFC,     // as F_DEC, shown with its ports: send_ifc
    F_PEER,    // as F_DEC, a routing table peer index: shows its WireGuard peer
    F_IP,      // IPv4 address, word w (ip_word)
@@ -527,6 +528,13 @@ static const cli_field_t rt_fields[] = {
    {"Valid",                 " (0/1: 0 frees the entry)",                  3, F_DEC,  8, 0, 0, 1},
 };
 #define RT_WORDS  5  // the words of a routing table entry
+
+// a field's bits (F_DEC and the like): hi with every bit below its top one
+// set, so that hi itself is the largest value taken (lo .. hi)
+static uint32_t fmask(uint32_t hi) {
+   for (int k = 1; k < 32; k <<= 1) hi |= hi >> k;
+   return hi;
+}
 
 // the neighbor table entry: ip, mac (2 words), valid (1: valid, 2: pending,
 // asked for); then the firmware's port and age (s; of a valid one)
@@ -583,7 +591,7 @@ static void csr_read_words(uint32_t a, uint32_t *v, int n) {
 // WireGuard peer). entry: the routing table entry (F_PEER)
 static void send_field(const cli_field_t *f, const uint32_t *v, int entry, bool prompt) {
    const uint32_t *p = v + f->w;
-   uint32_t        x = (*p >> f->bp) & f->hi;
+   uint32_t        x = (*p >> f->bp) & fmask(f->hi);
    uint8_t         b[6];
    switch (f->fmt) {
       case F_IP:
@@ -681,9 +689,9 @@ static void edit_fields(const cli_field_t *f, int n, uint32_t *v, char *buf) {
             str_parse_hex(buf, p, 0, 0xFFFFFFFF);
             break;
          default: {  // F_DEC, F_IFC, F_PEER
-            uint32_t x = (*p >> f->bp) & f->hi;
+            uint32_t m = fmask(f->hi), x = (*p >> f->bp) & m;
             str_parse_uint32(buf, &x, f->lo, f->hi);
-            *p = (*p & ~((uint32_t)f->hi << f->bp)) | (x << f->bp);
+            *p = (*p & ~(m << f->bp)) | (x << f->bp);
          }
       }
    }
@@ -896,6 +904,7 @@ void config_network(net_config_t* config) {
       uart_send("Network configuration not updated: the DPE did not drain.\r\n");
       return;
    }
+   cfg_changed(0);
    uart_send("Network configuration updated.\r\n");
    if (net_wg_ip(config) == 0) uart_send("  (WireGuard's port has no IP address)\r\n");
    // a port whose address, mask or MAC changed: a gratuitous ARP; neighbors
@@ -933,6 +942,37 @@ void show_routes(void) {
    }
 }
 
+// Routing table entry e := v (RT_WORDS, as rt_fields), the caller holding
+// the pause. wg: the WireGuard peer of an encrypt route (its peer_idx then
+// follows that peer's sessions, #85: its current entry now), 0: none
+// (peer_idx as in v). config routes (rt_write) and a saved configuration
+// (#4, under its own pause: cfg_hw_routes_begin) write through here
+static void rt_words(int e, const uint32_t v[RT_WORDS], int wg) {
+   const wg_peer_t *wp = wg ? wg_peer(wg) : NULL;
+   uint32_t hw_idx = wp ? wp->cur.entry : RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
+   uint32_t encrypt = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
+   CSR_REG32(routing_table.entry[e].ip) = v[0];
+   CSR_REG32(routing_table.entry[e].mask) = v[1];
+   // peer_idx and encrypt in one word write: a byte store reaches every lane on
+   // this bus, and the DUMMY switch's table ignores byte enables
+   CSR_REG32(routing_table.entry[e].peer_idx) =
+      CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX, hw_idx) |
+      CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, encrypt);
+   CSR_REG32(routing_table.entry[e].gateway) = v[4];
+   // dst and valid in one word, last: the entry takes part with all its fields
+   CSR_REG32(routing_table.entry[e].dst) =
+      v[3] & (CSR__ROUTING_TABLE__ENTRY__DST__DST_bm | CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm);
+   wg_route_set(e, wp ? wg : 0);
+}
+
+// rt_words with the DPE paused for it. False: it did not drain, nothing written
+static bool rt_write(int e, const uint32_t v[RT_WORDS], int wg) {
+   if (!dpe_pause()) return false;
+   rt_words(e, v, wg);
+   dpe_resume();
+   return true;
+}
+
 // The prompts run with the DPE running; it pauses only for the writes
 void config_routes(void) {
    char     buf[UART_RXBUF_SIZE];
@@ -952,28 +992,64 @@ void config_routes(void) {
    uint32_t peer_idx = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
    uint32_t encrypt  = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
 
-   // Update routing table entry
-   const wg_peer_t* wp = encrypt ? wg_peer((int)peer_idx) : NULL;
-   uint32_t hw_idx = wp ? wp->cur.entry : peer_idx;
-   if (!dpe_pause()) return;
-   CSR_REG32(routing_table.entry[e].ip) = v[0];
-   CSR_REG32(routing_table.entry[e].mask) = v[1];
-   // peer_idx and encrypt in one word write: a byte store reaches every lane on
-   // this bus, and the DUMMY switch's table ignores byte enables
-   CSR_REG32(routing_table.entry[e].peer_idx) =
-      CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX, hw_idx) |
-      CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, encrypt);
-   CSR_REG32(routing_table.entry[e].gateway) = v[4];
-   // dst and valid in one word, last: the entry takes part with all its fields
-   CSR_REG32(routing_table.entry[e].dst) =
-      v[3] & (CSR__ROUTING_TABLE__ENTRY__DST__DST_bm | CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm);
-   dpe_resume();
-   wg_route_set((int)e, wp ? (int)peer_idx : 0);
+   if (!rt_write((int)e, v, (encrypt && wg_peer((int)peer_idx)) ? (int)peer_idx : 0)) return;
+   cfg_changed(0);
 
    uart_send("Routing table entry updated.\r\n");
 
    show_routes_entry((int)e);
 }
+
+// ---- the saved configuration's routes (config.h) ----
+
+extern "C" int cfg_hw_route_get(int r, cfg_route_t *rt) {
+   uint32_t v[RT_WORDS];
+   rt_read(r, v);
+   rt->ip      = v[0];
+   rt->mask    = v[1];
+   rt->peer    = (uint8_t)RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
+   rt->encrypt = (uint8_t)RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
+   rt->dst     = (uint8_t)RDL_FIELD(v[3], CSR__ROUTING_TABLE__ENTRY__DST__DST);
+   rt->valid   = (uint8_t)RDL_FIELD(v[3], CSR__ROUTING_TABLE__ENTRY__DST__VALID);
+   rt->gw      = v[4];
+   return rt->valid;
+}
+
+// The saved routes (cfg_boot): PAUSE set and held until cfg_hw_routes_end,
+// every route invalid. A DPE that does not drain in 3 tries: all the same,
+// PAUSE held, as ck_reset (the routes must be the saved ones); cfg_boot's
+// caller says so in one line
+extern "C" int cfg_hw_routes_begin(void) {
+   bool idle = false;
+   for (int k = 0; k < 3 && !idle; k++) idle = dpe_drain();  // PAUSE stays set
+   for (int r = 0; r < WG_ROUTES; r++) {
+      // dst and valid in one word, as rt_words
+      CSR_REG32(routing_table.entry[r].dst) =
+         CSR_REG32(routing_table.entry[r].dst) & CSR__ROUTING_TABLE__ENTRY__DST__DST_bm;
+      wg_route_set(r, 0);
+   }
+   return idle ? 0 : -1;
+}
+
+// under cfg_hw_routes_begin's pause: no drain of its own. An encrypt route
+// to no WireGuard peer (peer 0, or one not there) is a drop route: entry 0,
+// whose keys are zero (the encryptor drops), never a route in clear
+extern "C" int cfg_hw_route_put(int r, const cfg_route_t *rt) {
+   uint32_t v[RT_WORDS];
+   bool     missing = rt->encrypt && rt->peer && !wg_peer(rt->peer);
+   uint32_t peer    = rt->encrypt && !wg_peer(rt->peer) ? 0 : rt->peer;
+   v[0] = rt->ip;
+   v[1] = rt->mask;
+   v[2] = CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX, peer) |
+          CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, rt->encrypt);
+   v[3] = CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__DST__DST, rt->dst) |
+          CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__DST__VALID, rt->valid);
+   v[4] = rt->gw;
+   rt_words(r, v, rt->encrypt ? (int)peer : 0);
+   return missing ? -1 : 0;
+}
+
+extern "C" void cfg_hw_routes_end(void) { dpe_resume(); }
 
 // ---- neighbor table ----
 
@@ -1054,26 +1130,32 @@ static void ck_write(int e, const uint32_t *v, int n) {
    }
 }
 
-// every encrypt route freed and every cryptokey entry cleared, all its
-// words (#86): after a reboot or a reset of the CPU alone the data plane
-// still holds the sessions of the firmware before, which this one does not
-// know and would never expire. An encrypt route would outlive them: once a
-// new session of another peer took its entry, that peer would get the
-// route's traffic. So the encrypt routes go first (valid 0, #4 will restore
-// them from flash), the plain routes stay. A DPE that does not drain in 3
-// tries (a port that takes no frame): cleared all the same, PAUSE held, as
-// stale keys must not stay; one console line. A packet in flight may then
-// meet a half-cleared entry and go out under a partly cleared, weak key; a
-// valid bit per entry in the data plane would close that (#105)
+// Every cryptokey entry cleared, all its words, and every encrypt route
+// made a drop route (#86): after a reboot or a reset of the CPU alone the
+// data plane still holds the sessions of the firmware before, which this one
+// does not know and would never expire. An encrypt route would outlive them:
+// once a new session of another peer took its entry, that peer would get the
+// route's traffic. So each encrypt route is pointed at entry 0 first, which
+// has no keys (the encryptor drops), and stays valid: made invalid, its
+// traffic would take a plain or default route in clear when no saved
+// configuration loads (#4; one that loads then sets the routes as saved,
+// cfg_boot). The plain routes stay. A DPE that does not drain in 3 tries (a
+// port that takes no frame): cleared all the same, PAUSE held, as stale keys
+// must not stay; one console line. A packet in flight may then meet a
+// half-cleared entry and go out under a partly cleared, weak key; a valid
+// bit per entry in the data plane would close that (#105)
 static void ck_reset(void) {
    const uint32_t end  = ck_addr(0) + 4u * CK_WORDS * WG_ENTRIES;
    bool           idle = false;
    for (int k = 0; k < 3 && !idle; k++) idle = dpe_drain();  // PAUSE stays set
    for (int r = 0; r < WG_ROUTES; r++) {
       if (CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT)) {
-         // dst and valid in one word, as config_routes writes them
-         CSR_REG32(routing_table.entry[r].dst) =
-            CSR_REG32(routing_table.entry[r].dst) & CSR__ROUTING_TABLE__ENTRY__DST__DST_bm;
+         // still valid, encrypt, on entry 0 (no keys: the encryptor drops):
+         // invalid, its traffic would take a plain or default route in clear
+         // when no saved configuration loads. peer_idx and encrypt in one
+         // word write, as rt_words
+         CSR_REG32(routing_table.entry[r].peer_idx) =
+            CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, 1);
       }
    }
    // word stores, also to the 16-bit words (ck_write's halves): the table
@@ -1329,8 +1411,8 @@ static void wg_cli_key(void) {
    char    buf[UART_RXBUF_SIZE];
    uint8_t priv[32];
    ask("  Private key, base64 (Enter: make a new one): ", buf);
-   bool ok = true;
-   if (is_empty(buf)) {
+   bool ok = true, made = is_empty(buf);
+   if (made) {
       random_32bytes(priv);
    } else {
       ok = base64_key(buf, priv);
@@ -1341,6 +1423,11 @@ static void wg_cli_key(void) {
    if (!ok) {
       uart_send("  Not a base64 key (44 characters).\r\n");
       return;
+   }
+   cfg_changed(1);
+   if (made) {
+      uart_send("  Made from the on-chip TRNG (entropy not yet measured on hardware); "
+                "for production import a key from `wg genkey`.\r\n");
    }
    uart_send("  Public key: ");
    send_base64(wg_identity()->pub);
@@ -1391,6 +1478,7 @@ static void wg_cli_peer_add(void) {
       if (n < 0) {
          err = "  Not added: the table is full, or the key is ours or there already.\r\n";
       } else {
+         cfg_changed(0);
          uart_send("  Peer ");
          send_dec_s((uint32_t)n, " added.\r\n");
       }
@@ -1487,6 +1575,7 @@ static void wg_cli_keepalive(void) {
    if (n < 0) return;
    ask("  Persistent keepalive, s (0 = off, up to 65535): ", buf);
    bool ok = str_parse_uint32(buf, &s, 0, 0xFFFF) && wg_peer_set_keepalive(n, (uint16_t)s) == 0;
+   if (ok) cfg_changed(0);
    uart_send(ok ? "  Set.\r\n" : "  Not set.\r\n");
 }
 
@@ -1528,6 +1617,7 @@ static void wg_cli_show(void) {
    uart_send("WireGuard:\r\n  Public key: ");
    if (wg_has_private()) {
       send_base64(wg_identity()->pub);
+      uart_send(cfg_state()->key_saved ? " (saved)" : " (not saved)");
    } else {
       uart_send("none (wg key)");
    }
@@ -1641,7 +1731,117 @@ static void flash_cli_id(void) {
    uart_send("\r\n");
 }
 
+// ---- the configuration in the flash (#4, config.h) ----
+
+static const char *cfg_err(int r) {
+   return r == CFG_E_NOFLASH ? "no flash answers"
+        : r == CFG_E_BUSY    ? "the flash is busy"
+        : r == CFG_E_ERASE   ? "an erase did not take (write-protected?)"
+        : r == CFG_E_TIMEOUT ? "the flash did not finish an erase or program in time"
+        : r == CFG_E_PROGRAM ? "a page did not read back as written (write-protected?)"
+                             : "the configuration changed while it was written";
+}
+
+// " copy B, sequence 7, 940 bytes"
+static void cfg_send_copy(int k, uint32_t seq, uint32_t len) {
+   uart_send(k ? " copy B, sequence " : " copy A, sequence ");
+   send_dec_s(seq, ", ");
+   send_dec_s(len, " bytes");
+}
+
+// save: the running configuration to the flash (blocks the main loop,
+// 0.5 s, 1.8 s at most, as clock set)
+static void cmd_save(const char *) {
+   cfg_saved_t s;
+   // a valid copy this boot did not load (the flash was busy, a newer
+   // format): asked first, it is the copy kept so far
+   if (cfg_unloaded()) {
+      char buf[UART_RXBUF_SIZE];
+      ask("  A saved configuration exists that was not loaded (show config); overwrite? (y/n) [n]: ", buf);
+      if (!is_yes(buf)) return;
+   }
+   int r = cfg_save(&net_config, &s);
+   if (r != CFG_OK) {
+      uart_send("Save failed: ");
+      uart_send(cfg_err(r));
+      uart_send(" (the previous copy stays).\r\n");
+      return;
+   }
+   uart_send("Saved:");
+   cfg_send_copy(s.copy, s.seq, s.len);
+   uart_send(".\r\n");
+   if (s.dropped) {
+      uart_send("  Saved as drop routes (entry 0): ");
+      send_dec_s((uint32_t)s.dropped, " hand-made encrypt route(s): no WireGuard peer (a "
+                 "config cryptokeys entry is not saved).\r\n");
+   }
+}
+
+// show config: where the running configuration came from, unsaved changes,
+// and both copies as they are now
+// why the defaults run (cfg_state()->source)
+static const char *cfg_why(int source) {
+   return source == CFG_SRC_EMPTY   ? "no saved configuration"
+        : source == CFG_SRC_DAMAGED ? "both copies damaged"
+        : source == CFG_SRC_NEWER   ? "saved by a newer firmware (its format not read)"
+        : source == CFG_SRC_NOFLASH ? "no flash answers"
+        : source == CFG_SRC_BUSY    ? "the flash was busy at boot"
+                                    : "not read";
+}
+
+static void cmd_show_config(const char *) {
+   const cfg_state_t *s = cfg_state();
+   cfg_copy_t         c[2];
+   uart_send("Configuration: ");
+   if (s->source == CFG_SRC_FLASH) {
+      uart_send("from the flash,");
+      cfg_send_copy(s->copy, s->seq, s->len);
+      if (s->net_bad) uart_send(" (its network not valid: the defaults)");
+      if (s->skipped) {
+         uart_send(", ");
+         send_dec_s((uint32_t)s->skipped, " items not applied");
+      }
+   } else {
+      uart_send("the defaults, ");
+      uart_send(cfg_why(s->source));
+   }
+   uart_send(s->unsaved ? "\r\n  Unsaved changes: yes\r\n" : "\r\n  Unsaved changes: no\r\n");
+   if (!rtc_flash_wait() || flash_busy() || flash_init() != 0) {
+      uart_send("  Copies: not read (no flash, or busy).\r\n");
+      return;
+   }
+   cfg_copies(c);
+   for (int k = 0; k < 2; k++) {
+      static const char *const st[] = {"empty", "valid", "damaged (header)", "damaged (payload)",
+                                       "a newer format"};
+      uart_send(k ? "  Copy B: " : "  Copy A: ");
+      uart_send(st[c[k].state]);
+      if (c[k].state != CFG_COPY_EMPTY && c[k].state != CFG_COPY_BADHDR) {
+         uart_send(", sequence ");
+         send_dec_s(c[k].seq, ", ");
+         send_dec_s(c[k].len, " bytes");
+      }
+      uart_send("\r\n");
+   }
+}
+
+// erase config: both copies; the running configuration stays until reboot
+static void cmd_erase_config(const char *) {
+   char buf[UART_RXBUF_SIZE];
+   ask("  Erase the saved configuration, both copies? (y/n) [n]: ", buf);
+   if (!is_yes(buf)) return;
+   int r = cfg_erase();
+   if (r != CFG_OK) {
+      uart_send("Erase failed: ");
+      uart_send(cfg_err(r));
+      uart_send(".\r\n");
+   } else {
+      uart_send("Erased: no saved configuration; the running configuration stays until reboot.\r\n");
+   }
+}
+
 void reboot() {
+   if (cfg_state()->unsaved) uart_send("Unsaved configuration changes are lost (save first).\r\n");
    rtc_flash_wait();  // a restart of the CPU alone does not stop the flash
 #ifdef VPROC
    // Co-simulation: no restart, park the VProc node
@@ -1676,7 +1876,13 @@ static void cmd_reboot(const char *)          { reboot(); }
 
 static void cmd_wg_peer_remove(const char *) {
    int n = wg_cli_entry();
-   if (n > 0) uart_send(wg_peer_remove(n) == 0 ? "  Removed.\r\n" : "  Not removed.\r\n");
+   if (n <= 0) return;
+   if (wg_peer_remove(n) != 0) {
+      uart_send("  Not removed.\r\n");
+      return;
+   }
+   cfg_changed(0);
+   uart_send("  Removed.\r\n");
 }
 
 static void cmd_debug(const char *) {
@@ -1717,6 +1923,9 @@ static const struct {
    {"clock",                 "Show the clock, its flash mark, boots",           cmd_clock},
    {"clock set <unix>",      "Set the clock (Unix seconds; only forward)",      clock_set},
    {"flash id",              "Read the configuration flash's JEDEC ID",         cmd_flash_id},
+   {"save",                  "Save the configuration to the flash",             cmd_save},
+   {"show config",           "Where the configuration came from, the copies",   cmd_show_config},
+   {"erase config",          "Erase the saved configuration (both copies)",     cmd_erase_config},
    {"debug",                 "Toggle debug mode",                               cmd_debug},
    {"reboot",                "Reboot the system",                               cmd_reboot},
    {"help",                  "Show this help message",                          cmd_help},
@@ -1875,6 +2084,10 @@ int main(void) {
    // before then finishes it first (rtc.h)
    rtc_boot();
    ck_reset();  // first: the data plane must not run on old sessions (#86)
+   wg_session_init();
+   // the saved configuration (#4): our key pair, the peers, the routes, the
+   // network (else the defaults: no key, no peers, the routes as they are)
+   cfg_boot(&net_config);
    init_network(&net_config);
    for (int k = 0; !nbr_reset(); k++) {
       if (k == 2) {
@@ -1884,7 +2097,6 @@ int main(void) {
    }
    CSR_RMW(gpio, CSR__GPIO__LED1, 1);  // booted: LED1 on (the benches wait for it)
    garp_ports(0xF);    // each port's address and MAC, to its neighbors
-   wg_session_init();  // no key yet: wg key
 
    // a simulation bench (csr.hw_cfg.sim) skips the banner
    const bool sim = CSR_GET(hw_cfg, CSR__HW_CFG__SIM) != 0;
@@ -1899,13 +2111,28 @@ int main(void) {
       uart_send("\r\n   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
       uart_send("==========================================\r\n");
    }
+   {
+      const cfg_state_t *c = cfg_state();
+      if (c->source == CFG_SRC_FLASH) {
+         uart_send("Configuration: from the flash,");
+         cfg_send_copy(c->copy, c->seq, c->len);
+         uart_send(c->net_bad || c->skipped ? " (not all of it applied: show config)\r\n" : "\r\n");
+         if (c->nodrain) uart_send("Configuration: the data plane did not drain; routes written under pause all the same\r\n");
+      } else if (c->source == CFG_SRC_EMPTY) {
+         uart_send("No saved configuration: defaults (show config, save)\r\n");
+      } else {
+         uart_send("Configuration not loaded, ");
+         uart_send(cfg_why(c->source));
+         uart_send(": defaults (show config)\r\n");
+      }
+   }
    show_network(&net_config);
 
    // CLI prompt
    if (!sim) uart_send("\r\nType 'help' to display commands.\r\n");
    uart_prompt(PROMPT);
 
-   stack_scrub();  // the start-up key generation
+   stack_scrub();  // the boot's key bytes (the saved configuration, cfg_boot)
    while (1) {
       main_work();
 

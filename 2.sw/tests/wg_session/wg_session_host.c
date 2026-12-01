@@ -562,6 +562,41 @@ int main(void) {
         uint8_t zero_pub[32] = {0};
         check("a low-order key: static-static refused, zeros",
               wg_static_static(&peer, zero_pub, ss) == -1 && ss[0] == 0 && ss[31] == 0);
+
+        // #4: the static-static on first use, not at wg key or wg peer add
+        // (a boot restoring 63 peers does no X25519)
+        uint8_t k2[32];
+        key(k2, 0x11);
+        dh0 = x_dh; pub0 = x_pub;
+        wg_set_private(k2);
+        check("wg key: one X25519 (our public key), no static-static",
+              x_dh == dh0 && x_pub - pub0 == 1 && !wg_peer(1)->ss_ok);
+        wg_set_private(dev_priv);
+        dh0 = x_dh; pub0 = x_pub;
+        int n9 = wg_peer_add_at(9, other.pub, NULL, &src);
+        check("wg_peer_add_at: at its number, no X25519, no cookie key yet (BLAKE2s), the configured endpoint kept",
+              n9 == 9 && wg_peer(9) && x_dh == dh0 && x_pub == pub0 && !wg_peer(9)->ss_ok && !wg_peer(9)->cookie_ok &&
+              wg_peer(9)->cfg_has_ep && memcmp(&wg_peer(9)->cfg_ep, &src, sizeof(src)) == 0);
+        check("wg_peer_add_at: a taken number, 0, 64, a key twice refused",
+              wg_peer_add_at(9, peer.pub, NULL, NULL) == -1 && wg_peer_add_at(0, peer.pub, NULL, NULL) == -1 &&
+              wg_peer_add_at(64, peer.pub, NULL, NULL) == -1 && wg_peer_add_at(10, other.pub, NULL, NULL) == -1);
+        PEER_INIT(0x8032);
+        dh0 = x_dh; pub0 = x_pub;
+        check("after wg key: the first initiation computes the static-static once (4 X25519 + 1)",
+              RX(m1) == 0 && x_dh - dh0 == 4 && x_pub - pub0 == 1 && wg_peer(1)->ss_ok);
+        // wg_set_identity: the saved key pair, no X25519; a handshake to it works
+        dh0 = x_dh; pub0 = x_pub;
+        uint8_t pub_saved[32];
+        memcpy(pub_saved, dev_pub, 32);
+        wg_set_identity(dev_priv, pub_saved);
+        check("wg_set_identity: no X25519, the public key as given",
+              x_dh == dh0 && x_pub == pub0 && memcmp(wg_identity()->pub, pub_saved, 32) == 0 &&
+              wg_has_private() && !wg_peer(1)->ss_ok);
+        rtc_host_advance_ms(REKEY_TIMEOUT_MS);
+        PEER_INIT(0x8033);
+        check("... a peer's initiation to it answered (mac1 key, static-static)", RX(m1) == 0 &&
+              out_len == WG_MSG_RESP_LEN);
+        check("... removed again", wg_peer_remove(9) == 0);
 #undef PEER_INIT
 #undef RX
     }

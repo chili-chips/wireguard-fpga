@@ -26,9 +26,11 @@ CPU              = vproc
 # verilator, or janushdl (jhdl, 0.21 or later): it loads the same DPI-C
 # models as a shared library (--sv-lib) and compiles the HDL at each run
 SIM              = verilator
-# the firmware's data plane is up about 1 ms after reset (its booted bit,
-# csr.gpio.led1; the flash work comes after the prompt, in the background),
-# after which bfm_uart writes the neighbors: the UDP tests end at about 1.3 ms
+# the firmware's data plane is up 2.2 ms after reset with an empty flash, 4.3 ms
+# with a typical saved configuration (its booted bit, csr.gpio.led1; the
+# clock's flash work comes after the prompt, in the background), after which
+# bfm_uart writes the neighbors and the UDP tests end. A full configuration
+# (63 peers, 64 routes) boots in 26 ms (4.sim/README.md, "Preload test")
 TIMEOUTUS        = 50000
 DISABLE_SIM_CTRL = 1
 # BUILD=ISS only. 1: bus credit and no fetch/load wait states (as openPCIE),
@@ -41,6 +43,11 @@ ISS_BUS_CREDIT   = 1
 # console output costs little simulated time. The firmware drives the real
 # UART registers either way.
 UART_TICK_CLKS ?= 0
+# the flash's SCK in simulation, clocks per half period: 2, 20 MHz (the
+# least flash_spi takes; the hardware's 4: 10 MHz), so the boot's read of a
+# saved configuration and the clock's flash work cost less simulated time.
+# The firmware drives the real controller either way
+FLASH_HALF_CLKS ?= 2
 # 0: no waveform (no wave.fst; the run is faster)
 TRACE            = 1
 # 1: the end-to-end WireGuard test (README.md "End-to-end WireGuard test"):
@@ -51,6 +58,10 @@ TRACE            = 1
 # own defaults then
 WG_E2E           = 0
 WG_TIME_SCALE    = 20000
+# the configuration flash's contents at time 0 (tb.sv FLASH_INIT_FILE): a
+# $readmemh image, such as 2.sw/tests/config's "make preload" (#4, the
+# preload test). Empty: the flash erased
+FLASH_INIT       =
 # a folder of its own for the build and the run (run-regression.sh's runs side
 # by side), below this one: obj/, output/, the libraries, top.filelist and
 # wave.fst go there, and the simulation runs in it. Empty: all in this folder
@@ -174,7 +185,7 @@ else
   USER_C        := VUserMain0.cpp $(USER_C)
   FW_C           = uart ethernet network string_bare chacha20 poly1305 chacha20poly1305 \
                    curve25519 x25519 blake2s hkdf random timer noise wg_session \
-                   xchacha20poly1305 cookie flash rtc
+                   xchacha20poly1305 cookie flash rtc config
   FW_CPP         = main
 endif
 
@@ -309,6 +320,7 @@ SIMOPTS       = --cc                                          \
                 -GRUN_SIM_US=$(TIMEOUTUS)                     \
                 -GDISABLE_SIM_CTRL=$(DISABLE_SIM_CTRL)        \
                 -GUART_TICK_CLKS=$(UART_TICK_CLKS)            \
+                -GFLASH_HALF_CLKS=$(FLASH_HALF_CLKS)          \
                 -GWG_E2E=$(WG_E2E)                            \
                 $(VPROCDIR)/verilator/verilator_sim_ctrl.sv   \
                 -Mdir $(WORKDIR)                              \
@@ -349,6 +361,7 @@ ifeq ("$(SIM)", "janushdl")
                    -gRUN_SIM_US=$(TIMEOUTUS)                  \
                    -gDISABLE_SIM_CTRL=$(DISABLE_SIM_CTRL)     \
                    -gUART_TICK_CLKS=$(UART_TICK_CLKS)         \
+                   -gFLASH_HALF_CLKS=$(FLASH_HALF_CLKS)       \
                    -gWG_E2E=$(WG_E2E)                         \
                    --sv-lib $(SIMEXE) $(USRSIMOPTS)
 else ifneq ("$(SIM)", "verilator")
@@ -460,6 +473,15 @@ $(IMEM_HEX): $(BLD_DIR)/sw_build/main.bin
 	@mkdir -p $(VOBJDIR)
 	@od -An -v -tx4 -w4 --endian=little $< | tr -d ' ' > $@
 endif
+# the flash's image (FLASH_INIT), by its absolute path; like the other
+# parameters (USRSIMOPTS), a new one needs make clean
+ifneq ("$(strip $(FLASH_INIT))", "")
+  ifeq ("$(SIM)", "janushdl")
+    SIMCMD      += -gFLASH_INIT_FILE=$(abspath $(FLASH_INIT))
+  else
+    SIMOPTS     += -GFLASH_INIT_FILE='"$(abspath $(FLASH_INIT))"'
+  endif
+endif
 $(TOPLOCAL): $(HW_SRC)/$(TOPFILELIST) $(BUILD_STAMP)
 	@sed -e "/$(SOCCPUMATCH)/d" $< > $@
 
@@ -546,8 +568,10 @@ help:
 	@$(info $(SPC) $(SPC) DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled))
 	@$(info $(SPC) $(SPC) ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1))
 	@$(info $(SPC) $(SPC) UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0))
+	@$(info $(SPC) $(SPC) FLASH_HALF_CLKS:    the flash's SCK, clocks per half period; 2 = 20 MHz (the least), 4 = hardware, 10 MHz (default 2))
 	@$(info $(SPC) $(SPC) TRACE:            0: no waveform, faster (default 1; 0 with WG_E2E=1))
 	@$(info $(SPC) $(SPC) WG_E2E:           1: the end-to-end WireGuard test, usercode/VUserMainWg.cpp (default 0))
+	@$(info $(SPC) $(SPC) FLASH_INIT:       the configuration flash's $$readmemh image at time 0 (default blank: erased))
 	@$(info $(SPC) $(SPC) WG_TIME_SCALE:    WG_E2E=1: the firmware's WireGuard timers this many times faster (default 20000))
 	@$(info $(SPC) $(SPC) RUN_DIR:          a folder below this one for the build and the run (default blank: this one))
 	@$(info $(SPC) $(SPC) NPROC:            jobs of the generated C++ build (default all the cores))

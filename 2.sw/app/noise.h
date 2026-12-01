@@ -66,6 +66,9 @@ typedef struct {
 
 // Set our static key pair from the private key (clamped by X25519)
 void wg_identity_init(wg_identity_t *id, const uint8_t priv[WG_KEY_LEN]);
+// The same from a key pair known to match (a saved one, #4): no X25519
+void wg_identity_set(wg_identity_t *id, const uint8_t priv[WG_KEY_LEN],
+                     const uint8_t pub[WG_KEY_LEN]);
 
 // Initiator: build message 1 to hs->remote_static, with our sender index,
 // an ephemeral private key and a TAI64N timestamp. 0, or -1 on a bad key

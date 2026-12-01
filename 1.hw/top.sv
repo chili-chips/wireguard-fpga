@@ -53,6 +53,10 @@ module top
     parameter int    UART_TICK_CLKS    = NUM_1US_CLKS,
     // uart.sv's RX FIFO: 2**n bytes (sync_fifo_srl: 4 to 8; #102)
     parameter int    UART_RX_AWIDTH    = 6,
+    // flash_spi's SCK: clocks per half period (4: 10 MHz, the hardware's);
+    // the co-simulation runs the flash faster with a lower one (2: 20 MHz,
+    // the least flash_spi takes)
+    parameter int    FLASH_HALF_CLKS   = 4,
     // 1: a simulation bench (4.sim/tb.sv), csr.hw_cfg.sim: the firmware
     // skips its banner. 0 in hardware
     parameter bit    SIM_BENCH         = 1'b0,
@@ -325,7 +329,9 @@ module top
       .to_csr   (to_csr.rtc)  //o
   );
 
-  flash_spi u_flash (
+  flash_spi #(
+      .HALF_CLKS (FLASH_HALF_CLKS)
+  ) u_flash (
       .arst_n   (sys_rst_n),     //i
       .clk      (sys_clk),       //i
       .from_csr (from_csr),      //i

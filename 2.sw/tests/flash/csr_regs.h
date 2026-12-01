@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 typedef struct {
-    uint32_t ctrl, tx, status;
+    uint32_t ctrl, tx, status, tx4, rx4;
 } fake_flash_t;
 typedef struct {
     fake_flash_t flash;

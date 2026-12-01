@@ -21,7 +21,7 @@ Don't override. Generated from: wireguard
 
 - Absolute Address: 0x0
 - Base Offset: 0x0
-- Size: 0x14000
+- Size: 0x18000
 
 <p>CPU Program Memory</p>
 
@@ -1210,15 +1210,17 @@ No supported members.
 
 - Absolute Address: 0x20000140
 - Base Offset: 0x140
-- Size: 0xC
+- Size: 0x14
 
-<p>SPI (x1) access to the configuration flash (#30), through STARTUPE2 for its clock: the firmware drives chip select and sends one byte at a time, each transfer returning the byte read back</p>
+<p>SPI (x1) access to the configuration flash (#30), through STARTUPE2 for its clock: the firmware drives chip select and sends one byte (tx) or four back to back (tx4, #4), each transfer returning the bytes read back</p>
 
 |Offset|Identifier|      Name      |
 |------|----------|----------------|
-|  0x0 |   ctrl   | csr.flash.ctrl |
-|  0x4 |    tx    |  csr.flash.tx  |
-|  0x8 |  status  |csr.flash.status|
+| 0x00 |   ctrl   | csr.flash.ctrl |
+| 0x04 |    tx    |  csr.flash.tx  |
+| 0x08 |  status  |csr.flash.status|
+| 0x0C |    tx4   |  csr.flash.tx4 |
+| 0x10 |    rx4   |  csr.flash.rx4 |
 
 ### ctrl register
 
@@ -1272,11 +1274,43 @@ No supported members.
 
 #### busy field
 
-<p>A byte transfer is under way</p>
+<p>A transfer (tx or tx4) is under way</p>
 
 #### ready field
 
 <p>The controller has given CCLK its start-up clocks: the flash can be used</p>
+
+### tx4 register
+
+- Absolute Address: 0x2000014C
+- Base Offset: 0xC
+- Size: 0x4
+
+<p>Flash Transmit Register, four bytes</p>
+
+|Bits|Identifier|Access|Reset|          Name          |
+|----|----------|------|-----|------------------------|
+|31:0|   data   |  rw  | 0x0 |csr.flash.tx4.data[31:0]|
+
+#### data field
+
+<p>A write sends these four bytes back to back, SCK running on between them: bits 7:0 first, then 15:8, 23:16, 31:24 (each MSB first), and reads four back into rx4 in the same order. Write only while status.busy is 0</p>
+
+### rx4 register
+
+- Absolute Address: 0x20000150
+- Base Offset: 0x10
+- Size: 0x4
+
+<p>Flash Receive Register, four bytes</p>
+
+|Bits|Identifier|Access|Reset|          Name          |
+|----|----------|------|-----|------------------------|
+|31:0|   data   |   r  | 0x0 |csr.flash.rx4.data[31:0]|
+
+#### data field
+
+<p>The four bytes the last tx4 transfer read, the first in bits 7:0 (as they lie in memory): valid after a tx4 (status.busy 0), until the next transfer</p>
 
 ## dpe_drops register file
 

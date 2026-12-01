@@ -18,7 +18,10 @@
 //     20  4 KiB ERASE    D8 64 KiB ERASE: to FF, WIP for ERASE_NS
 //   Program and erase need WEL and clear it; while WIP, only 05 answers.
 //   The array has no reset: it keeps its contents across a reset of the
-//   design, like the flash across a reboot. start_clks counts the SCK
+//   design, like the flash across a reboot. INIT_FILE: a $readmemh image
+//   loaded over the erased array at time 0 (@address lines: the address in
+//   the array, which wraps as the commands' does), as if the flash held it
+//   from before (the preload test, #4). start_clks counts the SCK
 //   rising edges while the flash is deselected (the controller's start-up
 //   clocks); errors counts protocol violations the model saw.
 //==========================================================================
@@ -27,7 +30,11 @@ module spi_flash_model #(
     parameter int          ADDR_BITS = 24,
     parameter logic [23:0] JEDEC_ID  = 24'h20_BA_18,
     parameter int          PROG_NS   = 5_000,
-    parameter int          ERASE_NS  = 20_000
+    parameter int          ERASE_NS  = 20_000,
+    // MISO's clock-to-output after the falling SCK edge (N25Q128 tCLQV: 7 ns
+    // at most): flash_spi must not take a bit before it (HALF_CLKS >= 2)
+    parameter int          CLQV_NS   = 7,
+    parameter string       INIT_FILE = ""
 ) (
     input  logic sck,
     input  logic cs_n,
@@ -54,6 +61,16 @@ module spi_flash_model #(
   initial begin
     for (int i = 0; i < SIZE; i++) begin
       mem[i] = 8'hFF;
+    end
+    if (INIT_FILE != "") begin
+      // a missing file only warns in $readmemh: stop instead
+      int fd;
+      fd = $fopen(INIT_FILE, "r");
+      if (fd == 0) begin
+        $fatal(1, "spi_flash_model: no image %s", INIT_FILE);
+      end
+      $fclose(fd);
+      $readmemh(INIT_FILE, mem);
     end
     wel        = 1'b0;
     wip        = 1'b0;
@@ -198,7 +215,7 @@ module spi_flash_model #(
 
   always @(negedge sck) begin
     if (cs_n == 1'b0) begin
-      miso = obuf[7];
+      miso <= #(CLQV_NS * 1ns) obuf[7];
       obuf = {obuf[6:0], 1'b1};
     end
   end

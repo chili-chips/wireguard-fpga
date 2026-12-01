@@ -20,7 +20,11 @@
 //      RTC is back at 0, the controller ready again, the 32 bytes there.
 //==========================================================================
 
-module tb;
+module tb #(
+    // flash_spi's SCK, clocks per half period: 4 the hardware's (10 MHz), 2
+    // the co-simulation's (20 MHz, top FLASH_HALF_CLKS); Makefile HALF_CLKS
+    parameter int HALF_CLKS = 4
+);
   import soc_pkg::*;
   import csr_pkg::*;
 
@@ -65,7 +69,9 @@ module tb;
       .to_csr   (csr_sta.rtc)
   );
 
-  flash_spi u_flash (
+  flash_spi #(
+      .HALF_CLKS (HALF_CLKS)
+  ) u_flash (
       .arst_n   (arst_n),
       .clk      (clk),
       .from_csr (csr_cfg),
@@ -129,6 +135,10 @@ module tb;
       fails++;
     end
   endtask
+
+  // a clock count, to time the RTC reads and the transfers
+  longint cyc = 0;
+  always @(posedge clk) cyc <= cyc + 1;
 
   //------------------------------------------------------------------
   // the firmware's flash primitives (2.sw/app/flash.c)
@@ -196,6 +206,53 @@ module tb;
     sel(1'b0);
   endtask
 
+  // four bytes back to back (tx4, #4): the first in rx4's 7:0; clks: the
+  // clocks from the write to busy 0 (64 SCK edges and the bus accesses)
+  task automatic xfer4(input logic [31:0] w, output logic [31:0] r, output longint clks);
+    logic [31:0] s;
+    longint t;
+    t = cyc;
+    wr(FLASH + 12, w);
+    do begin
+      rd(FLASH + 8, s);
+    end while (s[30] == 1'b1);
+    clks = cyc - t;
+    rd(FLASH + 16, r);
+  endtask
+
+  // as flash_read: four at a time (tx4), the rest a byte at a time
+  task automatic read_words(input logic [23:0] a, input int n, output logic [7:0] d[NBYTES],
+                            output longint clks);
+    logic [31:0] w;
+    longint c;
+    int i;
+    clks = 0;
+    sel(1'b1);
+    cmd_addr(8'h03, a);
+    for (i = 0; i + 4 <= n; i += 4) begin
+      xfer4(32'h0, w, c);
+      if (c > clks) clks = c;
+      for (int k = 0; k < 4; k++) d[i+k] = w[8*k+:8];
+    end
+    for (; i < n; i++) begin
+      xfer(8'h00, d[i]);
+    end
+    sel(1'b0);
+  endtask
+
+  // a page program with the data four bytes a transfer (tx4: its 7:0 first)
+  task automatic page_prog4(input logic [23:0] a, input logic [7:0] d[NBYTES]);
+    logic [31:0] w;
+    longint c;
+    sel(1'b1);
+    cmd_addr(8'h02, a);
+    for (int i = 0; i < NBYTES; i += 4) begin
+      xfer4({d[i+3], d[i+2], d[i+1], d[i]}, w, c);
+    end
+    sel(1'b0);
+    wait_wip();
+  endtask
+
   task automatic page_prog(input logic [23:0] a, input logic [7:0] d[NBYTES]);
     logic [7:0] r;
     sel(1'b1);
@@ -217,9 +274,6 @@ module tb;
   //------------------------------------------------------------------
   // the RTC, read as the firmware does: nsec first
   //------------------------------------------------------------------
-  // a clock count, to time the RTC reads
-  longint cyc = 0;
-  always @(posedge clk) cyc <= cyc + 1;
 
   // as rtc_get() in rtc.c; at: the clock count when the nsec read ended
   task automatic rtc_get(output logic [63:0] sec, output logic [31:0] nsec);
@@ -251,6 +305,7 @@ module tb;
     logic [31:0] n0, n1;
     longint t0, t1;
     int clks, straddled;
+    longint w4clks;
 
     fails    = 0;
     bus.vld  = 1'b0;
@@ -303,6 +358,25 @@ module tb;
     page_prog(SECTOR, pat);
     read_bytes(SECTOR, NBYTES, d);
     check_bytes("programmed", d, pat);
+    // four bytes a transfer (tx4), SCK running on between them: 64 edges of
+    // HALF_CLKS clocks, the write and the status reads around them, no gap
+    read_words(SECTOR, NBYTES, d, w4clks);
+    check_bytes("read four at a time (tx4)", d, pat);
+    if ((w4clks < 64 * HALF_CLKS) || (w4clks > 64 * HALF_CLKS + 16)) begin
+      $display("%t FAIL tx4: %0d clocks, expected %0d to %0d (back to back)", $time, w4clks,
+               64 * HALF_CLKS, 64 * HALF_CLKS + 16);
+      fails++;
+    end
+    read_words(SECTOR + 1, NBYTES - 1, d, w4clks);
+    for (int i = 0; i < NBYTES - 1; i++) begin
+      check($sformatf("read from an odd address, byte %0d", i), 32'(d[i]), 32'(pat[i+1]));
+    end
+    // tx4 sends too, its 7:0 first: a page programmed four bytes a transfer,
+    // read back a byte at a time (another page: the bytes only go 1 -> 0)
+    cmd1(8'h06);
+    page_prog4(SECTOR + 24'h100, pat);
+    read_bytes(SECTOR + 24'h100, NBYTES, d);
+    check_bytes("programmed four at a time (tx4)", d, pat);
 
     // 3. the RTC: 12.5 ns a clock, exactly (12 and 13 ns in turn)
     rtc_get_at(s0, n0, t0);

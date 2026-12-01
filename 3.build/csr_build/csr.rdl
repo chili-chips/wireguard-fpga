@@ -824,7 +824,7 @@ addrmap csr {
 
    regfile flash {
       name = "csr.flash";
-      desc = "SPI (x1) access to the configuration flash (#30), through STARTUPE2 for its clock: the firmware drives chip select and sends one byte at a time, each transfer returning the byte read back";
+      desc = "SPI (x1) access to the configuration flash (#30), through STARTUPE2 for its clock: the firmware drives chip select and sends one byte (tx) or four back to back (tx4, #4), each transfer returning the bytes read back";
 
       reg {
          name = "csr.flash.ctrl";
@@ -864,7 +864,7 @@ addrmap csr {
 
          field {
             name = "csr.flash.status.busy";
-            desc = "A byte transfer is under way";
+            desc = "A transfer (tx or tx4) is under way";
             sw = r;
             hw = w;
          } busy[30:30] = 0;
@@ -876,6 +876,31 @@ addrmap csr {
             hw = w;
          } data[7:0] = 0;
       } status;
+
+      reg {
+         name = "csr.flash.tx4";
+         desc = "Flash Transmit Register, four bytes";
+
+         field {
+            name = "csr.flash.tx4.data[31:0]";
+            desc = "A write sends these four bytes back to back, SCK running on between them: bits 7:0 first, then 15:8, 23:16, 31:24 (each MSB first), and reads four back into rx4 in the same order. Write only while status.busy is 0";
+            sw = rw;
+            hw = r;
+            swmod = true;
+         } data[31:0] = 0;
+      } tx4;
+
+      reg {
+         name = "csr.flash.rx4";
+         desc = "Flash Receive Register, four bytes";
+
+         field {
+            name = "csr.flash.rx4.data[31:0]";
+            desc = "The four bytes the last tx4 transfer read, the first in bits 7:0 (as they lie in memory): valid after a tx4 (status.busy 0), until the next transfer";
+            sw = r;
+            hw = w;
+         } data[31:0] = 0;
+      } rx4;
    } flash @ 0x0140;
 
    regfile dpe_drops {

@@ -54,10 +54,22 @@ module tb #(
    // #86: a cryptokey entry must not survive "reboot" (bfm_uart reboot_ck,
    // needs the RTL CPU: VProc parks on reboot); the run ends after it
    parameter bit UART_REBOOT_TEST  = 1'b0,
+   // #4: the saved configuration (the flash preloaded with FLASH_INIT_FILE,
+   // 2.sw/tests/config "make preload") restored at boot (bfm_uart
+   // preload_ck, needs the RTL CPU); the run ends after it. 1: the typical
+   // image (flash_preload.hex), 2: the full one (flash_full.hex); 0: off
+   parameter int UART_PRELOAD_TEST = 0,
+   // the configuration flash's contents at time 0 (spi_flash_model
+   // INIT_FILE, $readmemh): "" erased
+   parameter string FLASH_INIT_FILE = "",
    // the UART's time base (top, uart.sv: clocks - 1 per tick; 79 = hardware),
    // which bfm_uart follows; MakefileVProc.mk sets 0, 80 times faster (a bit
    // in 8.68 clocks)
    parameter int UART_TICK_CLKS    = soc_pkg::NUM_1US_CLKS,
+   // top's FLASH_HALF_CLKS, the flash's SCK (4: 10 MHz, the hardware's);
+   // MakefileVProc.mk sets 2, 20 MHz (flash_spi's least), so a saved
+   // configuration loads fast
+   parameter int FLASH_HALF_CLKS   = 4,
    // top's SIM_BENCH, csr.hw_cfg.sim: the firmware skips its banner
    // (-GSIM_BENCH=0 shows it)
    parameter bit SIM_BENCH         = 1'b1,
@@ -140,6 +152,7 @@ module tb #(
                begin : test_done
                   @(posedge halt_req);
                   if (UART_REBOOT_TEST) wait (bfm_uart.reboot_done);
+                  if (UART_PRELOAD_TEST != 0) wait (bfm_uart.preload_done);
                   $display("\n%t  TB  *** test done, run ends in %0d us ***", $time,
                            HALT_TAIL_US);
                   #(HALT_TAIL_US * 1us);
@@ -225,6 +238,7 @@ module tb #(
    top #(
       .UART_TIMEOUT_LOG2 (UART_TIMEOUT_LOG2),
       .UART_TICK_CLKS    (UART_TICK_CLKS),
+      .FLASH_HALF_CLKS   (FLASH_HALF_CLKS),
       .SIM_BENCH         (SIM_BENCH),
       .IMEM_INIT_FILE    (IMEM_INIT_FILE)
    ) dut (
@@ -307,13 +321,17 @@ module tb #(
    );
 
 //--------------------------------------------------------------
-// The configuration flash (#30): rtc.c keeps its records in the top
-// 8 KiB (0xFFE000, 0xFFF000). ADDR_BITS = 13 holds just those two
-// sectors: the model wraps the address, so they land at 0x0000, 0x1000
+// The configuration flash: the firmware uses its top 24 KiB, the saved
+// configuration's copies A and B (#4, config.h: 0xFFA000, 0xFFC000, 8 KiB
+// each) and the clock's records (#30, rtc.h: 0xFFE000, 0xFFF000).
+// ADDR_BITS = 15 holds them in 32 KiB: the model wraps the address, so
+// they land at 0x2000, 0x4000, 0x6000, 0x7000. FLASH_INIT_FILE: an image
+// the flash holds from before (MakefileVProc.mk FLASH_INIT)
 //--------------------------------------------------------------
 
    spi_flash_model #(
-      .ADDR_BITS (13)
+      .ADDR_BITS (15),
+      .INIT_FILE (FLASH_INIT_FILE)
    ) u_flash_mem (
       .sck  (dut.u_flash.u_startup.cclk),  // the CCLK pin
       .cs_n (qspi_cs),
@@ -420,6 +438,7 @@ assign gmii[3].txd  = e4_txd;
       .CLI_MAILBOX  (WG_E2E),
       .CLI_PACE     (UART_CLI_PACE),
       .REBOOT_TEST  (UART_REBOOT_TEST),
+      .PRELOAD_TEST (UART_PRELOAD_TEST),
       .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 1 ms), before the end
    ) bfm_uart (
       .uart_rx  (uart_tx), //i

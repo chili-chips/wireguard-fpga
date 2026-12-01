@@ -51,6 +51,8 @@ extern "C" {
 #include "noise.h"
 #include "wg_session.h"
 #include "rtc.h"
+#include "flash.h"
+#include "config.h"
 #include "chacha20poly1305.h"
 #include "xchacha20poly1305.h"
 #include "blake2s.h"
@@ -270,7 +272,64 @@ static struct {
     uint32_t     nb[4];  // the LAN host's neighbor entry: ip, MAC 47:32, 31:0, valid
     int          clock_ready;  // the clock's boot flash work done, no mark in flight (rtc.c)
     int          ck_also;      // an entry past 9 read too (0: none)
+    // the saved configuration (#4), read from the flash with the firmware's
+    // own decoder (config.c cfg_read): cfg 1 asks for it, 2 for the copies'
+    // bytes (all 0xFF after erase config)
+    int          cfg;
+    cfg_copy_t   copies[2];
+    int          cfg_read_rc, cfg_ids, cfg_nets, cfg_npeers, cfg_nrt;
+    uint8_t      cfg_priv[32], cfg_pub[32];
+    net_config_t cfg_net;
+    struct { int n, flags; uint16_t ka; uint8_t pub[32], psk[32]; } cfg_peer[4];
+    int          cfg_rt_r[WG_ROUTES];
+    cfg_route_t  cfg_rt[WG_ROUTES];
+    int          cfg_ff;       // both copies' 16 KiB read 0xFF
 } hal;
+
+// cfg_read's items, into hal
+static void cfg_v_identity(void *, const uint8_t priv[32], const uint8_t pub[32]) {
+    memcpy(hal.cfg_priv, priv, 32);
+    memcpy(hal.cfg_pub, pub, 32);
+    hal.cfg_ids++;
+}
+static void cfg_v_network(void *, const net_config_t *n) {
+    hal.cfg_net = *n;
+    hal.cfg_nets++;
+}
+static void cfg_v_peer(void *, int n, int flags, uint16_t ka, const uint8_t pub[32], const uint8_t psk[32],
+                       const uint8_t *, const uint8_t *, uint16_t, uint8_t) {
+    if (hal.cfg_npeers >= 4) { hal.cfg_npeers++; return; }
+    auto &p = hal.cfg_peer[hal.cfg_npeers++];
+    p.n = n; p.flags = flags; p.ka = ka;
+    memcpy(p.pub, pub, 32);
+    memcpy(p.psk, psk, 32);
+}
+static void cfg_v_route(void *, int r, const cfg_route_t *rt) {
+    hal.cfg_rt_r[hal.cfg_nrt] = r;
+    hal.cfg_rt[hal.cfg_nrt++] = *rt;
+}
+
+// the hook's part for the saved configuration: the clock's flash work done
+// first (the flash answers nothing else while it programs)
+static void cfg_hook(void) {
+    rtc_flash_wait();
+    cfg_copies(hal.copies);
+    if (hal.cfg == 1) {
+        static const cfg_visit_t v = {NULL, cfg_v_identity, cfg_v_network, cfg_v_peer, cfg_v_route};
+        hal.cfg_ids = hal.cfg_nets = hal.cfg_npeers = hal.cfg_nrt = 0;
+        int k = hal.copies[1].state == CFG_COPY_VALID &&
+                (hal.copies[0].state != CFG_COPY_VALID || (int32_t)(hal.copies[1].seq - hal.copies[0].seq) > 0);
+        hal.cfg_read_rc = cfg_read(k, &v);
+    } else {
+        uint8_t b[64];
+        hal.cfg_ff = 1;
+        for (uint32_t a = 0; a < 2 * CFG_COPY_BYTES; a += sizeof(b)) {
+            flash_read(CFG_FLASH_A + a, b, sizeof(b));
+            for (uint8_t x : b) hal.cfg_ff &= x == 0xFF;
+        }
+    }
+    hal.cfg = 0;
+}
 
 #define CK(e, w) ((uint32_t)CSR_REG32(cryptokey_table.entry[e].w))
 extern "C" void wg_e2e_hook(void) {
@@ -313,6 +372,7 @@ extern "C" void wg_e2e_hook(void) {
     hal.stats     = *wg_stats();
     hal.pool_free = wg_pool_free();
     hal.clock_ready = rtc_ready() && !rtc_state()->writing;  // rtc_state: ready, it does not wait
+    if (hal.cfg) cfg_hook();
     hal.pending   = 0;
 }
 
@@ -574,9 +634,9 @@ template <class F> static bool run_until(uint64_t max, F cond) {
 }
 
 // a snapshot of the tables and the firmware's state, over the co-sim HAL
-static bool snap() {
+static bool snap(uint64_t max = ms(200000)) {
     hal.pending = 1;
-    if (!run_until(ms(200000), [] { return hal.pending == 0; })) {
+    if (!run_until(max, [] { return hal.pending == 0; })) {
         check("hal", false, "no snapshot: the firmware's main loop did not run");
         return false;
     }
@@ -717,6 +777,44 @@ static void test(void) {
           "config network: eth2 192.168.152.254/24, eth3 192.168.153.254/24, a MAC each; a "
           "gratuitous ARP out of eth1 at boot (the peer got %d) and out of eth2 after (the LAN "
           "host got %d)", peer_garp, lan_garp);
+
+    // ---- 0s: save (#4): the configuration as set above goes to copy A; the
+    // bench reads it back from the flash with the firmware's own decoder
+    // (cfg_read) and compares it with what it set: our key pair, peer 1 (its
+    // key, the preshared key, no endpoint: learnt), the network, the 3 routes ----
+    std::string sv = cli("save");
+    std::string sc = cli("show config");
+    hal.cfg = 1;
+    snap(ms(4000000));  // the hook reads the flash: a copy twice, at its real speed
+    {
+        const net_config_t &nc = hal.cfg_net;
+        const uint8_t ip2[4] = {192, 168, 152, 254}, ip3[4] = {192, 168, 153, 254}, m24[4] = {255, 255, 255, 0};
+        bool net_ok = hal.cfg_nets == 1 && memcmp(nc.ifc[0].ip, FW_IP, 4) == 0 &&
+                      memcmp(nc.ifc[1].ip, ip2, 4) == 0 && memcmp(nc.ifc[1].sub_mask, m24, 4) == 0 &&
+                      memcmp(nc.ifc[2].ip, ip3, 4) == 0 && memcmp(nc.mac, FW_MAC, 6) == 0 &&
+                      nc.wg_ifc == 1 && nc.wg_port == FW_PORT;
+        const auto &p = hal.cfg_peer[0];
+        bool peer_ok = hal.cfg_npeers == 1 && p.n == 1 && p.flags == CFG_PF_PSK && p.ka == 0 &&
+                       memcmp(p.pub, peer_id.pub, 32) == 0 && memcmp(p.psk, psk, 32) == 0;
+        bool rt_ok = hal.cfg_nrt == 3;
+        for (int i = 0; i < hal.cfg_nrt && rt_ok; i++) {
+            const cfg_route_t &r = hal.cfg_rt[i];
+            rt_ok = hal.cfg_rt_r[i] == i && r.valid == 1 && r.gw == 0 &&
+                    (i == 0 ? r.ip == 0x0A000000u && r.encrypt == 1 && r.peer == 1 && r.dst == 1
+                     : i == 1 ? r.ip == 0xC0A89800u && r.encrypt == 0 && r.dst == 2
+                              : r.ip == 0 && r.mask == 0 && r.encrypt == 0 && r.dst == 0);
+        }
+        check("0s-save", has(sv, "Saved: copy A, sequence 1, ") && !has(sv, "drop routes") &&
+              has(sc, "Configuration: the defaults, no saved configuration") &&
+              has(sc, "Unsaved changes: no") && has(sc, "Copy A: valid, sequence 1") &&
+              has(sc, "Copy B: empty") && hal.cfg_read_rc == CFG_COPY_VALID && hal.cfg_ids == 1 &&
+              memcmp(hal.cfg_priv, fw_priv, 32) == 0 && memcmp(hal.cfg_pub, fw_pub, 32) == 0 &&
+              net_ok && peer_ok && rt_ok,
+              "save: copy A, sequence 1; read back from the flash with the firmware's decoder: our "
+              "key pair, peer 1 (key, psk), the network (eth2, eth3, MAC, WireGuard on eth1), the 3 "
+              "routes (route 0 encrypt to peer 1) (network %d, peer %d, routes %d of %d)",
+              net_ok, peer_ok, rt_ok, hal.cfg_nrt);
+    }
 
     // ---- 2p: the LAN host finds its gateway: eth2's address, by ARP ----
     lan_ask.push_back(0xC0A898FEu);  // 192.168.152.254: eth2's
@@ -1178,6 +1276,21 @@ static void test(void) {
           "endpoint decrypts to the LAN (%u lost), the LAN's reaches the peer from the new MAC, "
           "address and port (%u lost); the entry holds the new local MAC, address and port, tag %d",
           e10, (unsigned long long)nmac, lost_l10, lost_p10, tag_of(e10));
+
+    // ---- 11: erase config (#4): asked, then both copies erased; the
+    // running configuration stays (the session too) ----
+    a = cli("erase config");
+    bool asked11 = has(a, "(y/n)");
+    a = cli("y");
+    std::string sc11 = cli("show config");
+    hal.cfg = 2;
+    snap(ms(4000000));  // 16 KiB at the flash's real speed (10 MHz SPI)
+    check("11-erase", asked11 && has(a, "Erased: no saved configuration") && has(sc11, "Copy A: empty") &&
+          has(sc11, "Copy B: empty") && has(sc11, "Unsaved changes: yes") && hal.cfg_ff &&
+          hal.copies[0].state == CFG_COPY_EMPTY && hal.copies[1].state == CFG_COPY_EMPTY &&
+          hal.peer.used,
+          "erase config (y): both copies read 0xFF (16 KiB), show config: both empty, unsaved "
+          "changes; the running configuration stays (peer 1)");
 }
 
 // ----------------------------------------------------------------------------------------

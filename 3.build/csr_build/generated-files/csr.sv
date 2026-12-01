@@ -129,6 +129,8 @@ module csr (
             logic ctrl;
             logic tx;
             logic status;
+            logic tx4;
+            logic rx4;
         } flash;
         struct {
             logic l2;
@@ -206,6 +208,8 @@ module csr (
         decoded_reg_strb.flash.ctrl = cpuif_req_masked & (cpuif_addr == 14'h140);
         decoded_reg_strb.flash.tx = cpuif_req_masked & (cpuif_addr == 14'h144);
         decoded_reg_strb.flash.status = cpuif_req_masked & (cpuif_addr == 14'h148) & !cpuif_req_is_wr;
+        decoded_reg_strb.flash.tx4 = cpuif_req_masked & (cpuif_addr == 14'h14c);
+        decoded_reg_strb.flash.rx4 = cpuif_req_masked & (cpuif_addr == 14'h150) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.l2 = cpuif_req_masked & (cpuif_addr == 14'h160) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.pending = cpuif_req_masked & (cpuif_addr == 14'h164) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.src = cpuif_req_masked & (cpuif_addr == 14'h168) & !cpuif_req_is_wr;
@@ -448,6 +452,12 @@ module csr (
                     logic load_next;
                 } data;
             } tx;
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
+                } data;
+            } tx4;
         } flash;
         struct {
             struct {
@@ -656,6 +666,11 @@ module csr (
                     logic [7:0] value;
                 } data;
             } tx;
+            struct {
+                struct {
+                    logic [31:0] value;
+                } data;
+            } tx4;
         } flash;
         struct {
             struct {
@@ -1456,6 +1471,30 @@ module csr (
     end
     assign hwif_out.flash.tx.data.value = field_storage.flash.tx.data.value;
     assign hwif_out.flash.tx.data.swmod = decoded_reg_strb.flash.tx && decoded_req_is_wr && |(decoded_wr_biten[7:0]);
+    // Field: csr.flash.tx4.data
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.flash.tx4.data.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.flash.tx4 && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.flash.tx4.data.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
+            load_next_c = '1;
+        end
+        field_combo.flash.tx4.data.next = next_c;
+        field_combo.flash.tx4.data.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.flash.tx4.data.value <= 32'h0;
+        end else begin
+            if(field_combo.flash.tx4.data.load_next) begin
+                field_storage.flash.tx4.data.value <= field_combo.flash.tx4.data.next;
+            end
+        end
+    end
+    assign hwif_out.flash.tx4.data.value = field_storage.flash.tx4.data.value;
+    assign hwif_out.flash.tx4.data.swmod = decoded_reg_strb.flash.tx4 && decoded_req_is_wr && |(decoded_wr_biten[31:0]);
     // Field: csr.dpe_drops.l2.count
     always_comb begin
         automatic logic [31:0] next_c;
@@ -1826,6 +1865,12 @@ module csr (
             readback_data_var[7:0] = hwif_in.flash.status.data.next;
             readback_data_var[30] = hwif_in.flash.status.busy.next;
             readback_data_var[31] = hwif_in.flash.status.ready.next;
+        end
+        if(rd_mux_addr == 14'h14c) begin
+            readback_data_var[31:0] = field_storage.flash.tx4.data.value;
+        end
+        if(rd_mux_addr == 14'h150) begin
+            readback_data_var[31:0] = hwif_in.flash.rx4.data.next;
         end
         if(rd_mux_addr == 14'h160) begin
             readback_data_var[31:0] = field_storage.dpe_drops.l2.count.value;

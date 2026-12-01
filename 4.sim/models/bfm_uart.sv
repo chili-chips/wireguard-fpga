@@ -67,7 +67,8 @@ module bfm_uart #(
    // overflow: "input lost"); a line the user code marks unpaced goes at
    // full speed either way
    parameter bit CLI_PACE     = 1'b1,
-   parameter bit REBOOT_TEST  = 1'b0,  // #86: reboot_ck() after the neighbors
+   parameter bit REBOOT_TEST  = 1'b0,  // #86, #4: reboot_ck() after the neighbors
+   parameter int PRELOAD_TEST = 0,     // #4: preload_ck() after the neighbors (1 typical, 2 full)
    parameter int FW_READY_US  = 30_000 // not booted by then: the neighbors anyway
 ) (
    input  logic  uart_rx,
@@ -362,21 +363,29 @@ module bfm_uart #(
    endtask: csr_read_once
 
 //- - - - - - - - - - - - - - - - - - -
-// #86: no cryptokey entry and no encrypt route may survive a reboot. At the
-// firmware's prompt, an entry is set over the console (config cryptokeys:
-// addresses, ports, ids, both keys), and two routes (config routes): one
-// encrypt route to that entry, one plain; all read back over the UART bus.
-// Then the console's "reboot". Once the new boot has cleared the table (its
-// last write: entry 63, word 31), all 32 words of the entry must read back
-// 0, the encrypt route invalid, the plain one still valid. LED1 cannot mark
-// that boot: a restart of the CPU alone leaves it on. Set over the console,
-// as a user would
+// #86 and #4: no cryptokey entry survives a reboot, a hand-made encrypt
+// route only as a drop route (never a route in clear); the saved
+// configuration does. At the firmware's prompt, an entry
+// is set over the console (config cryptokeys: addresses, ports, ids, both
+// keys), two routes (config routes): route 10 encrypts to that entry (a
+// hand-made one: no WireGuard peer), route 11 is plain; then the network
+// (config network: eth2's address, a new MAC) and "save", which must say
+// "Saved" and that the encrypt route is saved as a drop route. All read back over the
+// UART bus. Then the console's "reboot". Once the new boot has cleared the
+// table (its last write: entry 63, word 31) and prompted again, the entry
+// must read back 0, route 10 a drop route (valid, encrypt, entry 0), the
+// plain routes valid (11, and the
+// UDP test's 0 .. 2, as saved), the MAC, eth2's address and WireGuard's
+// address and port as saved. LED1 cannot mark that boot: a restart of the
+// CPU alone leaves it on. Set over the console, as a user would. No
+// WireGuard key: no X25519 on the RTL CPU
    localparam logic [31:0] CK_TABLE = soc_pkg::CSR_BASE + 32'h2000;  // 128 bytes an entry
    localparam logic [31:0] CK_LAST  = CK_TABLE + 32'(128 * 63 + 4 * 31);
+   localparam logic [31:0] CSR_DPE  = soc_pkg::CSR_BASE + 32'h84;    // fcr, wg_port, wg_ip
+   localparam logic [31:0] ETH_IP   = soc_pkg::CSR_BASE + 32'h170;   // 4 bytes a port
    localparam int          CK_E     = 5;  // the entry set
    localparam int          RT_ENC   = 10;  // its encrypt route
    localparam int          RT_PLAIN = 11;  // a plain route
-   localparam int          CK_N     = 34;  // the words read: the entry's, then the routes' dst
    localparam string       PROMPT   = "(wireguard-fpga)# ";  // main.cpp
 
    int  prompts     = 0;  // the firmware's main prompts so far (receiver)
@@ -385,6 +394,9 @@ module bfm_uart #(
    int  ck_cleared  = 0;  // the CPU's writes of CK_LAST: one a boot
    time ck_t        = 0;  // the last one's time
    bit  reboot_done = 1'b0;  // reboot_ck() ended (tb: the run ends after it)
+   bit  preload_done = 1'b0;  // preload_ck() ended (tb: the run ends after it)
+   string lines_q[$];     // the console's lines (REBOOT_TEST, PRELOAD_TEST: receiver)
+   time led1_t      = 0;  // LED1 (csr.gpio.led1) first on: the data plane up
 
    always @(posedge tb.dut.u_fabric.cpu.clk) begin
       if (REBOOT_TEST && tb.dut.u_fabric.cpu.vld && tb.dut.u_fabric.cpu.rdy &&
@@ -392,7 +404,18 @@ module bfm_uart #(
          ck_cleared++;
          ck_t = $time;
       end
+      if (led1_t == 0 && tb.dut.from_csr.gpio.led1.value === 1'b1) led1_t = $time;
    end
+
+   // a console line seen since line n (lines_q[n ..]) that holds s
+   function automatic bit seen (input int n, input string s);
+      for (int i = n; i < lines_q.size(); i++) begin
+         for (int k = 0; k + s.len() <= lines_q[i].len(); k++) begin
+            if (lines_q[i].substr(k, k + s.len() - 1) == s) return 1'b1;
+         end
+      end
+      return 1'b0;
+   endfunction: seen
 
    // one console line and CR, at full speed (at most 46 bytes: the RX FIFO
    // holds 64); then wait for the next prompt (main: the main one) and 30
@@ -409,65 +432,84 @@ module bfm_uart #(
       end
    endtask: cli_line
 
-   // the entry's 32 words and the two routes' dst words (valid: bit 8), read
-   // in one UART bus session (5.test/busr.UART.py: commands follow each other
-   // until EOP) into ck_rd; false: no answer. One session, one SOP: only that
-   // byte reaches the console's RX FIFO. The answers (4 data bytes, then
-   // their checksum with the address's) come in a row: the CPU, its bus
-   // held, adds no text among them; text it sent before comes first, text
-   // after the session after them
-   logic [31:0] ck_rd [CK_N];
+   // CSR words read in one UART bus session (5.test/busr.UART.py: commands
+   // follow each other until EOP): the addresses in rd_a, the answers into
+   // rd_v; false: no answer. One session, one SOP: only that byte reaches the
+   // console's RX FIFO. The answers (4 data bytes, then their checksum with
+   // the address's) come in a row: the CPU, its bus held, adds no text among
+   // them; text it sent before comes first, text after the session after them
+   logic [31:0] rd_a [$];
+   logic [31:0] rd_v [$];
 
-   function automatic logic [31:0] ck_addr (input int w);
-      if (w == 32) return ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C);
-      if (w == 33) return ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C);
-      return CK_TABLE + 32'(128 * CK_E + 4 * w);
-   endfunction: ck_addr
-
-   // the CK_N answers at rx_q[s ..], their checksums right
-   function automatic bit ck_answers (input int s);
-      logic [31:0] a;
-      logic [7:0]  sum;
-      for (int w = 0; w < CK_N; w++) begin
-         a   = ck_addr(w);
+   // the answers at rx_q[s ..], their checksums right
+   function automatic bit rd_answers (input int s);
+      logic [7:0] sum;
+      for (int w = 0; w < rd_a.size(); w++) begin
          sum = '0;
-         for (int i = 0; i < 4; i++) sum += a[i*8 +: 8] + rx_q[s + 5*w + i];
+         for (int i = 0; i < 4; i++) sum += rd_a[w][i*8 +: 8] + rx_q[s + 5*w + i];
          if (rx_q[s + 5*w + 4] != sum) return 1'b0;
       end
       return 1'b1;
-   endfunction: ck_answers
+   endfunction: rd_answers
 
-   task automatic ck_read (output bit ok);
-      logic [31:0] a;
+   task automatic bus_read (output bit ok);
+      int n;
+      n  = rd_a.size();
       ok = 1'b0;
+      rd_v.delete ();
       rx_q.delete ();
       send_char (.char(8'h12));  // SOP
-      for (int w = 0; w < CK_N; w++) begin
-         a = ck_addr(w);
+      foreach (rd_a[w]) begin
          send_char (.char(8'h0F));  // BUSR
-         for (int i=0; i<4; i++) send_char (.char(a[i*8 +: 8]));
+         for (int i=0; i<4; i++) send_char (.char(rd_a[w][i*8 +: 8]));
          #(60 * BITIME_NS * 1ns);   // the answer comes back meanwhile
       end
       send_char (.char(8'h14));  // EOP
       // the answers, after the text in the TX FIFO before them
       for (int t = 0; t < 1000 && !ok; t++) begin
          #(10 * BITIME_NS * 1ns);
-         for (int s = 0; s + 5 * CK_N <= rx_q.size() && !ok; s++) begin
-            if (ck_answers(s)) begin
+         for (int s = 0; s + 5 * n <= rx_q.size() && !ok; s++) begin
+            if (rd_answers(s)) begin
                ok = 1'b1;
-               for (int w = 0; w < CK_N; w++) begin
-                  for (int i = 0; i < 4; i++) ck_rd[w][i*8 +: 8] = rx_q[s + 5*w + i];
+               for (int w = 0; w < n; w++) begin
+                  logic [31:0] v;
+                  for (int i = 0; i < 4; i++) v[i*8 +: 8] = rx_q[s + 5*w + i];
+                  rd_v.push_back (v);
                end
             end
          end
       end
-   endtask: ck_read
+   endtask: bus_read
+
+   // the reboot test's words: the entry's 32, then these
+   localparam int RB_ENC = 32, RB_PLAIN = 33, RB_MAC = 34, RB_IP2 = 36, RB_WGIP = 37,
+                  RB_WGPORT = 38, RB_UDP = 39, RB_ENCP = 42, RB_N = 43;
+   function automatic logic [31:0] rb_addr (input int w);
+      if (w == RB_ENC) return ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C);
+      if (w == RB_ENCP) return ROUTING_TABLE + 32'(32 * RT_ENC + 'h08);  // peer_idx, encrypt
+      if (w == RB_PLAIN) return ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C);
+      if (w == RB_MAC) return ETHERNET + 32'h4;       // eth1's MAC 47:32
+      if (w == RB_MAC + 1) return ETHERNET + 32'h8;   // 31:0
+      if (w == RB_IP2) return ETH_IP + 32'h4;         // eth2's address
+      if (w == RB_WGIP) return CSR_DPE + 32'h8;
+      if (w == RB_WGPORT) return CSR_DPE + 32'h4;
+      if (w >= RB_UDP && w < RB_ENCP) return ROUTING_TABLE + 32'(32 * (w - RB_UDP) + 'h0C);  // routes 0 .. 2
+      return CK_TABLE + 32'(128 * CK_E + 4 * w);
+   endfunction: rb_addr
+
+   task automatic rb_read (output bit ok, output logic [31:0] v [RB_N]);
+      rd_a.delete ();
+      for (int w = 0; w < RB_N; w++) rd_a.push_back (rb_addr(w));
+      bus_read (ok);
+      for (int w = 0; w < RB_N; w++) v[w] = ok ? rd_v[w] : 'X;
+   endtask: rb_read
 
    task automatic reboot_ck ();
-      int    bad_clr, us;
-      bit    set_ok, rd_ok;
+      int    bad_clr, us, p0, l0;
+      bit    set_ok, rd_ok, rt_ok, net_ok, save_ok;
+      logic [31:0] b4 [RB_N], af [RB_N];
       string cmd;
-      time   t_cmd;
+      time   t_cmd, t_clr;
       // the entry, as config cryptokeys asks for it (Enter: kept, 0)
       string lines[$] = '{"config cryptokeys", $sformatf("%0d", CK_E), "", "10.1.2.3", "1234",
                           "12345678", "", "10.1.2.4", "4321", "9abcdef0",
@@ -480,54 +522,189 @@ module bfm_uart #(
                           $sformatf("%0d", CK_E), "1", "1", "", ""};
       string plain[$] = '{"config routes", $sformatf("%0d", RT_PLAIN), "10.9.9.0",
                           "255.255.255.0", "0", "0", "3", "", ""};
-      bit    rt_ok;
+      // route 10 on entry 5 again (Enter: kept), for the boot without a configuration
+      string rt5[$]   = '{"config routes", $sformatf("%0d", RT_ENC), "", "", $sformatf("%0d", CK_E), "1",
+                          "", "", ""};
+      bit    ck_ok;
+      // the network, as config network asks for it: eth1 .. eth4 address and
+      // mask (Enter: kept), a new MAC (y), WireGuard's port and UDP port
+      string net[$]   = '{"config network", "", "", "192.168.50.1", "255.255.255.0", "", "", "",
+                          "", "y", "", ""};
       bad_clr = 0;
       for (us = 0; us < FW_READY_US && prompts == 0; us++) #1us;
       foreach (lines[i]) cli_line (lines[i], i == lines.size() - 1);
       foreach (enc[i]) cli_line (enc[i], i == enc.size() - 1);
       foreach (plain[i]) cli_line (plain[i], i == plain.size() - 1);
-      ck_read (set_ok);
-      set_ok = set_ok && ck_rd[32][8] === 1'b1 && ck_rd[33][8] === 1'b1;  // both routes valid
+      foreach (net[i]) cli_line (net[i], i == net.size() - 1);
+      l0 = lines_q.size();
+      cli_line ("save", 1'b1);
+      save_ok = seen(l0, "Saved: copy A, sequence 1, ") &&
+                seen(l0, "Saved as drop routes (entry 0): 1 hand-made encrypt route(s): no WireGuard peer");
+      rb_read (set_ok, b4);
+      set_ok = set_ok && b4[RB_ENC][8] === 1'b1 && b4[RB_PLAIN][8] === 1'b1 &&  // both routes valid
+               b4[RB_ENCP] === 32'h0000_0100 + 32'(CK_E);  // route 10: encrypt, entry 5
       // the words set (words 10 and 18: key bytes 32 .. 29 and 64 .. 61);
       // the MACs and counters stay 0
-      set_ok = set_ok && ck_rd[2] === 32'h0A01_0203 && ck_rd[3] === {10'b0, 6'(CK_E), 16'd1234} &&
-                       ck_rd[4] === 32'h1234_5678 && ck_rd[7] === 32'h0A01_0204 &&
-                       ck_rd[8] === 32'd4321 && ck_rd[9] === 32'h9ABC_DEF0 &&
-                       ck_rd[10] === 32'h201F_1E1D && ck_rd[18] === 32'h403F_3E3D;
-      for (int w = 10; w < 26; w++) if (ck_rd[w] === '0 || $isunknown(ck_rd[w])) set_ok = 1'b0;
+      set_ok = set_ok && b4[2] === 32'h0A01_0203 && b4[3] === {10'b0, 6'(CK_E), 16'd1234} &&
+                       b4[4] === 32'h1234_5678 && b4[7] === 32'h0A01_0204 &&
+                       b4[8] === 32'd4321 && b4[9] === 32'h9ABC_DEF0 &&
+                       b4[10] === 32'h201F_1E1D && b4[18] === 32'h403F_3E3D;
+      for (int w = 10; w < 26; w++) if (b4[w] === '0 || $isunknown(b4[w])) set_ok = 1'b0;
+      // the network: eth2's address, a new MAC (made up: locally administered,
+      // unicast; its last two bytes random)
+      set_ok = set_ok && b4[RB_IP2] === 32'hC0A8_3201 && b4[RB_MAC] === 32'h0000_CEBA &&
+                       b4[RB_MAC + 1][31:16] === 16'hCACA && b4[RB_WGPORT][15:0] === 16'd51820;
       if (!set_ok) begin
-         for (int w = 0; w < CK_N; w++) $display("%t UART_REBOOT_TEST: word %0d = %h", $time, w, ck_rd[w]);
+         for (int w = 0; w < RB_N; w++) $display("%t UART_REBOOT_TEST: word %0d = %h", $time, w, b4[w]);
       end
       cmd   = "reboot\r";
       t_cmd = $time;
+      p0    = prompts;
+      l0    = lines_q.size();
       for (int i = 0; i < cmd.len(); i++) send_char (.char(cmd[i]));
-      // the new boot's clear (reboot() first waits for the flash)
-      for (us = 0; us < FW_READY_US && ck_cleared < 2; us++) #1us;
-      rd_ok = 1'b0;
-      rt_ok = 1'b0;
+      // the new boot's clear (reboot() first waits for the flash), then its prompt
+      for (us = 0; us < FW_READY_US && (ck_cleared < 2 || prompts <= p0); us++) #1us;
+      rd_ok  = 1'b0;
+      rt_ok  = 1'b0;
+      net_ok = 1'b0;
       if (ck_cleared >= 2) begin
-         ck_read (rd_ok);
-         // the encrypt route freed, the plain one kept
-         rt_ok = rd_ok && ck_rd[32][8] === 1'b0 && ck_rd[33][8] === 1'b1;
-         if (!rt_ok) $display("%t UART_REBOOT_TEST: route %0d dst %h, route %0d dst %h", $time,
-                              RT_ENC, ck_rd[32], RT_PLAIN, ck_rd[33]);
+         rb_read (rd_ok, af);
+         // the hand-made encrypt route a drop route (encrypt, entry 0: no
+         // keys, the encryptor drops; never in clear), the plain ones as saved
+         rt_ok = rd_ok && af[RB_ENC][8] === 1'b1 && af[RB_ENCP] === 32'h0000_0100 &&
+                 af[RB_PLAIN][8] === 1'b1 &&
+                 af[RB_UDP][8] === 1'b1 && af[RB_UDP + 1][8] === 1'b1 && af[RB_UDP + 2][8] === 1'b1;
+         if (!rt_ok) $display("%t UART_REBOOT_TEST: route %0d dst %h peer_idx %h, route %0d dst %h", $time,
+                              RT_ENC, af[RB_ENC], af[RB_ENCP], RT_PLAIN, af[RB_PLAIN]);
+         net_ok = rd_ok && seen(l0, "Configuration: from the flash, copy A, sequence 1, ");
+         for (int w = RB_MAC; w < RB_UDP; w++) net_ok = net_ok && af[w] === b4[w];
+         if (!net_ok) begin
+            for (int w = RB_MAC; w < RB_UDP; w++)
+               $display("%t UART_REBOOT_TEST: word %0d = %h, saved %h", $time, w, af[w], b4[w]);
+         end
          for (int w = 0; w < 32 && rd_ok; w++) begin
-            if (ck_rd[w] !== '0) begin
+            if (af[w] !== '0) begin
                bad_clr++;
                $display("%t UART_REBOOT_TEST: word %0d = %h after the reboot, not 0", $time, w,
-                        ck_rd[w]);
+                        af[w]);
             end
          end
       end
-      if (set_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok)
-         $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d set, reboot, the table cleared %0t after the command: the entry read back 0, the encrypt route invalid, the plain one valid)",
-                  $time, CK_E, RT_ENC, RT_PLAIN, ck_t - t_cmd);
+      t_clr = ck_t - t_cmd;  // the first reboot's clear, after its command
+      // 2: no saved configuration (erase config), route 10 on entry 5 again,
+      // reboot: ck_reset alone must leave it a drop route (valid, encrypt,
+      // entry 0), never invalid: its traffic would then take a route in clear
+      // (plain route 11, or the default route 2 to the CPU)
+      foreach (rt5[i]) cli_line (rt5[i], i == rt5.size() - 1);
+      cli_line ("erase config");
+      cli_line ("y", 1'b1);
+      p0 = prompts;
+      l0 = lines_q.size();
+      for (int i = 0; i < cmd.len(); i++) send_char (.char(cmd[i]));
+      for (us = 0; us < FW_READY_US && (ck_cleared < 3 || prompts <= p0); us++) #1us;
+      rd_a.delete ();
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_ENC + 'h08));    // route 10 peer_idx, encrypt
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C));    // its dst, valid
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C));  // route 11
+      ck_ok = 1'b0;
+      if (ck_cleared >= 3) bus_read (ck_ok);
+      ck_ok = ck_ok && seen(l0, "No saved configuration: defaults") && rd_v[0] === 32'h0000_0100 &&
+              rd_v[1][8] === 1'b1 && rd_v[2][8] === 1'b1;
+      if (!ck_ok) $display("%t UART_REBOOT_TEST: no configuration: route %0d peer_idx %h dst %h, route %0d dst %h",
+                           $time, RT_ENC, rd_v[0], rd_v[1], RT_PLAIN, rd_v[2]);
+      if (set_ok && save_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok && net_ok && ck_ok)
+         $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d, network set, saved, reboot, the table cleared %0t after the command: the entry read back 0, the hand-made encrypt route a drop route (entry 0), the plain ones valid, the network as saved; then erase config, route %0d on entry %0d again, reboot: a drop route (ck_reset), route %0d valid)",
+                  $time, CK_E, RT_ENC, RT_PLAIN, t_clr, RT_ENC, CK_E, RT_PLAIN);
       else
-         $display("%t UART_REBOOT_TEST: FAIL (entry and routes set and read back: %0d, table clears: %0d (want 2), read after: %0d, %0d words not 0, routes after: %0d)",
-                  $time, set_ok, ck_cleared, rd_ok, bad_clr, rt_ok);
+         $display("%t UART_REBOOT_TEST: FAIL (set and read back: %0d, saved: %0d, table clears: %0d (want 3), read after: %0d, %0d words not 0, routes after: %0d, network after: %0d, no configuration: %0d)",
+                  $time, set_ok, save_ok, ck_cleared, rd_ok, bad_clr, rt_ok, net_ok, ck_ok);
       reboot_done = 1'b1;
    endtask: reboot_ck
 
+//- - - - - - - - - - - - - - - - - - -
+// #4: a saved configuration restored at boot. The flash holds a record from
+// before (tb FLASH_INIT_FILE: 2.sw/tests/config "make preload"): our key
+// pair (private key bytes 0xA0 ..), peers 5 (key 0xB0 .., a preshared key,
+// keepalive 25 s) and 2 (key 0xD0 ..), saved from entries 1 and 2: at boot
+// (in number order) peer 2 gets entry 1, peer 5 entry 2, so a route that
+// named the entry, not the peer, would point at the wrong peer. The UDP
+// test's routes 0 .. 2, encrypt routes 10 (to peer 5) and 12 (to peer 2),
+// a plain route 11, a hand-made encrypt route 13 (saved as a drop route),
+// eth3 192.168.30.1/24 with WireGuard on it, UDP port 51999. At the prompt:
+// the routes (route 10's peer index entry 2, route 12's entry 1, route 13
+// entry 0, encrypt set), eth3's address, WireGuard's address and port over
+// the UART bus; "wg show": our public key, saved, both peers on their
+// entries, peer 5's keepalive. PRELOAD_TEST 2, the full image
+// (flash_full.hex): 63 peers (peer 5 saved from entry 1, peers 1 .. 4 from
+// entries 2 .. 5), routes 3 .. 63 encrypt to peers 3 .. 63: after the boot
+// peer n on entry n, so route 3's peer index is 3, not the 4 it was saved
+// from. Prints when LED1 came (the data plane up)
+   localparam string PRE_PUB  = "YFpyXSpK3+6xop4X7dYhwbdZPujNvESsbEq24vgF0jw=";  // of 0xA0 ..
+   localparam string PRE_PEER = "sLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs8=";  // 0xB0 ..
+   localparam string PRE_PEER2 = "0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u8=";  // 0xD0 ..
+
+   task automatic preload_ck ();
+      int us, l0;
+      bit rd_ok, rt_ok, net_ok, cli_ok;
+      for (us = 0; us < FW_READY_US && prompts == 0; us++) #1us;
+      rd_a.delete ();
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_ENC + 'h08));    // 0: route 10 peer_idx, encrypt
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C));    // 1: its dst, valid
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C));  // 2: route 11
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h10));  // 3: its gateway
+      for (int r = 0; r < 3; r++) rd_a.push_back (ROUTING_TABLE + 32'(32 * r + 'h0C));  // 4 .. 6
+      rd_a.push_back (ETH_IP + 32'h8);   // 7: eth3's address
+      rd_a.push_back (CSR_DPE + 32'h8);  // 8: wg_ip
+      rd_a.push_back (CSR_DPE + 32'h4);  // 9: wg_port
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 12 + 'h08));  // 10: route 12 peer_idx, encrypt
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 13 + 'h08));  // 11: route 13
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 13 + 'h0C));  // 12: its dst, valid
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 3 + 'h08));   // 13: route 3 peer_idx (full)
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 4 + 'h08));   // 14: route 4
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 63 + 'h08));  // 15: route 63
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 63 + 'h0C));  // 16: its dst, valid
+      bus_read (rd_ok);
+      rt_ok  = rd_ok && rd_v[4][8] === 1'b1 && rd_v[5][8] === 1'b1 && rd_v[6][8] === 1'b1;
+      if (PRELOAD_TEST == 1)
+         rt_ok = rt_ok && rd_v[0] === 32'h0000_0102 && rd_v[1] === 32'h0000_0103 &&
+                 rd_v[10] === 32'h0000_0101 && rd_v[11] === 32'h0000_0100 && rd_v[12] === 32'h0000_0103 &&
+                 rd_v[2] === 32'h0000_0103 && rd_v[3] === 32'hC0A8_1E02;
+      else
+         rt_ok = rt_ok && rd_v[13] === 32'h0000_0103 && rd_v[14] === 32'h0000_0104 &&
+                 rd_v[15] === 32'h0000_013F && rd_v[16] === 32'h0000_0101;
+      net_ok = rd_ok && rd_v[7] === 32'hC0A8_1E01 && rd_v[8] === 32'hC0A8_1E01 &&
+               rd_v[9][15:0] === 16'd51999;
+      if (!(rt_ok && net_ok)) begin
+         foreach (rd_v[w]) $display("%t UART_PRELOAD_TEST: word %0d (%h) = %h", $time, w, rd_a[w], rd_v[w]);
+      end
+      l0 = 0;
+      cli_ok = seen(0, "Configuration: from the flash, copy A, sequence 1, ");
+      l0 = lines_q.size();
+      cli_line ("wg show", 1'b1);
+      // the prompt cli_line saw may be the answer to a line before (the
+      // firmware reads the console between its flash steps): wait for wg
+      // show's last line ("Dropped: ... data plane busy")
+      for (us = 0; us < 100_000 && !seen(l0, " data plane busy"); us++) #1us;  // 63 peers: 20 ms
+      cli_ok = cli_ok && seen(l0, {"Public key: ", PRE_PUB, " (saved)"}) &&
+               seen(l0, "persistent keepalive 25 s");
+      if (PRELOAD_TEST == 1)
+         cli_ok = cli_ok && seen(l0, {"(5) ", PRE_PEER, ", no session, entry 2"}) &&
+                  seen(l0, {"(2) ", PRE_PEER2, ", no session, entry 1"});
+      else
+         cli_ok = cli_ok && seen(l0, {"(5) ", PRE_PEER, ", no session, entry 5"}) &&
+                  seen(l0, ", no session, entry 63 ") && seen(l0, "(63) ");
+      if (rt_ok && net_ok && cli_ok)
+         if (PRELOAD_TEST == 1)
+            $display("%t UART_PRELOAD_TEST: PASS (typical image: the saved configuration restored, key pair, peers 5 and 2 (entries 2 and 1), routes 0 .. 2, 10 and 12 on their peers' entries, 11, 13 a drop route, eth3 and WireGuard's address and port; LED1 at %0t)",
+                     $time, led1_t);
+         else
+            $display("%t UART_PRELOAD_TEST: PASS (full image: the saved configuration restored, key pair, 63 peers each on the entry of its number, routes 0 .. 63, eth3 and WireGuard's address and port; LED1 at %0t)",
+                     $time, led1_t);
+      else
+         $display("%t UART_PRELOAD_TEST: FAIL (bus read: %0d, routes: %0d, network: %0d, console: %0d; LED1 at %0t)",
+                  $time, rd_ok, rt_ok, net_ok, cli_ok, led1_t);
+      preload_done = 1'b1;
+   endtask: preload_ck
 
 //- - - - - - - - - - - - - - - - - - -
 // The console for the VProc user code (CLI_MAILBOX; tb WG_E2E,
@@ -629,6 +806,7 @@ module bfm_uart #(
      program_neighbors ();  // after the firmware's boot
      MemModelWrite (ROUTES_DONE_ADDR, 1, 4'hF);  // the UDP senders go
      if (REBOOT_TEST) reboot_ck ();  // at the prompt, after the UDP test
+     if (PRELOAD_TEST != 0) preload_ck ();
      //send_string ("Mi nismo mehke koze\n");
 
      //__for Command parsing and dispatch test
@@ -700,6 +878,7 @@ module bfm_uart #(
             if (!cli_unpaced) $error("UART: FAIL input lost with the console paced (CLI_PACE)");
             cli_unpaced = 1'b0;
          end
+         if (REBOOT_TEST || (PRELOAD_TEST != 0)) lines_q.push_back (recv_line);
          recv_line = "";
       end
       else if (recv_data != 8'h0D) begin

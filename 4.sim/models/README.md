@@ -14,7 +14,7 @@ This directory contains the following bus functional models
 * `bfm_uart.sv` : Minimal UART bus functional model
 * `bfm_egress.sv` : fills the egress routing table over CSR, sorted for longest prefix match, with a default route
 * `chk_uart_bus.sv` : checker for the UART bus master and the CPU sharing `soc_fabric` (`UART_BUS_STRESS_N`)
-* `spi_flash_model.sv` : behavioural model of the AX7201's N25Q128 configuration flash, the commands `2.sw/app/flash.c` uses
+* `spi_flash_model.sv` : behavioural model of the AX7201's N25Q128 configuration flash, the commands `2.sw/app/flash.c` uses; `tb.sv` gives it 32 KiB (the firmware's top 24 KiB: the configuration's copies, the clock's records) and, with `INIT_FILE`, contents from before (the preload test)
 
 In addition, sub-directories contain the following models
 

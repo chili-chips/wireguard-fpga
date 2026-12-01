@@ -86,6 +86,7 @@ $(SW_APP)/cookie.h               $(SW_APP)/cookie.c \
 $(SW_APP)/wg_session.h           $(SW_APP)/wg_session.c \
 $(SW_APP)/flash.h                $(SW_APP)/flash.c \
 $(SW_APP)/rtc.h                  $(SW_APP)/rtc.c \
+$(SW_APP)/config.h               $(SW_APP)/config.c \
 $(SW_MAIN)/main.cpp
 	$(CROSS)g++ \
    $(CFLAGS) \
@@ -122,6 +123,7 @@ $(SW_MAIN)/main.cpp
    $(SW_APP)/wg_session.c \
    $(SW_APP)/flash.c \
    $(SW_APP)/rtc.c \
+   $(SW_APP)/config.c \
    $(SW_MAIN)/main.cpp \
    -lgcc
 

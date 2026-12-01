@@ -5,7 +5,7 @@
 //==========================================================================
 // Host test of 2.sw/app/flash.c: the SPI flash driver over csr.flash,
 // against a model of the controller (flash_spi.sv: one byte per tx write,
-// busy for a while, chip select from ctrl) and of an N25Q128 (03, 05, 06,
+// four per tx4 write, busy for a while, chip select from ctrl) and of an N25Q128 (03, 05, 06,
 // 02, 20, 9F; while busy it takes only 05). The case it is for: a CPU reset
 // (CLI reboot, the button, an IMEM reload) does not reset csr.flash, so the
 // new firmware may find chip select on in the middle of a command, e.g. a
@@ -110,6 +110,8 @@ static int      ready = 1;
 static int      cs;         // chip select at the pin
 static int      xfer_left;  // status reads the byte in flight stays busy
 static uint8_t  rx;         // the byte it read
+static uint32_t rx4;        // the four a tx4 read, the first in 7:0
+static int      words;      // tx4 transfers
 static int      mid_byte;   // chip select changed, or a byte written, while one was in flight
 static uint32_t t_off;      // when chip select went off
 static uint32_t first_off = ~0u;  // the first command's time deselected before it (cycles)
@@ -139,6 +141,14 @@ static void      commit(void) {
         rx        = cs ? spi((uint8_t)*p) : 0xFF;
         xfer_left = 2;
     }
+    if (p == &fake_csr.flash.tx4 && *p != SENT) {
+        if (xfer_left) mid_byte++;
+        rx4 = 0;
+        for (int k = 0; k < 4; k++) rx4 |= (uint32_t)(cs ? spi((uint8_t)(*p >> (8 * k))) : 0xFF) << (8 * k);
+        rx        = (uint8_t)(rx4 >> 24);
+        xfer_left = 4;
+        words++;
+    }
     if (p == &fake_csr.flash.ctrl && *p != SENT) {
         if (xfer_left) mid_byte++;
         set_cs((*p & CSR__FLASH__CTRL__CS_bm) && ready, pend_t);
@@ -147,7 +157,9 @@ static void      commit(void) {
 uint32_t *fake_access(uint32_t *p) {
     commit();
     now += 8;
-    if (p == &fake_csr.flash.status) {
+    if (p == &fake_csr.flash.rx4) {
+        *p = rx4;
+    } else if (p == &fake_csr.flash.status) {
         *p = (ready ? CSR__FLASH__STATUS__READY_bm : 0) | (xfer_left ? CSR__FLASH__STATUS__BUSY_bm : 0) | rx;
         if (xfer_left) xfer_left--;
     } else {
@@ -176,8 +188,13 @@ static void c_clean(void) {
     for (int i = 0; i < 32; i++) w[i] = (uint8_t)(0x40 + i);
     check("clean: idle, the ID", flash_busy() == 0 && flash_init() == 0 && flash_id() == 0x20BA18u);
     check("clean: a program", flash_program(0xFFE000u, w, 32) == 0 && progs == 1);
+    int w0 = words;
     flash_read(0xFFE000u, r, 32);
-    check("clean: read back", memcmp(r, w, 32) == 0);
+    check("clean: read back, 4 bytes a transfer (tx4)", memcmp(r, w, 32) == 0 && words == w0 + 8);
+    memset(r, 0, sizeof(r));
+    flash_read(0xFFE001u, r, 7);  // not a multiple of 4: one tx4, three bytes
+    check("clean: 7 bytes from an odd address, in order", memcmp(r, w + 1, 7) == 0 && r[7] == 0 &&
+                                                            words == w0 + 9);
     check("clean: an erase", flash_erase_sector(0xFFE000u) == 0 && erases == 1);
     flash_read(0xFFE000u, r, 32);
     check("clean: read back erased", r[0] == 0xFF && r[31] == 0xFF);

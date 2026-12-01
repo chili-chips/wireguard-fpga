@@ -333,7 +333,16 @@ package csr_pkg;
     } csr__flash__status__in_t;
 
     typedef struct {
+        logic [31:0] next;
+    } csr__flash__rx4__data__in_t;
+
+    typedef struct {
+        csr__flash__rx4__data__in_t data;
+    } csr__flash__rx4__in_t;
+
+    typedef struct {
         csr__flash__status__in_t status;
+        csr__flash__rx4__in_t rx4;
     } csr__flash__in_t;
 
     typedef struct {
@@ -741,8 +750,18 @@ package csr_pkg;
     } csr__flash__tx__out_t;
 
     typedef struct {
+        logic [31:0] value;
+        logic swmod;
+    } csr__flash__tx4__data__out_t;
+
+    typedef struct {
+        csr__flash__tx4__data__out_t data;
+    } csr__flash__tx4__out_t;
+
+    typedef struct {
         csr__flash__ctrl__out_t ctrl;
         csr__flash__tx__out_t tx;
+        csr__flash__tx4__out_t tx4;
     } csr__flash__out_t;
 
     typedef struct {

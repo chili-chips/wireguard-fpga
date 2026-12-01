@@ -174,6 +174,13 @@ void wg_identity_init(wg_identity_t *id, const uint8_t priv[WG_KEY_LEN]) {
     mac1_key(id->mac1_key, id->pub);
 }
 
+void wg_identity_set(wg_identity_t *id, const uint8_t priv[WG_KEY_LEN],
+                     const uint8_t pub[WG_KEY_LEN]) {
+    memcpy(id->priv, priv, WG_KEY_LEN);
+    memcpy(id->pub, pub, WG_KEY_LEN);
+    mac1_key(id->mac1_key, id->pub);
+}
+
 int wg_static_static(const wg_identity_t *id, const uint8_t pub[WG_KEY_LEN],
                      uint8_t ss[WG_KEY_LEN]) {
     int rc = dh(ss, id->priv, pub);

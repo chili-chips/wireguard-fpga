@@ -111,9 +111,10 @@ package soc_pkg;
   // sizes are set. top.sv builds them; 3.build/MakefileSW hands them to the
   // linker script (2.sw/link_map.lds), MakefileCSR to the memory map
   // (csr.rdl), and imem.INIT.py, imem.UART.py check the image against
-  // IMEM_BYTES. Multiples of 4 KiB. Together 128 KiB (32 RAMB36): the code
-  // outgrew 64 KiB, the data needs less (2.sw/README.md, "Memory")
-  localparam int                   IMEM_BYTES = 80 * 1024;               // 20 RAMB36
+  // IMEM_BYTES. Multiples of 4 KiB. Together 144 KiB (36 RAMB36): the code
+  // outgrew 64, then 80 KiB (#4, the configuration in flash), the data needs
+  // less (2.sw/README.md, "Memory")
+  localparam int                   IMEM_BYTES = 96 * 1024;               // 24 RAMB36
   localparam int                   DMEM_BYTES = 48 * 1024;               // 12 RAMB36
   localparam int                   IMEM_WORDS = IMEM_BYTES / SOC_BYTES;
   localparam int                   DMEM_WORDS = DMEM_BYTES / SOC_BYTES;

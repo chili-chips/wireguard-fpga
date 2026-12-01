@@ -232,41 +232,79 @@ void wg_session_init(void) {
     tm_started   = 0;
 }
 
+// the new key pair's cookie keys (a new cookie secret too), and every
+// peer's static-static DH to compute again, on its first use (peer_ss)
+static void identity_changed(void) {
+    wg_cookie_checker_init(&chk, id.pub);
+    have_key = 1;
+    for (int n = 1; n < WG_PEERS; n++) {
+        bare_wipe(peers[n].ss, WG_KEY_LEN);
+        peers[n].ss_ok = 0;
+    }
+}
+
 void wg_set_private(const uint8_t priv[WG_KEY_LEN]) {
     wg_identity_init(&id, priv);
-    wg_cookie_checker_init(&chk, id.pub);  // also a new cookie secret
-    have_key = 1;
-    // the static-static DH of each peer with the new key: one X25519 each
-    // now, one less in every handshake later
-    for (int n = 1; n < WG_PEERS; n++) {
-        if (peers[n].used) wg_static_static(&id, peers[n].pub, peers[n].ss);
+    identity_changed();
+}
+
+void wg_set_identity(const uint8_t priv[WG_KEY_LEN], const uint8_t pub[WG_KEY_LEN]) {
+    wg_identity_set(&id, priv, pub);
+    identity_changed();
+}
+
+// peer p's cookie state (cookie.c): set up on its first use (our message 1
+// or 2 to it, its cookie reply), not at wg peer add: its key costs a
+// BLAKE2s, and a boot that restores 63 peers (#4) does none
+static wg_cookie_t *peer_cookie(wg_peer_t *p) {
+    if (!p->cookie_ok) {
+        wg_cookie_init(&p->cookie, p->pub);
+        p->cookie_ok = 1;
     }
+    return &p->cookie;
+}
+
+// peer p's static-static DH with our key, DH(s_i, S_r): one X25519 on its
+// first use (a handshake either way), then cached, one less in every
+// handshake later. Not at wg key or wg peer add: a boot that restores 63
+// peers (#4) does no X25519. A low-order key gives zeros (the handshake
+// then fails, as it would without the cache)
+static const uint8_t *peer_ss(wg_peer_t *p) {
+    if (!p->ss_ok) {
+        wg_static_static(&id, p->pub, p->ss);
+        p->ss_ok = 1;
+    }
+    return p->ss;
 }
 
 int wg_has_private(void) { return have_key; }
 
 const wg_identity_t *wg_identity(void) { return &id; }
 
-int wg_peer_add(const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep) {
+int wg_peer_add_at(int n, const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep) {
+    if (n < 1 || n >= WG_PEERS || peers[n].used) return -1;
     if (have_key && memcmp(pub, id.pub, WG_KEY_LEN) == 0) return -1;  // ourselves
     if (peer_find(pub)) return -1;
+    wg_peer_t *p = &peers[n];
+    int        e = entry_alloc(n);  // its current entry: no keys yet
+    if (!e) return -1;
+    bare_wipe(p, sizeof(*p));
+    p->used      = 1;
+    p->cur.entry = (uint8_t)e;
+    memcpy(p->pub, pub, WG_KEY_LEN);
+    if (psk) memcpy(p->psk, psk, WG_KEY_LEN);
+    if (ep) {
+        p->ep         = *ep;
+        p->has_ep     = 1;
+        p->cfg_ep     = *ep;
+        p->cfg_has_ep = 1;
+    }
+    return n;
+}
+
+int wg_peer_add(const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep) {
     for (int n = 1; n < WG_PEERS; n++) {
-        wg_peer_t *p = &peers[n];
-        if (p->used) continue;
-        int e = entry_alloc(n);  // its current entry: no keys yet
-        if (!e) return -1;
-        bare_wipe(p, sizeof(*p));
-        p->used      = 1;
-        p->cur.entry = (uint8_t)e;
-        memcpy(p->pub, pub, WG_KEY_LEN);
-        if (have_key) wg_static_static(&id, pub, p->ss);  // else at wg_set_private
-        wg_cookie_init(&p->cookie, pub);
-        if (psk) memcpy(p->psk, psk, WG_KEY_LEN);
-        if (ep) {
-            p->ep     = *ep;
-            p->has_ep = 1;
-        }
-        return n;
+        if (!peers[n].used) return wg_peer_add_at(n, pub, psk, ep);
     }
     return -1;
 }
@@ -505,7 +543,7 @@ static const uint8_t *find_peer(void *ctx, const uint8_t is[WG_KEY_LEN]) {
     int n = peer_find(is);
     if (!n) return NULL;
     *(int *)ctx = n;
-    return peers[n].ss;
+    return peer_ss(&peers[n]);
 }
 
 // Message 1: answer with message 2 and hand the keys to the data plane. The
@@ -555,7 +593,7 @@ static int rx_init(const uint8_t *msg, const wg_endpoint_t *src,
         drop(&st.drop_bad);
         goto out;
     }
-    wg_cookie_add_mac2(&p->cookie, out, WG_MSG_RESP_LEN);
+    wg_cookie_add_mac2(peer_cookie(p), out, WG_MSG_RESP_LEN);
     install_fill(&in, &s, src);
     in.tag = p->cur.entry;  // the routes stay on cur until the switch
     if (hw_install(ent, &in) != 0) {  // no answer: the initiator retries
@@ -714,7 +752,7 @@ int wg_session_rx(const uint8_t *msg, size_t len, const wg_endpoint_t *src,
         if (len != WG_MSG_COOKIE_LEN) return drop(&st.drop_bad);
         int n = owner[wg_cookie_reply_receiver(msg) & (WG_ENTRIES - 1)];
         if (n == 0 || !peers[n].used) return drop(&st.drop_unknown);
-        if (wg_cookie_consume_reply(&peers[n].cookie, msg, len) != 0) return drop(&st.drop_bad);
+        if (wg_cookie_consume_reply(peer_cookie(&peers[n]), msg, len) != 0) return drop(&st.drop_bad);
         st.cookie_rx++;
         return 0;
     }
@@ -775,13 +813,13 @@ static int initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst, int
         uint32_t idx = new_index(ent, ent == p->cur.entry ? p->cur.local_id : p->next.local_id, 0);
         wg_hw_random(e);
         wg_now_tai64n(ts);
-        int rc = wg_create_initiation_ss(&id, hs, idx, e, ts, p->ss, msg);  // cached DH(s_i, S_r)
+        int rc = wg_create_initiation_ss(&id, hs, idx, e, ts, peer_ss(p), msg);  // cached DH(s_i, S_r)
         bare_wipe(e, sizeof(e));
         if (rc != 0) {
             hs_free(p);
             return -1;  // a reserved next entry goes back at the next poll (no attempt)
         }
-        wg_cookie_add_mac2(&p->cookie, msg, WG_MSG_INIT_LEN);  // a cookie under 115 s old
+        wg_cookie_add_mac2(peer_cookie(p), msg, WG_MSG_INIT_LEN);  // a cookie under 115 s old
         *dst = p->ep;
         st.tx_init++;
         p->t_any = now;  // a packet sent: no keepalive needed

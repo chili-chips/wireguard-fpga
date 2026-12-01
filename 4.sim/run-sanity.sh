@@ -20,6 +20,8 @@
 #                                (tb.sv UART_SOP_TEST, set with -G)
 #   uart_bus                     a UART bus write lands once, also while the
 #                                CPU holds the bus, or answers its timeout
+# And #4's: the configuration in the flash (2.sw/tests/config), and no key in
+# the firmware image (3.build/check-image-secrets.sh).
 #
 # Needs Verilator, python3, gcc and the RISC-V gcc (as the benches and
 # MakefileVProc.mk do). Run it in a local copy of the repo: the co-simulation
@@ -45,6 +47,12 @@ host() {  # name: 2.sw/tests/<name>, make test
   report "t-$1" $ok $((SECONDS - t0)) "2.sw/tests/$1" "${r:-see $LOG/t-$1.log}"
 }
 
+secrets() {  # no key in the firmware image (#4): 3.build/check-image-secrets.sh
+  local t0=$SECONDS ok=0
+  bash ../3.build/check-image-secrets.sh > "$LOG/secrets.log" 2>&1 && ok=1
+  report "secrets" $ok $((SECONDS - t0)) "3.build/check-image-secrets.sh" "$(tail -1 "$LOG/secrets.log")"
+}
+
 bench() {  # name, bench folder, make variables
   local n=$1 b=$2 t0=$SECONDS ok=0 r
   shift 2
@@ -65,7 +73,8 @@ cosim() {  # name, the line that must appear, make variables
   report "$n" $ok $((SECONDS - t0)) "$*" "${r:-no result, see $LOG/$n.log}"
 }
 
-for t in noise cookie wg_session network rng rtc flash console; do host $t; done
+for t in noise cookie wg_session network rng rtc flash console config; do host $t; done
+secrets
 
 bench dec-hostile   dpe_wg_decryptor LOOPBACK=0
 bench dec-loopback  dpe_wg_decryptor LOOPBACK=1
@@ -75,6 +84,8 @@ bench peer-table    lkup_peer_table
 bench egress        lkup_egress
 bench trng          trng
 bench flash-spi     flash_spi
+# the co-simulation's faster SCK (FLASH_HALF_CLKS 2): MISO still read right
+bench flash-spi-h2  flash_spi HALF_CLKS=2 OUT=output-h2
 bench uart-bus      uart_bus
 
 cosim cosim-rtl-sop "UART_SOP_TEST: CSR read PASS" CPU=rtl \
