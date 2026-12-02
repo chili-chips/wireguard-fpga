@@ -378,10 +378,37 @@ package csr_pkg;
     } csr__dpe_drops__own__in_t;
 
     typedef struct {
+        logic incr;
+    } csr__dpe_drops__ttl__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__ttl__count__in_t count;
+    } csr__dpe_drops__ttl__in_t;
+
+    typedef struct {
+        logic incr;
+    } csr__dpe_drops__tx_nosession__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__tx_nosession__count__in_t count;
+    } csr__dpe_drops__tx_nosession__in_t;
+
+    typedef struct {
+        logic incr;
+    } csr__dpe_drops__rx_nosession__count__in_t;
+
+    typedef struct {
+        csr__dpe_drops__rx_nosession__count__in_t count;
+    } csr__dpe_drops__rx_nosession__in_t;
+
+    typedef struct {
         csr__dpe_drops__l2__in_t l2;
         csr__dpe_drops__pending__in_t pending;
         csr__dpe_drops__src__in_t src;
         csr__dpe_drops__own__in_t own;
+        csr__dpe_drops__ttl__in_t ttl;
+        csr__dpe_drops__tx_nosession__in_t tx_nosession;
+        csr__dpe_drops__rx_nosession__in_t rx_nosession;
     } csr__dpe_drops__in_t;
 
     typedef struct {

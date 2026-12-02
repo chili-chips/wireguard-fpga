@@ -9,6 +9,9 @@
 lint_off -rule ZERODLY -file "*/ip.infra/trng/trng_bank.sv"
 lint_off -file "*/models/no-change/*"
 lint_off -file "*/pipelinec_build/*"
+// the cryptokey table's RAMs start zero (#105): a declared initial value, as
+// run-lint-waivers.txt
+lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"
 // external_lib is linted in full; the same waivers as run-lint-waivers.txt:
 // a reset synchronizer's output resets async and sync logic by design, and
 // the MAC FIFO's receive tuser (bad frame) is not used

@@ -127,6 +127,21 @@ int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid);
 int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port);
 // 1 when ip is the gateway of a route (its entry wins a collision)
 int net_hw_gateway(uint32_t ip);
+// 1 when the data plane routes IPv4 destination dst on: out of one Ethernet
+// port, or into the tunnel (lkup_egress then checks the TTL, #93); else 0
+int net_hw_route_on(uint32_t dst);
+
+// ICMP Time Exceeded (#93): the data plane hands the CPU what it would route
+// on with TTL 0 or 1 (at most about 1000 a second, lkup_egress); the CPU
+// answers at most NET_ICMP_TE_BURST at once, one more every NET_ICMP_TE_MS
+#define NET_ICMP_TE_MS      100u                // 10 a second
+#define NET_ICMP_TE_BURST   10u
+
+typedef struct {
+   net_bucket_t bucket;
+   uint32_t     sent;     // Time Exceeded sent (show drops)
+   uint32_t     limited;  // not sent: over the budget
+} net_icmp_te_t;
 
 typedef struct {
    uint8_t  dst_mac[6];
@@ -213,6 +228,18 @@ int            net_ifc_check           (uint32_t          ip,
 uint8_t        net_process_icmp        (net_config_t*     config,
                                         eth_raw_packet_t* rx_packet,
                                         eth_raw_packet_t* tx_packet);
+// an IPv4 frame to the CPU, from an Ethernet port, that the data plane would
+// route on but for its TTL of 0 or 1 (#93; a next hop without a MAC comes
+// with its TTL as it was). 0: not one; else dropped, and 2 when an ICMP Time
+// Exceeded for it is in tx_packet, to send: to its sender from the address
+// of the port it came in on, out of that port, quoting its IPv4 header and
+// 8 bytes after it (RFC 792). None for a source of 0 or a group, a later
+// fragment, an ICMP error, or over the budget (te: counted)
+uint8_t        net_ttl_exceeded        (net_config_t*     config,
+                                        net_icmp_te_t*    te,
+                                        eth_raw_packet_t* rx_packet,
+                                        eth_raw_packet_t* tx_packet,
+                                        uint32_t          now_ms);
 
 #ifdef __cplusplus
 }

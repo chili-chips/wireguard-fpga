@@ -77,9 +77,9 @@ module dpe
   );
 
   // the Ethernet ports' MACs: the source of a packet sent to a neighbor
-  port_mac_t port_mac;
-  port_ip_t  port_ip;  // and their IPv4 addresses
-  drop_t     drop;  // the egress lookup dropped a frame, and why
+  port_mac_t    port_mac;
+  port_ip_t     port_ip;  // and their IPv4 addresses
+  switch_drop_t drop;  // the switch dropped a frame, and why
   for (genvar k = 0; k < ETH_PORTS; k++) begin : g_port_mac
     assign port_mac[k] = {
       from_csr.ethernet[k].mac_47_32.mac.value, from_csr.ethernet[k].mac_31_0.mac.value
@@ -107,10 +107,13 @@ module dpe
   );
 
   // csr.dpe_drops: a counter per reason
-  assign to_csr_dpe_drops.l2.count.incr      = drop.l2;
-  assign to_csr_dpe_drops.pending.count.incr = drop.pending;
-  assign to_csr_dpe_drops.src.count.incr     = drop.src;
-  assign to_csr_dpe_drops.own.count.incr     = drop.own;
+  assign to_csr_dpe_drops.l2.count.incr           = drop.lkup.l2;
+  assign to_csr_dpe_drops.pending.count.incr      = drop.lkup.pending;
+  assign to_csr_dpe_drops.src.count.incr          = drop.lkup.src;
+  assign to_csr_dpe_drops.own.count.incr          = drop.lkup.own;
+  assign to_csr_dpe_drops.ttl.count.incr          = drop.lkup.ttl;
+  assign to_csr_dpe_drops.tx_nosession.count.incr = drop.tx_nosession;
+  assign to_csr_dpe_drops.rx_nosession.count.incr = drop.rx_nosession;
 
   // DPE demultiplexer
   dpe_demux u_dpe_demux (

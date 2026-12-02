@@ -903,9 +903,27 @@ addrmap csr {
       } rx4;
    } flash @ 0x0140;
 
+   // 0x0160 to 0x016F: free
+
+   regfile eth_ip {
+      name = "csr.eth_ip[0..3]";
+      desc = "Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say";
+
+      reg {
+         name = "csr.eth_ip[0..3].ip";
+         desc = "Port k + 1's IPv4 address; 0 (the reset value): none";
+
+         field {
+            name = "csr.eth_ip[0..3].ip.ip[31:0]";
+            sw = rw;
+            hw = r;
+         } ip[31:0] = 0;
+      } ip;
+   } eth_ip[4] @ 0x0170;
+
    regfile dpe_drops {
       name = "csr.dpe_drops";
-      desc = "Frames the egress lookup (lkup_egress) dropped, by reason: free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)";
+      desc = "Frames the data plane dropped, by reason (the egress lookup, lkup_egress; tx_nosession the encryptor, rx_nosession the decryptor): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)";
 
       reg {
          name = "csr.dpe_drops.l2";
@@ -933,7 +951,7 @@ addrmap csr {
 
       reg {
          name = "csr.dpe_drops.src";
-         desc = "Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel)";
+         desc = "Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more): no source to check";
 
          field {
             name = "csr.dpe_drops.src.count";
@@ -954,25 +972,45 @@ addrmap csr {
             counter;
          } count[31:0] = 0;
       } own;
-   } dpe_drops @ 0x0160;
-
-   regfile eth_ip {
-      name = "csr.eth_ip[0..3]";
-      desc = "Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say";
 
       reg {
-         name = "csr.eth_ip[0..3].ip";
-         desc = "Port k + 1's IPv4 address; 0 (the reset value): none";
+         name = "csr.dpe_drops.ttl";
+         desc = "IPv4 with TTL 0 or 1 to be routed on (out of an Ethernet port or into the tunnel): decrypted, or over the rate (a token bucket, lkup_egress TTL_TOKEN_CLKS, TTL_BURST) of those sent to the CPU for an ICMP Time Exceeded (#93)";
 
          field {
-            name = "csr.eth_ip[0..3].ip.ip[31:0]";
-            sw = rw;
-            hw = r;
-         } ip[31:0] = 0;
-      } ip;
-   } eth_ip[4] @ 0x0170;
+            name = "csr.dpe_drops.ttl.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } ttl;
 
-   // 0x0180 to 0x07FF: free
+      reg {
+         name = "csr.dpe_drops.tx_nosession";
+         desc = "To be encrypted for a cryptokey entry without a session: valid clear, or an all-zero encrypt key. Its send_cnt still counts the frame, so the firmware starts a handshake (#105)";
+
+         field {
+            name = "csr.dpe_drops.tx_nosession.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } tx_nosession;
+
+      reg {
+         name = "csr.dpe_drops.rx_nosession";
+         desc = "WireGuard data for a cryptokey entry without a session at the decryptor: valid clear (cleared after the disassembler took the frame), or an all-zero decrypt key; its replay window is kept. Data to an entry whose valid bit is clear already at the disassembler is dropped there, as to an unknown receiver index, and not counted (#105)";
+
+         field {
+            name = "csr.dpe_drops.rx_nosession.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } rx_nosession;
+   } dpe_drops @ 0x0180;
+
+   // 0x01A0 to 0x07FF: free
 
    external regfile routing_table {
       name = "csr.routing_table";
@@ -1137,6 +1175,13 @@ addrmap csr {
                sw = rw;
                hw = r;
             } mac[15:0] = 0;
+
+            field {
+               name = "csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]";
+               desc = "1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set";
+               sw = rw;
+               hw = r;
+            } valid[24:24] = 0;
          } local_mac_47_32;
 
          reg {

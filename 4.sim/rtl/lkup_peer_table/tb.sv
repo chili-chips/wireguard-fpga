@@ -25,6 +25,15 @@
 //      the same clock wins; both write-backs and a CPU write in one clock.
 //   6. The peer tag written alone (its byte, as the firmware moves it): the
 //      decryptor and the CPU see it, the port stays.
+//   7. The valid bit (#105, word 0 bit 24): the table starts zero (every
+//      word reads 0 before any write); an entry with local_id and keys but
+//      valid clear is invalid for all three readers; a byte store to lane 3
+//      sets it (the disassembler sees it at once, the encryptor and the
+//      decryptor 2 clocks after the write's request), a half store to word
+//      0's lanes 0, 1 (the MAC) keeps it, a word store of 0 clears it; the
+//      CPU reads it back; the neighbouring entries keep theirs.
+//   make PLUSARGS=+bad_key_write OUT=output-neg must fail: a key word
+//   written while its entry is valid (the RTL's SIM_ONLY assertion).
 //==========================================================================
 
 module tb;
@@ -62,6 +71,8 @@ module tb;
   // its entry in [5:0]
   function automatic logic [31:0] word_of(int e, int w);
     if (w == int'(CK_LOCAL_ID)) return {26'(32'h0123457 * (e + 1)), 6'(e)};
+    // byte 3 (the valid bit and reserved bits) clear: set after the keys
+    if (w == int'(CK_LOCAL_MAC_HI)) return {8'h00, 8'(w), 8'(e * 7 + w), 8'hA5};
     // the tag (63 - e: not its own entry) under reserved bits 23:22 set
     if (w == int'(CK_LOCAL_PORT)) return {8'(e), 2'b11, 6'(63 - e), 8'(e * 7 + w), 8'hA5};
     return {8'(e), 8'(w), 8'(e * 7 + w), 8'hA5};
@@ -73,6 +84,7 @@ module tb;
     wg_key_t key;
     for (int k = 0; k < 8; k++) key[255-32*k-:32] = model[e][int'(CK_ENC_KEY_0)+k];
     return '{
+        valid: model[e][CK_LOCAL_MAC_HI][CK_VALID_BIT],
         local_mac: bswap48({model[e][CK_LOCAL_MAC_HI][15:0], model[e][CK_LOCAL_MAC_LO]}),
         local_ip: bswap32(model[e][CK_LOCAL_IP]),
         local_port: bswap16(model[e][CK_LOCAL_PORT][15:0]),
@@ -89,6 +101,7 @@ module tb;
     wg_key_t key;
     for (int k = 0; k < 8; k++) key[255-32*k-:32] = model[e][int'(CK_DEC_KEY_0)+k];
     return '{
+        valid: model[e][CK_LOCAL_MAC_HI][CK_VALID_BIT],
         peer: dpe_peer_idx_t'(model[e][CK_LOCAL_PORT][CK_TAG_LSB+:CK_ENTRY_W]),
         key: key,
         recv_cnt: {model[e][CK_RECV_CNT_HI], model[e][CK_RECV_CNT_LO]},
@@ -169,12 +182,33 @@ module tb;
     repeat (4) @(negedge clk);
     rst = 1'b0;
 
+    // 7. the table starts zero (the RAMs' initial value): every entry invalid
+    foreach (model[e]) begin
+      for (int w = 0; w < 32; w++) model[e][w] = '0;
+      if (e inside {0, 5, 63}) begin
+        for (int w = 0; w < 32; w++) csr_read(e, w, '0);
+      end
+    end
+    check_peer(5, 63);
+
     // 1. the CPU writes every word, then reads some back
     for (int e = 0; e < CK_ENTRIES; e++) begin
       for (int w = 0; w < 32; w++) begin
         model[e][w] = (w < CK_WORDS) ? word_of(e, w) : '0;
         if (w < CK_WORDS) csr_write(e, w, model[e][w]);
       end
+    end
+    // 7. local_id and keys, valid still clear: no reader takes the entry
+    check_peer(5, 5);
+    if (enc_peer.valid !== 1'b0 || dec_peer.valid !== 1'b0) begin
+      $display("ERROR: entry 5 valid before its valid bit is set");
+      errors++;
+    end
+    check_rcv(model[5][CK_LOCAL_ID], 1'b0, 5);
+    // then the valid bit, last (a byte store, as the firmware's)
+    for (int e = 0; e < CK_ENTRIES; e++) begin
+      csr_write(e, int'(CK_LOCAL_MAC_HI), 32'h0100_0000, 32'hFF00_0000);
+      model[e][CK_LOCAL_MAC_HI][CK_VALID_BIT] = 1'b1;
     end
     foreach (model[e]) begin
       if (e inside {0, 1, 37, 63}) begin
@@ -329,8 +363,75 @@ module tb;
       errors++;
     end
 
+    // 7. the valid bit of entry 11, its neighbours 10 and 12 kept
+    csr_write(11, int'(CK_LOCAL_MAC_HI), 32'h0000_0000, 32'hFF00_0000);  // cleared
+    model[11][CK_LOCAL_MAC_HI][CK_VALID_BIT] = 1'b0;
+    check_peer(11, 11);
+    check_rcv(model[11][CK_LOCAL_ID], 1'b0, 11);
+    check_rcv(model[10][CK_LOCAL_ID], 1'b1, 10);
+    check_rcv(model[12][CK_LOCAL_ID], 1'b1, 12);
+    csr_read(11, int'(CK_LOCAL_MAC_HI), model[11][CK_LOCAL_MAC_HI]);
+    // set: the disassembler sees it a clock after the write's request, the
+    // encryptor and the decryptor (their registered read) a clock later
+    @(negedge clk);
+    enc_req.idx = 8'd11;
+    dec_req.idx = 8'd11;
+    rcv = model[11][CK_LOCAL_ID];
+    csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd11, 5'(CK_LOCAL_MAC_HI), 2'b00}),
+                wr_data: 32'h0100_0000, wr_biten: 32'hFF00_0000};
+    #3ns;
+    if (rcv_rsp.match !== 1'b0) begin
+      $display("ERROR: entry 11 matches before its valid bit is written");
+      errors++;
+    end
+    @(negedge clk);
+    csr_cfg.req = 1'b0;
+    if (rcv_rsp.match !== 1'b1 || enc_peer.valid !== 1'b0 || dec_peer.valid !== 1'b0) begin
+      $display("ERROR: entry 11 a clock after valid set: match %b enc %b dec %b, want 1 0 0",
+               rcv_rsp.match, enc_peer.valid, dec_peer.valid);
+      errors++;
+    end
+    @(negedge clk);
+    if (enc_peer.valid !== 1'b1 || dec_peer.valid !== 1'b1) begin
+      $display("ERROR: entry 11 two clocks after valid set: enc %b dec %b", enc_peer.valid,
+               dec_peer.valid);
+      errors++;
+    end
+    model[11][CK_LOCAL_MAC_HI][CK_VALID_BIT] = 1'b1;
+    check_peer(11, 11);
+    // the MAC's high half (a half store to lanes 0, 1): valid kept
+    csr_write(11, int'(CK_LOCAL_MAC_HI), 32'hFFFF_BEEF, 32'h0000_FFFF);
+    model[11][CK_LOCAL_MAC_HI][15:0] = 16'hBEEF;
+    check_peer(11, 11);
+    check_rcv(model[11][CK_LOCAL_ID], 1'b1, 11);
+    csr_read(11, int'(CK_LOCAL_MAC_HI), model[11][CK_LOCAL_MAC_HI]);
+    // a word store of 0 (as the firmware's full clear): cleared
+    csr_write(11, int'(CK_LOCAL_MAC_HI), 32'h0);
+    model[11][CK_LOCAL_MAC_HI] = '0;
+    check_peer(11, 11);
+    check_rcv(model[11][CK_LOCAL_ID], 1'b0, 11);
+    csr_read(11, int'(CK_LOCAL_MAC_HI), 32'h0);
+    // the neighbours: valid, as before
+    check_peer(10, 12);
+    check_peer(12, 10);
+    check_rcv(model[10][CK_LOCAL_ID], 1'b1, 10);
+    check_rcv(model[12][CK_LOCAL_ID], 1'b1, 12);
+    // a key word of an invalid entry: allowed
+    csr_write(11, int'(CK_ENC_KEY_0), 32'h1111_2222);
+    model[11][CK_ENC_KEY_0] = 32'h1111_2222;
+    check_peer(11, 11);
+
+    // the negative run: a key word written while its entry is valid (entry
+    // 10): the RTL's assertion stops the simulation
+    if ($test$plusargs("bad_key_write")) begin
+      csr_write(10, int'(CK_DEC_KEY_0) + 3, 32'hBAD0_BAD0);
+      repeat (2) @(negedge clk);
+      $display("RESULT: FAIL (+bad_key_write: the assertion did not stop the run)");
+      $finish(2);
+    end
+
     if (errors == 0) begin
-      $display("RESULT: PASS (64 entries, read-back, peers, tag, receiver index, write-backs)");
+      $display("RESULT: PASS (64 entries, read-back, peers, tag, receiver index, write-backs, valid)");
     end
     else begin
       $display("RESULT: FAIL (%0d errors)", errors);

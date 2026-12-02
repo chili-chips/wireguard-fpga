@@ -61,6 +61,12 @@ verilator ^%Warning-CMPCONST: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]
 # behavioural clocks; the chip view uses clk and rst_n on PLLE2_BASE
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/fpgatech_lib/XILINX/fpga_pll_(80M|125M)\.sv:[0-9]+:[0-9]+: Signal is not used: '(clk|rst_n)'$
 
+# The cryptokey table's RAMs (lkup_peer_table) start zero, so every entry
+# starts invalid (#105): a declared initial value, the LUTRAM's INIT, legal
+# with the always_ff that writes them (an initial block would be a second
+# process, which slang rejects). Verilator's style warning on it
+verilator ^%Warning-PROCASSINIT: 1\.hw/ip\.lkup/lkup_peer_table\.sv:[0-9]+:[0-9]+: Procedural assignment to declaration with initial value: 'mem'$
+
 # Our RTL rule (1.hw/README.md): every unique case has a default, also a full
 # one (in eduBOS5 an illegal opcode halts, an unknown store width writes
 # nothing): unique checks that the items never overlap, the default that no

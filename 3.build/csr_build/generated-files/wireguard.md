@@ -64,11 +64,11 @@ No supported members.
 |0x00A8|     hw_cfg    |     csr.hw_cfg    |
 |0x0100|      rtc      |      csr.rtc      |
 |0x0140|     flash     |     csr.flash     |
-|0x0160|   dpe_drops   |   csr.dpe_drops   |
 |0x0170|   eth_ip[0]   |  csr.eth_ip[0..3] |
 |0x0174|   eth_ip[1]   |  csr.eth_ip[0..3] |
 |0x0178|   eth_ip[2]   |  csr.eth_ip[0..3] |
 |0x017C|   eth_ip[3]   |  csr.eth_ip[0..3] |
+|0x0180|   dpe_drops   |   csr.dpe_drops   |
 |0x0800| routing_table | csr.routing_table |
 |0x1000| neighbor_table| csr.neighbor_table|
 |0x2000|cryptokey_table|csr.cryptokey_table|
@@ -1312,24 +1312,135 @@ No supported members.
 
 <p>The four bytes the last tx4 transfer read, the first in bits 7:0 (as they lie in memory): valid after a tx4 (status.busy 0), until the next transfer</p>
 
+## eth_ip register file
+
+- Absolute Address: 0x20000170
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000170
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x20000174
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000174
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x20000178
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x20000178
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
+## eth_ip register file
+
+- Absolute Address: 0x2000017C
+- Base Offset: 0x170
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
+
+|Offset|Identifier|        Name       |
+|------|----------|-------------------|
+|  0x0 |    ip    |csr.eth_ip[0..3].ip|
+
+### ip register
+
+- Absolute Address: 0x2000017C
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+
 ## dpe_drops register file
 
-- Absolute Address: 0x20000160
-- Base Offset: 0x160
-- Size: 0x10
+- Absolute Address: 0x20000180
+- Base Offset: 0x180
+- Size: 0x1C
 
-<p>Frames the egress lookup (lkup_egress) dropped, by reason: free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+<p>Frames the data plane dropped, by reason (the egress lookup, lkup_egress; tx_nosession the encryptor, rx_nosession the decryptor): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
 
-|Offset|Identifier|         Name        |
-|------|----------|---------------------|
-|  0x0 |    l2    |   csr.dpe_drops.l2  |
-|  0x4 |  pending |csr.dpe_drops.pending|
-|  0x8 |    src   |  csr.dpe_drops.src  |
-|  0xC |    own   |  csr.dpe_drops.own  |
+|Offset| Identifier |           Name           |
+|------|------------|--------------------------|
+| 0x00 |     l2     |     csr.dpe_drops.l2     |
+| 0x04 |   pending  |   csr.dpe_drops.pending  |
+| 0x08 |     src    |     csr.dpe_drops.src    |
+| 0x0C |     own    |     csr.dpe_drops.own    |
+| 0x10 |     ttl    |     csr.dpe_drops.ttl    |
+| 0x14 |tx_nosession|csr.dpe_drops.tx_nosession|
+| 0x18 |rx_nosession|csr.dpe_drops.rx_nosession|
 
 ### l2 register
 
-- Absolute Address: 0x20000160
+- Absolute Address: 0x20000180
 - Base Offset: 0x0
 - Size: 0x4
 
@@ -1341,7 +1452,7 @@ No supported members.
 
 ### pending register
 
-- Absolute Address: 0x20000164
+- Absolute Address: 0x20000184
 - Base Offset: 0x4
 - Size: 0x4
 
@@ -1353,11 +1464,11 @@ No supported members.
 
 ### src register
 
-- Absolute Address: 0x20000168
+- Absolute Address: 0x20000188
 - Base Offset: 0x8
 - Size: 0x4
 
-<p>Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel)</p>
+<p>Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more): no source to check</p>
 
 |Bits|Identifier|Access|Reset|          Name         |
 |----|----------|------|-----|-----------------------|
@@ -1365,7 +1476,7 @@ No supported members.
 
 ### own register
 
-- Absolute Address: 0x2000016C
+- Absolute Address: 0x2000018C
 - Base Offset: 0xC
 - Size: 0x4
 
@@ -1375,113 +1486,41 @@ No supported members.
 |----|----------|------|-----|-----------------------|
 |31:0|   count  |   r  | 0x0 |csr.dpe_drops.own.count|
 
-## eth_ip register file
+### ttl register
 
-- Absolute Address: 0x20000170
-- Base Offset: 0x170
-- Size: 0x4
-- Array Dimensions: [4]
-- Array Stride: 0x4
-- Total Size: 0x10
-
-<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
-
-|Offset|Identifier|        Name       |
-|------|----------|-------------------|
-|  0x0 |    ip    |csr.eth_ip[0..3].ip|
-
-### ip register
-
-- Absolute Address: 0x20000170
-- Base Offset: 0x0
+- Absolute Address: 0x20000190
+- Base Offset: 0x10
 - Size: 0x4
 
-<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+<p>IPv4 with TTL 0 or 1 to be routed on (out of an Ethernet port or into the tunnel): decrypted, or over the rate (a token bucket, lkup_egress TTL_TOKEN_CLKS, TTL_BURST) of those sent to the CPU for an ICMP Time Exceeded (#93)</p>
 
-|Bits|Identifier|Access|Reset|            Name            |
-|----|----------|------|-----|----------------------------|
-|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|          Name         |
+|----|----------|------|-----|-----------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.ttl.count|
 
-## eth_ip register file
+### tx_nosession register
 
-- Absolute Address: 0x20000174
-- Base Offset: 0x170
-- Size: 0x4
-- Array Dimensions: [4]
-- Array Stride: 0x4
-- Total Size: 0x10
-
-<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
-
-|Offset|Identifier|        Name       |
-|------|----------|-------------------|
-|  0x0 |    ip    |csr.eth_ip[0..3].ip|
-
-### ip register
-
-- Absolute Address: 0x20000174
-- Base Offset: 0x0
+- Absolute Address: 0x20000194
+- Base Offset: 0x14
 - Size: 0x4
 
-<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+<p>To be encrypted for a cryptokey entry without a session: valid clear, or an all-zero encrypt key. Its send_cnt still counts the frame, so the firmware starts a handshake (#105)</p>
 
-|Bits|Identifier|Access|Reset|            Name            |
-|----|----------|------|-----|----------------------------|
-|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|              Name              |
+|----|----------|------|-----|--------------------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.tx_nosession.count|
 
-## eth_ip register file
+### rx_nosession register
 
-- Absolute Address: 0x20000178
-- Base Offset: 0x170
-- Size: 0x4
-- Array Dimensions: [4]
-- Array Stride: 0x4
-- Total Size: 0x10
-
-<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
-
-|Offset|Identifier|        Name       |
-|------|----------|-------------------|
-|  0x0 |    ip    |csr.eth_ip[0..3].ip|
-
-### ip register
-
-- Absolute Address: 0x20000178
-- Base Offset: 0x0
+- Absolute Address: 0x20000198
+- Base Offset: 0x18
 - Size: 0x4
 
-<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
+<p>WireGuard data for a cryptokey entry without a session at the decryptor: valid clear (cleared after the disassembler took the frame), or an all-zero decrypt key; its replay window is kept. Data to an entry whose valid bit is clear already at the disassembler is dropped there, as to an unknown receiver index, and not counted (#105)</p>
 
-|Bits|Identifier|Access|Reset|            Name            |
-|----|----------|------|-----|----------------------------|
-|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
-
-## eth_ip register file
-
-- Absolute Address: 0x2000017C
-- Base Offset: 0x170
-- Size: 0x4
-- Array Dimensions: [4]
-- Array Stride: 0x4
-- Total Size: 0x10
-
-<p>Ethernet port addresses: the egress lookup (lkup_egress) sends IPv4 to any of them to the CPU, whatever the routes say</p>
-
-|Offset|Identifier|        Name       |
-|------|----------|-------------------|
-|  0x0 |    ip    |csr.eth_ip[0..3].ip|
-
-### ip register
-
-- Absolute Address: 0x2000017C
-- Base Offset: 0x0
-- Size: 0x4
-
-<p>Port k + 1's IPv4 address; 0 (the reset value): none</p>
-
-|Bits|Identifier|Access|Reset|            Name            |
-|----|----------|------|-----|----------------------------|
-|31:0|    ip    |  rw  | 0x0 |csr.eth_ip[0..3].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|              Name              |
+|----|----------|------|-----|--------------------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.rx_nosession.count|
 
 ## routing_table register file
 
@@ -13282,13 +13321,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -13733,13 +13777,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -14184,13 +14233,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -14635,13 +14689,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -15086,13 +15145,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -15537,13 +15601,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -15988,13 +16057,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -16439,13 +16513,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -16890,13 +16969,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -17341,13 +17425,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -17792,13 +17881,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -18243,13 +18337,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -18694,13 +18793,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -19145,13 +19249,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -19596,13 +19705,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -20047,13 +20161,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -20498,13 +20617,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -20949,13 +21073,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -21400,13 +21529,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -21851,13 +21985,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -22302,13 +22441,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -22753,13 +22897,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -23204,13 +23353,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -23655,13 +23809,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -24106,13 +24265,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -24557,13 +24721,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -25008,13 +25177,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -25459,13 +25633,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -25910,13 +26089,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -26361,13 +26545,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -26812,13 +27001,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -27263,13 +27457,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -27714,13 +27913,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -28165,13 +28369,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -28616,13 +28825,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -29067,13 +29281,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -29518,13 +29737,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -29969,13 +30193,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -30420,13 +30649,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -30871,13 +31105,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -31322,13 +31561,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -31773,13 +32017,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -32224,13 +32473,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -32675,13 +32929,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -33126,13 +33385,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -33577,13 +33841,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -34028,13 +34297,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -34479,13 +34753,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -34930,13 +35209,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -35381,13 +35665,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -35832,13 +36121,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -36283,13 +36577,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -36734,13 +37033,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -37185,13 +37489,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -37636,13 +37945,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -38087,13 +38401,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -38538,13 +38857,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -38989,13 +39313,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -39440,13 +39769,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -39891,13 +40225,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -40342,13 +40681,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -40793,13 +41137,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -41244,13 +41593,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 
@@ -41695,13 +42049,18 @@ No supported members.
 
 <p>Local Ethernet Interface MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                           Name                           |
-|----|----------|------|-----|----------------------------------------------------------|
-|15:0|    mac   |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                             Name                            |
+|----|----------|------|-----|-------------------------------------------------------------|
+|15:0|    mac   |  rw  | 0x0 |  csr.cryptokey_table.entry[0..63].local_mac_47_32.mac[15:0] |
+| 24 |   valid  |  rw  | 0x0 |csr.cryptokey_table.entry[0..63].local_mac_47_32.valid[24:24]|
 
 #### mac field
 
 <p>Local Ethernet Interface MAC Address (upper word)</p>
+
+#### valid field
+
+<p>1: the entry holds a session, the data plane uses its keys; 0 (as configured; a reset keeps the table, the firmware clears it at boot): the data plane encrypts and decrypts nothing with it (#105). Clear it first (a byte store), then write the keys, then set it last: never write a key word of an entry whose valid bit is set</p>
 
 ### local_mac_31_0 register
 

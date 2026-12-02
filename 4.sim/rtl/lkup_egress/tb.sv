@@ -30,6 +30,20 @@
 //      when a route through a gateway with a known MAC covers it; decrypted,
 //      it is dropped (own) after its source check. A free routing entry
 //      (valid clear, 0/0) matches nothing.
+//   6. TTL (#93): every frame carries a real IPv4 header (its checksum
+//      right). Routed on (out of one Ethernet port, or encrypted) from a
+//      port, plain or decrypted: TTL 1 lower, the checksum the bench's own
+//      full recompute (64 to 63, 2 to 1; 9 to 8 decrypted and encrypted
+//      again; checksums 0x0000, 0x00FF, 0xFEFF and 0x0100 before). TTL 1 or
+//      0 routed on (plain, encrypt route): to the CPU as it is, while the
+//      token bucket (TTL_BURST 3 here, refilled every TTL_TOKEN_CLKS 50000)
+//      has a token, else dropped (ttl); decrypted: dropped (ttl). Never
+//      changed: what the CPU sends (src CPU), bypass_all, to one of our
+//      addresses, to a group address, a neighbor miss (to the CPU with its
+//      TTL), a route to the CPU, no route. Version 6 or IHL 4: the defaults
+//      (the CPU), decrypted dropped (src). A second batch after a refill:
+//      one token. And ipv4_csum_ttl_dec against the full checksum on 1000
+//      random headers.
 //   Every output beat is checked: tdata (kept bytes), tkeep, tlast, tuser,
 //   tid.
 //==========================================================================
@@ -37,11 +51,16 @@
 module tb;
   import dpe_pkg::*;
   import csr_pkg::*;
+  import net_pkg::*;
   import lkup_pkg::*;
 
   localparam int ENTRIES = 64;
-  localparam int MAX_FRAMES = 38;
+  localparam int MAX_FRAMES = 63;
+  localparam int PHASE1_FRAMES = 61;  // then, after a refill, the rest
   localparam int TIMEOUT_CLKS = 20000;
+  // the TTL token bucket: small, so that the bench runs it dry
+  localparam int TOKEN_CLKS = 50_000;
+  localparam int BURST = 3;
 
   logic clk, rst;
 
@@ -62,7 +81,7 @@ module tb;
   dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in  (.inp(from_src), .outp(to_dut));
   dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'h1D2C)) stall_out (.inp(from_dut), .outp(to_snk));
 
-  lkup_egress #(.ENTRY_COUNT(ENTRIES)) dut (
+  lkup_egress #(.ENTRY_COUNT(ENTRIES), .TTL_TOKEN_CLKS(TOKEN_CLKS), .TTL_BURST(BURST)) dut (
       .inp  (to_dut),
       .outp  (from_dut),
       .idle(dut_idle),
@@ -309,12 +328,20 @@ module tb;
   // port, its destination MAC (bytes 0 to 5)
   dpe_addr_t   f_src  [MAX_FRAMES];
   logic [47:0] f_dmac [MAX_FRAMES];
+  // its IPv4 header: version and IHL (byte 14), TTL (byte 22), and an
+  // identification (bytes 18, 19) picked for a given checksum (f_hc_set)
+  logic [7:0]  f_verihl[MAX_FRAMES];
+  logic [7:0]  f_ttl   [MAX_FRAMES];
+  logic        f_hc_set[MAX_FRAMES];
+  logic [15:0] f_hc    [MAX_FRAMES];
 
   function automatic logic from_port(int f);
     return f_src[f] >= DPE_ADDR_ETH_1 && f_src[f] <= DPE_ADDR_ETH_4 && !frames[f].bypass_all;
   endfunction
 
-  function automatic byte_t frame_byte(int f, int n);
+  // a frame's bytes, its IPv4 identification and checksum as the pattern
+  // has them
+  function automatic byte_t raw_byte(int f, int n);
     if (n < 6 && f_src[f] != DPE_ADDR_CPU) return f_dmac[f][8*(5-n)+:8];
     unique case (n)
       12: return eth_type[f][15:8];
@@ -323,12 +350,56 @@ module tb;
       27: return ip_src[f][23:16];
       28: return ip_src[f][15:8];
       29: return ip_src[f][7:0];
-      14: return 8'h45;
+      14: return f_verihl[f];
+      22: return f_ttl[f];
       30: return frames[f].ip_dst[31:24];
       31: return frames[f].ip_dst[23:16];
       32: return frames[f].ip_dst[15:8];
       33: return frames[f].ip_dst[7:0];
       default: return 8'((f << 4) ^ n ^ (n >> 8));
+    endcase
+  endfunction
+
+  // one's-complement sum of 16-bit words
+  function automatic logic [15:0] oc_add(logic [15:0] a, logic [15:0] b);
+    logic [16:0] t = {1'b0, a} + {1'b0, b};
+    return t[15:0] + 16'(t[16]);
+  endfunction
+
+  // the header (bytes 14 to 33) with identification id and TTL ttl: the sum
+  // of its words, the checksum taken as 0 (the bench's own, word by word)
+  function automatic logic [15:0] hdr_sum(int f, logic [15:0] id, logic [7:0] ttl);
+    logic [15:0] sum = '0;
+    for (int n = 14; n < 34; n += 2) begin
+      logic [15:0] w = {raw_byte(f, n), raw_byte(f, n + 1)};
+      if (n == 18) w = id;
+      if (n == 22) w[15:8] = ttl;
+      if (n == 24) w = '0;
+      sum = oc_add(sum, w);
+    end
+    return sum;
+  endfunction
+
+  // the identification: the pattern's, or the one that gives checksum f_hc
+  function automatic logic [15:0] hdr_id(int f);
+    logic [15:0] pat = {raw_byte(f, 18), raw_byte(f, 19)};
+    if (!f_hc_set[f]) return pat;
+    // the other words' sum s: id = ~hc - s, so that s + id = ~hc
+    return oc_add(~f_hc[f], ~hdr_sum(f, '0, f_ttl[f]));
+  endfunction
+
+  function automatic logic [15:0] hdr_csum(int f, logic [7:0] ttl);
+    return ~hdr_sum(f, hdr_id(f), ttl);
+  endfunction
+
+  function automatic byte_t frame_byte(int f, int n);
+    logic [15:0] id = hdr_id(f), hc = hdr_csum(f, f_ttl[f]);
+    unique case (n)
+      18: return id[15:8];
+      19: return id[7:0];
+      24: return hc[15:8];
+      25: return hc[7:0];
+      default: return raw_byte(f, n);
     endcase
   endfunction
 
@@ -347,8 +418,13 @@ module tb;
     from_src.tid    = '0;
     wait (n_frames > 0 && !rst);
     @(negedge clk);
-    for (int f = 0; f < n_frames; f++) begin
+    for (int f = 0; f < MAX_FRAMES; f++) begin
       automatic int beats = (frames[f].len + 15) / 16;
+      // the next batch
+      while (f >= n_frames) begin
+        from_src.tvalid = 1'b0;
+        @(negedge clk);
+      end
       for (int k = 0; k < beats; k++) begin
         from_src.tvalid = 1'b1;
         for (int b = 0; b < 16; b++)
@@ -365,9 +441,15 @@ module tb;
     from_src.tvalid = 1'b0;
   end
 
-  // IPv4 with its whole destination: routed; anything else takes the defaults
+  // IPv4 (version 4, IHL 5 or more) with its whole destination: routed;
+  // anything else takes the defaults
   function automatic logic routed(int f);
-    return frames[f].len >= 34 && eth_type[f] == 16'h0800;
+    return frames[f].len >= 34 && eth_type[f] == 16'h0800 && f_verihl[f][7:4] == 4'd4 &&
+        f_verihl[f][3:0] >= 4'd5;
+  endfunction
+
+  function automatic logic one_port(dpe_addr_t d);
+    return d >= DPE_ADDR_ETH_1 && d <= DPE_ADDR_ETH_4;
   endfunction
 
   // in from a port to a group address (bit 0 of byte 0): to the CPU
@@ -401,13 +483,44 @@ module tb;
   // source that is not its peer's (the source route: encrypted, to that
   // peer); DR_PEND to a pending next hop; DR_OWN decrypted, past its source
   // check, to one of our own addresses. 0: not dropped
-  localparam int DR_L2 = 1, DR_PEND = 2, DR_SRC = 3, DR_OWN = 4;
+  // DR_TTL routed on with TTL 0 or 1: decrypted, or no token left
+  localparam int DR_L2 = 1, DR_PEND = 2, DR_SRC = 3, DR_OWN = 4, DR_TTL = 5;
 
   // IPv4 to one of the ports' own addresses (port_ip; 0 is none): the CPU's
   function automatic logic to_us(int f);
     if (!routed(f)) return 1'b0;
     foreach (port_ip[k]) if (port_ip[k] != 0 && frames[f].ip_dst == port_ip[k]) return 1'b1;
     return 1'b0;
+  endfunction
+
+  // routed on (out of one Ethernet port, or encrypted) by route r, so its
+  // TTL is checked and goes down: not the CPU's own, not to the CPU
+  function automatic logic ttl_route(int f, route_t r);
+    return routed(f) && !frames[f].bypass_all && !to_us(f) && f_src[f] != DPE_ADDR_CPU &&
+        (r.encrypt || one_port(r.dst));
+  endfunction
+
+  // plain, routed on with TTL 0 or 1: to the CPU while a token is left
+  function automatic logic ttl_exp_plain(int f);
+    logic ours = from_port(f) && f_dmac[f] == port_mac[f_src[f] - DPE_ADDR_ETH_1];
+    if (frames[f].bypass_all || !frames[f].bypass_stage) return 1'b0;
+    if (l2_group(f) || (from_port(f) && !ours)) return 1'b0;
+    return ttl_route(f, lookup(frames[f].ip_dst)) && f_ttl[f] <= 1;
+  endfunction
+
+  // which of those got a token (to the CPU), in frame order: BURST at
+  // reset, one more before the second batch (TOKEN_CLKS)
+  logic ttl_tok[MAX_FRAMES];
+  function automatic void plan_tokens();
+    int tokens = BURST;
+    for (int f = 0; f < MAX_FRAMES; f++) begin
+      if (f == PHASE1_FRAMES) tokens = (tokens + 1 > BURST) ? BURST : tokens + 1;
+      ttl_tok[f] = 1'b0;
+      if (ttl_exp_plain(f)) begin
+        ttl_tok[f] = tokens > 0;
+        if (tokens > 0) tokens--;
+      end
+    end
   endfunction
 
   function automatic int drop_why(int f);
@@ -421,11 +534,14 @@ module tb;
     if (dec && routed(f)) begin
       if (!(rs.encrypt && rs.peer_idx == frames[f].tid)) return DR_SRC;
       if (to_us(f)) return DR_OWN;
+      if (ttl_route(f, rd) && f_ttl[f] <= 1) return DR_TTL;
       return pend ? DR_PEND : 0;
     end
+    if (dec) return DR_SRC;  // not IPv4: no inner source to check
     if (l2_group(f)) return 0;
     if (from_port(f) && !ours) return DR_L2;
     if (to_us(f)) return 0;  // to the CPU
+    if (ttl_exp_plain(f)) return ttl_tok[f] ? 0 : DR_TTL;
     return pend ? DR_PEND : 0;
   endfunction
 
@@ -434,13 +550,14 @@ module tb;
   endfunction
 
   // the drop pulses, counted as csr.dpe_drops counts them
-  int hw_drops[5] = '{0, 0, 0, 0, 0};
+  int hw_drops[6] = '{0, 0, 0, 0, 0, 0};
   always @(posedge clk) begin
     if (!rst) begin
       if (drop.l2) hw_drops[DR_L2]++;
       if (drop.pending) hw_drops[DR_PEND]++;
       if (drop.src) hw_drops[DR_SRC]++;
       if (drop.own) hw_drops[DR_OWN]++;
+      if (drop.ttl) hw_drops[DR_TTL]++;
     end
   end
 
@@ -449,6 +566,7 @@ module tb;
   assign to_snk.tready = 1'b1;
   int rx_frame = 0, rx_beat = 0;
   int nb_hits = 0, nb_misses = 0;  // frames to a neighbor: rewritten, to the CPU
+  int ttl_decs = 0, ttl_cpu = 0;  // frames out with TTL - 1; TTL-expired to the CPU
 
   always @(posedge clk) begin
     if (!rst && to_snk.tvalid && to_snk.tready) begin
@@ -462,8 +580,12 @@ module tb;
         automatic int beats = (frames[f].len + 15) / 16;
         // a frame shorter than its IPv4 destination: the defaults (CPU, not encrypted)
         // (and one to a group address, or to one of our own addresses)
-        automatic route_t r = (routed(f) && !l2_group(f) && !to_us(f)) ? lookup(frames[f].ip_dst) :
+        // (and TTL-expired, routed on: to the CPU)
+        automatic route_t r = (routed(f) && !l2_group(f) && !to_us(f) && !ttl_exp_plain(f)) ?
+            lookup(frames[f].ip_dst) :
             '{valid: 0, prefix: '0, mask: '0, peer_idx: '0, encrypt: 0, dst: DPE_ADDR_CPU, gateway: '0};
+        automatic logic ttl_dec;
+        automatic logic [15:0] hc_new;
         automatic dpe_tuser_t want_user;
         automatic dpe_peer_idx_t want_tid;
         automatic logic bad = 1'b0;
@@ -476,6 +598,12 @@ module tb;
           if (rx_beat == 0) nb_misses++;
         end
         if (rewrite && rx_beat == 0) nb_hits++;
+        // routed on (the route as it ends up: a neighbor miss goes to the
+        // CPU): TTL 1 lower, the checksum recomputed in full
+        ttl_dec = !frames[f].bypass_all && !l2_group(f) && ttl_route(f, r) && f_ttl[f] > 1;
+        hc_new = hdr_csum(f, f_ttl[f] - 8'd1);
+        if (ttl_dec && rx_beat == 0) ttl_decs++;
+        if (ttl_exp_plain(f) && rx_beat == 0) ttl_cpu++;
         if (frames[f].bypass_all) begin
           want_user = '{bypass_all: 1'b1, bypass_stage: frames[f].bypass_stage,
                         src: f_src[f], dst: frames[f].dst};
@@ -494,6 +622,9 @@ module tb;
           automatic byte_t want = frame_byte(f, n);
           if (rewrite && n < 6) want = nb_mac[8*(5-n)+:8];
           if (rewrite && n >= 6 && n < 12) want = port_mac[r.dst - DPE_ADDR_ETH_1][8*(11-n)+:8];
+          if (ttl_dec && n == 22) want = f_ttl[f] - 8'd1;
+          if (ttl_dec && n == 24) want = hc_new[15:8];
+          if (ttl_dec && n == 25) want = hc_new[7:0];
           if (n < frames[f].len && to_snk.tdata[8*b+:8] !== want) bad = 1'b1;
         end
         // a frame without its full IPv4 destination (under 34 bytes): any route
@@ -540,14 +671,14 @@ module tb;
     frames[8] = '{len: 20,   ip_dst: ip4(10, 1, 2, 5),     bypass_all: 0, dst: DPE_ADDR_CPU,
                   bypass_stage: 1, tid: 0};
     frames[9] = '{len: 14,   ip_dst: ip4(10, 1, 2, 6),     bypass_all: 0, dst: DPE_ADDR_CPU,
-                  bypass_stage: 0, tid: 0};
+                  bypass_stage: 1, tid: 0};
     // a frame of entry 0 (encrypted), then one of 33 bytes: 3 of its 4 IPv4
     // destination bytes, the 4th left from the frame before; it must take the
     // defaults, not entry 0
     frames[10] = '{len: 100, ip_dst: ip4(10, 1, 2, 7),     bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
     frames[11] = '{len: 33,  ip_dst: ip4(10, 1, 2, 7),     bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 0};
+                   bypass_stage: 1, tid: 0};
     // a destination no entry matches: the defaults (CPU, not encrypted)
     frames[12] = '{len: 64,  ip_dst: ip4(203, 0, 113, 9),  bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
@@ -557,6 +688,10 @@ module tb;
       eth_type[f] = 16'h0800;
       f_src[f]    = DPE_ADDR_CPU;
       f_dmac[f]   = '0;
+      f_verihl[f] = 8'h45;
+      f_ttl[f]    = 8'd64;
+      f_hc_set[f] = 1'b0;
+      f_hc[f]     = '0;
     end
     // decrypted from peer 9, whose route (entry 0) has its source
     frames[0].tid = 8'd9;
@@ -658,6 +793,71 @@ module tb;
     ip_src[36] = ip4(10, 200, 0, 90);
     frames[37] = '{len: 64, ip_dst: '0, bypass_all: 0, dst: DPE_ADDR_CPU, bypass_stage: 1, tid: 0};
 
+    // 6. TTL (#93), in from eth1 to its MAC unless said: 38 to 192.168.1.77
+    // (eth4, a neighbor) TTL 64, 39 TTL 2: out 1 lower; 40 TTL 1, 41 to
+    // 10.200.0.1 (encrypt route) TTL 0: to the CPU (tokens 1, 2); 42
+    // decrypted (peer 9, its source) TTL 1: dropped (ttl); 43 decrypted
+    // TTL 5: out with 4; 44 decrypted to 10.200.0.1 (encrypted again) TTL 9:
+    // 8; 45 the CPU's own (src CPU) TTL 1: out as it is; 46 bypass_all TTL 1;
+    // 47 to eth2's address TTL 1: to the CPU (no token); 48 broadcast in
+    // from eth2 TTL 1: to the CPU; 49 to 192.168.1.9 (neighbor miss) TTL 64:
+    // to the CPU with 64; 50 version 6, 51 IHL 4: the defaults; 52 decrypted
+    // version 6: dropped (src); 53 TTL 1: token 3; 54 TTL 1: none left,
+    // dropped (ttl); 55 to 8.8.8.8 (no route) TTL 1, 56 to 172.31.255.10 (a
+    // route to the CPU) TTL 1: to the CPU, no token; 57 to 60 the checksum
+    // near its wrap (0x0000, 0x00FF, 0xFEFF, 0x0100), TTL 64. After a
+    // refill: 61 TTL 1 to the CPU, 62 TTL 1 dropped
+    for (int f = 38; f < MAX_FRAMES; f++) begin
+      frames[f] = '{len: 80, ip_dst: ip4(192, 168, 1, 77), bypass_all: 0, dst: DPE_ADDR_CPU,
+                    bypass_stage: 1, tid: 0};
+      f_src[f]  = DPE_ADDR_ETH_1;
+      f_dmac[f] = 48'h02_00_5E_00_00_01;
+      f_ttl[f]  = 8'd1;
+    end
+    f_ttl[38] = 8'd64;
+    f_ttl[39] = 8'd2;
+    frames[41].ip_dst = ip4(10, 200, 0, 1);
+    f_ttl[41] = 8'd0;
+    for (int f = 42; f < 45; f++) begin
+      frames[f].bypass_stage = 0;
+      frames[f].tid = 8'd9;
+      frames[f].ip_dst = ip4(192, 168, 1, 5);
+      ip_src[f] = ip4(10, 1, 2, 70 + f);
+    end
+    f_ttl[43] = 8'd5;
+    frames[44].ip_dst = ip4(10, 200, 0, 1);
+    f_ttl[44] = 8'd9;
+    f_src[45] = DPE_ADDR_CPU;
+    f_dmac[45] = '0;
+    frames[46].bypass_all = 1'b1;
+    frames[46].dst = DPE_ADDR_ETH_3;
+    frames[46].tid = 8'h46;
+    frames[47].ip_dst = ip4(10, 1, 0, 254);
+    f_src[48] = DPE_ADDR_ETH_2;
+    f_dmac[48] = '1;
+    frames[49].ip_dst = ip4(192, 168, 1, 9);
+    f_ttl[49] = 8'd64;
+    f_verihl[50] = 8'h65;
+    f_ttl[50] = 8'd64;
+    f_verihl[51] = 8'h44;
+    f_ttl[51] = 8'd64;
+    frames[52].bypass_stage = 0;
+    frames[52].tid = 8'd9;
+    ip_src[52] = ip4(10, 1, 2, 99);
+    f_verihl[52] = 8'h65;
+    f_ttl[52] = 8'd64;
+    frames[55].ip_dst = ip4(8, 8, 8, 8);
+    frames[56].ip_dst = ip4(172, 31, 255, 10);
+    f_hc[57] = 16'h0000;
+    f_hc[58] = 16'h00FF;
+    f_hc[59] = 16'hFEFF;
+    f_hc[60] = 16'h0100;
+    for (int f = 57; f < 61; f++) begin
+      f_hc_set[f] = 1'b1;
+      f_ttl[f] = 8'd64;
+    end
+    plan_tokens();
+
     csr_cfg = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
     nb_cfg  = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
     n_frames = 0;
@@ -703,8 +903,32 @@ module tb;
     table_m[61].peer_idx = 8'h55;
     csr_read(61, 2, peer_word(table_m[61]));
 
-    // 2. the frames
-    n_frames = 38;
+    // the checksum update against the full checksum (6.): random headers,
+    // TTL 2 to 255
+    for (int k = 0; k < 1000; k++) begin
+      automatic ipv4_hdr_t h = ipv4_hdr_t'({$urandom, $urandom, $urandom, $urandom, $urandom});
+      automatic logic [15:0] hc;
+      if (h.ttl < 8'd2) h.ttl = 8'd2 + h.ttl;
+      h.checksum = ipv4_checksum(h);
+      hc = h.checksum;
+      h.ttl = h.ttl - 8'd1;
+      if (ipv4_csum_ttl_dec(hc) !== ipv4_checksum(h)) begin
+        $display("ERROR: ipv4_csum_ttl_dec(%h) %h, full %h", hc, ipv4_csum_ttl_dec(hc),
+                 ipv4_checksum(h));
+        errors++;
+      end
+    end
+
+    // 2. the frames: the first batch
+    n_frames = PHASE1_FRAMES;
+    for (int t = 0; t < TIMEOUT_CLKS && rx_frame < n_frames; t++) begin
+      @(negedge clk);
+      while (rx_frame < n_frames && dropped(rx_frame) && !to_snk.tvalid) rx_frame++;
+    end
+    // after a refill (one token: the second batch)
+    wait (dut.ttl_tokens == 0);
+    wait (dut.ttl_tokens == 1);
+    n_frames = MAX_FRAMES;
     for (int t = 0; t < TIMEOUT_CLKS && rx_frame < n_frames; t++) begin
       @(negedge clk);
       while (rx_frame < n_frames && dropped(rx_frame) && !to_snk.tvalid) rx_frame++;
@@ -713,10 +937,20 @@ module tb;
       $display("ERROR: %0d of %0d frames out", rx_frame, n_frames);
       errors++;
     end
-    // 3. to a neighbor: frames 1, 3, 13, 18, 23, 24 rewritten; 6, 21, 22, 31
-    // to the CPU; 4. 25, 28, 29, 30, 32, 33 dropped
-    if (nb_hits != 6 || nb_misses != 4) begin
-      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 6, 4", nb_hits, nb_misses);
+    // 3. to a neighbor: frames 1, 3, 13, 18, 23, 24, 38, 39, 43, 45, 57 to
+    // 60 rewritten; 6, 21, 22, 31, 49 to the CPU; 4. 25, 28, 29, 30, 32, 33
+    // dropped
+    if (nb_hits != 14 || nb_misses != 5) begin
+      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 14, 5", nb_hits, nb_misses);
+      errors++;
+    end
+    // 6. TTL: 24, 38, 39, 43, 44, 57 to 60 out 1 lower; 40, 41, 53, 61 to
+    // the CPU; 42, 54, 62 dropped (ttl), 52 (src)
+    if (ttl_decs != 9 || ttl_cpu != 4 || drop_why(42) != DR_TTL || drop_why(54) != DR_TTL ||
+        drop_why(62) != DR_TTL || drop_why(52) != DR_SRC || dropped(45) || dropped(46) ||
+        dropped(55) || dropped(56)) begin
+      $display("ERROR: TTL: %0d out 1 lower, %0d to the CPU (want 9, 4), or the model's drops",
+               ttl_decs, ttl_cpu);
       errors++;
     end
     if (drop_why(25) != DR_L2 || drop_why(28) != DR_PEND || drop_why(29) != DR_PEND ||
@@ -729,7 +963,7 @@ module tb;
     end
     // 5. the drop pulses: one per dropped frame, its reason (the counters)
     begin
-      automatic int want[5] = '{0, 0, 0, 0, 0};
+      automatic int want[6] = '{0, 0, 0, 0, 0, 0};
       for (int f = 0; f < n_frames; f++) want[drop_why(f)]++;
       // the last frames may be dropped ones, still in the block: wait for
       // the source to finish and the block to empty
@@ -737,21 +971,22 @@ module tb;
       repeat (8) @(negedge clk);
       wait (dut_idle && !to_dut.tvalid);
       repeat (4) @(negedge clk);
-      for (int k = 1; k < 5; k++) begin
+      for (int k = 1; k < 6; k++) begin
         if (hw_drops[k] != want[k]) begin
-          $display("ERROR: drops (1 l2, 2 pending, 3 src, 4 own) %0d: %0d pulses, want %0d", k,
-                   hw_drops[k], want[k]);
+          $display("ERROR: drops (1 l2, 2 pending, 3 src, 4 own, 5 ttl) %0d: %0d pulses, want %0d",
+                   k, hw_drops[k], want[k]);
           errors++;
         end
       end
-      $display("drops: l2 %0d, pending %0d, src %0d, own %0d", hw_drops[DR_L2], hw_drops[DR_PEND],
-               hw_drops[DR_SRC], hw_drops[DR_OWN]);
+      $display("drops: l2 %0d, pending %0d, src %0d, own %0d, ttl %0d", hw_drops[DR_L2],
+               hw_drops[DR_PEND], hw_drops[DR_SRC], hw_drops[DR_OWN], hw_drops[DR_TTL]);
     end
 
     if (errors == 0)
-      $display("RESULT: PASS (%0d frames, %0d to a neighbor, %0d neighbor misses, %0d drops counted, CSR read-back)",
-               n_frames, nb_hits, nb_misses,
-               hw_drops[DR_L2] + hw_drops[DR_PEND] + hw_drops[DR_SRC] + hw_drops[DR_OWN]);
+      $display("RESULT: PASS (%0d frames, %0d to a neighbor, %0d neighbor misses, %0d TTL - 1, %0d TTL to the CPU, %0d drops counted, CSR read-back)",
+               n_frames, nb_hits, nb_misses, ttl_decs, ttl_cpu,
+               hw_drops[DR_L2] + hw_drops[DR_PEND] + hw_drops[DR_SRC] + hw_drops[DR_OWN] +
+               hw_drops[DR_TTL]);
     else $display("RESULT: FAIL (%0d errors)", errors);
     $finish(2);
   end

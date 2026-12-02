@@ -858,6 +858,23 @@ typedef struct __attribute__ ((__packed__)) {
     csr__flash__rx4_t rx4;
 } csr__flash_t;
 
+// reg - csr::eth_ip::ip
+#define CSR__ETH_IP__IP__IP_bm 0xffffffff
+#define CSR__ETH_IP__IP__IP_bp 0
+#define CSR__ETH_IP__IP__IP_bw 32
+#define CSR__ETH_IP__IP__IP_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t ip :32;
+    } f;
+    uint32_t w;
+} csr__eth_ip__ip_t;
+
+// regfile - csr::eth_ip
+typedef struct __attribute__ ((__packed__)) {
+    csr__eth_ip__ip_t ip;
+} csr__eth_ip_t;
+
 // reg - csr::dpe_drops::l2
 #define CSR__DPE_DROPS__L2__COUNT_bm 0xffffffff
 #define CSR__DPE_DROPS__L2__COUNT_bp 0
@@ -906,30 +923,52 @@ typedef union {
     uint32_t w;
 } csr__dpe_drops__own_t;
 
+// reg - csr::dpe_drops::ttl
+#define CSR__DPE_DROPS__TTL__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__TTL__COUNT_bp 0
+#define CSR__DPE_DROPS__TTL__COUNT_bw 32
+#define CSR__DPE_DROPS__TTL__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__ttl_t;
+
+// reg - csr::dpe_drops::tx_nosession
+#define CSR__DPE_DROPS__TX_NOSESSION__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__TX_NOSESSION__COUNT_bp 0
+#define CSR__DPE_DROPS__TX_NOSESSION__COUNT_bw 32
+#define CSR__DPE_DROPS__TX_NOSESSION__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__tx_nosession_t;
+
+// reg - csr::dpe_drops::rx_nosession
+#define CSR__DPE_DROPS__RX_NOSESSION__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__RX_NOSESSION__COUNT_bp 0
+#define CSR__DPE_DROPS__RX_NOSESSION__COUNT_bw 32
+#define CSR__DPE_DROPS__RX_NOSESSION__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__rx_nosession_t;
+
 // regfile - csr::dpe_drops
 typedef struct __attribute__ ((__packed__)) {
     csr__dpe_drops__l2_t l2;
     csr__dpe_drops__pending_t pending;
     csr__dpe_drops__src_t src;
     csr__dpe_drops__own_t own;
+    csr__dpe_drops__ttl_t ttl;
+    csr__dpe_drops__tx_nosession_t tx_nosession;
+    csr__dpe_drops__rx_nosession_t rx_nosession;
 } csr__dpe_drops_t;
-
-// reg - csr::eth_ip::ip
-#define CSR__ETH_IP__IP__IP_bm 0xffffffff
-#define CSR__ETH_IP__IP__IP_bp 0
-#define CSR__ETH_IP__IP__IP_bw 32
-#define CSR__ETH_IP__IP__IP_reset 0x0
-typedef union {
-    struct __attribute__ ((__packed__)) {
-        uint32_t ip :32;
-    } f;
-    uint32_t w;
-} csr__eth_ip__ip_t;
-
-// regfile - csr::eth_ip
-typedef struct __attribute__ ((__packed__)) {
-    csr__eth_ip__ip_t ip;
-} csr__eth_ip_t;
 
 // reg - csr::routing_table::entry::ip
 #define CSR__ROUTING_TABLE__ENTRY__IP__IP_bm 0xffffffff
@@ -1083,10 +1122,16 @@ typedef struct __attribute__ ((__packed__)) {
 #define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__MAC_bp 0
 #define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__MAC_bw 16
 #define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__MAC_reset 0x0
+#define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__VALID_bm 0x1000000
+#define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__VALID_bp 24
+#define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__VALID_bw 1
+#define CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__VALID_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t mac :16;
-        uint32_t :16;
+        uint32_t :8;
+        uint32_t valid :1;
+        uint32_t :7;
     } f;
     uint32_t w;
 } csr__cryptokey_table__entry__local_mac_47_32_t;
@@ -1499,10 +1544,10 @@ typedef struct __attribute__ ((__packed__)) {
     csr__rtc_t rtc;
     uint8_t RESERVED_11c_13f[0x24];
     csr__flash_t flash;
-    uint8_t RESERVED_154_15f[0xc];
-    csr__dpe_drops_t dpe_drops;
+    uint8_t RESERVED_154_16f[0x1c];
     csr__eth_ip_t eth_ip[4];
-    uint8_t RESERVED_180_7ff[0x680];
+    csr__dpe_drops_t dpe_drops;
+    uint8_t RESERVED_19c_7ff[0x664];
     csr__routing_table_t routing_table;
     csr__neighbor_table_t neighbor_table;
     uint8_t RESERVED_1400_1fff[0xc00];

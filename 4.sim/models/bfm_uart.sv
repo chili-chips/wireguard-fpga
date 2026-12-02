@@ -544,8 +544,10 @@ module bfm_uart #(
       set_ok = set_ok && b4[RB_ENC][8] === 1'b1 && b4[RB_PLAIN][8] === 1'b1 &&  // both routes valid
                b4[RB_ENCP] === 32'h0000_0100 + 32'(CK_E);  // route 10: encrypt, entry 5
       // the words set (words 10 and 18: key bytes 32 .. 29 and 64 .. 61);
-      // the MACs and counters stay 0
-      set_ok = set_ok && b4[2] === 32'h0A01_0203 && b4[3] === {10'b0, 6'(CK_E), 16'd1234} &&
+      // the MACs and counters stay 0; the valid bit (#105, word 0 bit 24) set
+      // with the keys
+      set_ok = set_ok && b4[0] === 32'h0100_0000 &&
+                       b4[2] === 32'h0A01_0203 && b4[3] === {10'b0, 6'(CK_E), 16'd1234} &&
                        b4[4] === 32'h1234_5678 && b4[7] === 32'h0A01_0204 &&
                        b4[8] === 32'd4321 && b4[9] === 32'h9ABC_DEF0 &&
                        b4[10] === 32'h201F_1E1D && b4[18] === 32'h403F_3E3D;
@@ -613,7 +615,7 @@ module bfm_uart #(
       if (!ck_ok) $display("%t UART_REBOOT_TEST: no configuration: route %0d peer_idx %h dst %h, route %0d dst %h",
                            $time, RT_ENC, rd_v[0], rd_v[1], RT_PLAIN, rd_v[2]);
       if (set_ok && save_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok && net_ok && ck_ok)
-         $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d, network set, saved, reboot, the table cleared %0t after the command: the entry read back 0, the hand-made encrypt route a drop route (entry 0), the plain ones valid, the network as saved; then erase config, route %0d on entry %0d again, reboot: a drop route (ck_reset), route %0d valid)",
+         $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d, network set, entry valid, saved, reboot, the table cleared %0t after the command: the entry read back 0 (valid clear, #105), the hand-made encrypt route a drop route (entry 0), the plain ones valid, the network as saved; then erase config, route %0d on entry %0d again, reboot: a drop route (ck_reset), route %0d valid)",
                   $time, CK_E, RT_ENC, RT_PLAIN, t_clr, RT_ENC, CK_E, RT_PLAIN);
       else
          $display("%t UART_REBOOT_TEST: FAIL (set and read back: %0d, saved: %0d, table clears: %0d (want 3), read after: %0d, %0d words not 0, routes after: %0d, network after: %0d, no configuration: %0d)",

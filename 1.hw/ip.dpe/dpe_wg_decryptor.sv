@@ -67,10 +67,14 @@
 //     more below the highest counter accepted. Checked in FEED_WG against
 //     the peer's window (wg_dec_peer_t: recv_cnt, recv_win), before the
 //     core: the frame is skipped, never fed;
-//   - one on an entry whose decrypt key is all zero (no session: a local_id
-//     written without a key would else take frames forged under the public
-//     zero key): rejected like a replay, never fed, the window kept. The
-//     zero test is registered in PEER_RSP (no_key), as in the encryptor.
+//   - one on an entry without a session: its valid bit clear (#105; the
+//     disassembler already drops data to an invalid entry, so this one
+//     was cleared since), or its decrypt key all zero (a backstop: a
+//     local_id written without a key would else take frames forged under
+//     the public zero key): rejected like a replay, never fed, the window
+//     kept; drop_nosession pulses (csr.dpe_drops.rx_nosession). The test is
+//     registered in PEER_RSP (no_key), from the same read as the key, as in
+//     the encryptor.
 //
 //   One packet at a time: the core's key and nonce stay put until the
 //   packet's plaintext has left. Inside a packet, two FSMs run side by side:
@@ -110,6 +114,7 @@ module dpe_wg_decryptor
     dpe_if.m_axis outp,
 
     output logic idle,
+    output logic drop_nosession, // a frame dropped: no session (a pulse)
 
     // the peer table: the packet's peer, from the 2nd clock after the request
     output wg_dec_req_t  peer_req,
@@ -168,14 +173,15 @@ module dpe_wg_decryptor
 
   // the registers: r, and r_next, what they hold in the next clock
   typedef struct packed {
-    logic               no_key;      // [956]   the peer's decrypt key is all zero
-    state_t             state;       // [955:953]
-    feed_t              feed;        // [952:950]
-    emit_t              emit;        // [949:947]
-    dpe_addr_t          tuser_dst;   // [946:944]
-    dpe_addr_t          tuser_src;   // [943:941]
-    dpe_peer_idx_t      peer_idx;    // [940:933] the entry: its window write-back
-    wg_dec_peer_t       peer_cfg;    // [932:541] the packet's peer, from the peer table
+    logic               no_sess;     // [958]   a frame dropped: no session (a pulse)
+    logic               no_key;      // [957]   no session: not valid, or no decrypt key
+    state_t             state;       // [956:954]
+    feed_t              feed;        // [953:951]
+    emit_t              emit;        // [950:948]
+    dpe_addr_t          tuser_dst;   // [947:945]
+    dpe_addr_t          tuser_src;   // [944:942]
+    dpe_peer_idx_t      peer_idx;    // [941:934] the entry: its window write-back
+    wg_dec_peer_t       peer_cfg;    // [933:541] the packet's peer, from the peer table
     logic [1:0]         hdr_k;       // [540:539] header beats in so far
     logic [ETH_W-1:0]   eth_hdr;     // [538:427] the outer Ethernet header
     wg_counter_t        counter;     // [426:363] the packet's counter: the nonce
@@ -236,7 +242,7 @@ module dpe_wg_decryptor
   // peer's highest counter accepted (H: recv_cnt) and its window (W:
   // recv_win); c > H is the borrow of H - c. Accepted if c is under
   // REJECT_AFTER_MESSAGES and over H, or H - c < REPLAY_WIN and bit H - c of
-  // W is 0; never on an entry without a decrypt key (no_key)
+  // W is 0; never on an entry without a session (no_key)
   wg_counter_t wg_cnt, ahead, behind;
   logic  wg_newer, wg_seen, in_win, wg_fresh;
   assign wg_cnt             = le64(piped.tdata, WG_COUNTER_OFFSET);
@@ -261,6 +267,7 @@ module dpe_wg_decryptor
   // FSM registers
   always_ff @(posedge inp.clk) begin
     if (inp.rst) begin
+      r.no_sess    <= 1'b0;
       r.no_key     <= 1'b0;
       r.state      <= IDLE;
       r.feed       <= FEED_HDR;
@@ -313,6 +320,7 @@ module dpe_wg_decryptor
     muxed.tid           = r.peer_cfg.peer;  // the peer tag (the AllowedIPs check)
 
     r_next.win_wb       = 1'b0;  // a pulse
+    r_next.no_sess      = 1'b0;  // a pulse
     r_next.next_cnt     = r.newer ? r.counter : r.peer_cfg.recv_cnt;
     r_next.next_win     = r.newer ? win_up : win_set;
 
@@ -358,7 +366,7 @@ module dpe_wg_decryptor
 
       PEER_RSP: begin
         r_next.peer_cfg = peer_rsp;
-        r_next.no_key   = ~|peer_rsp.key;
+        r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key;
         r_next.feed     = FEED_HDR;
         r_next.emit     = EMIT_FIRST;
         r_next.hdr_k    = '0;
@@ -414,11 +422,12 @@ module dpe_wg_decryptor
 
           FEED_DATA: begin
             if (!r.fresh) begin
-              // a replay, a counter past the limit or no key: skipped, never fed
+              // a replay, a counter past the limit or no session: skipped, never fed
               piped.tready = 1'b1;
               if (piped_hs) begin
-                r_next.feed = piped.tlast ? FEED_DONE : FEED_SKIP;
-                r_next.emit = EMIT_DONE;
+                r_next.feed    = piped.tlast ? FEED_DONE : FEED_SKIP;
+                r_next.emit    = EMIT_DONE;
+                r_next.no_sess = r.no_key;
               end
             end
             else if ((r.core_bytes == '0) & piped.tlast & ~piped.tkeep[WG_HDR_TAIL_BYTES]) begin
@@ -548,13 +557,14 @@ module dpe_wg_decryptor
     endcase
   end
 
-  assign idle       = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid;
+  assign idle           = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid;
+  assign drop_nosession = r.no_sess;
   // the window write-back (the packet's peer stays in r.peer_idx until IDLE)
-  assign peer_req   = '{r.peer_idx, r.next_cnt, r.next_win, r.win_wb};  // wg_dec_req_t
+  assign peer_req       = '{r.peer_idx, r.next_cnt, r.next_win, r.win_wb};  // wg_dec_req_t
 
   // the core's key and nonce (the core: outside, on to_decrypt/from_decrypt)
-  assign core_key   = r.peer_cfg.key;
-  assign core_nonce = {r.counter, 32'd0};
+  assign core_key       = r.peer_cfg.key;
+  assign core_nonce     = {r.counter, 32'd0};
 
   // Input pipeline
   dpe_if_pipeline #(

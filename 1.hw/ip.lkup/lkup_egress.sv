@@ -72,13 +72,30 @@
 //
 //   6. Drops: a pulse on drop for each frame dropped, by reason (csr.dpe_drops
 //      counts them): ingress (l2), a pending next hop, a source check, a
-//      decrypted frame for this device (own).
+//      decrypted frame for this device (own), TTL (ttl).
 //
 //   7. Local: IPv4 to one of the ports' own addresses (port_ip, csr.eth_ip)
 //      goes to the CPU, whatever the routes say (a default route through a
 //      gateway would send it back out). Decrypted, it is dropped past its
 //      source check: the device serves nothing through the tunnel, and the
 //      CPU's answer would leave in the clear.
+//
+//   8. TTL (#93): IPv4 routed on, out of one Ethernet port or into the
+//      tunnel, leaves with its TTL 1 lower and its header checksum updated
+//      (RFC 1624, ipv4_csum_ttl_dec): plain, decrypted, and the inner packet
+//      before the encryptor (whose outer header has a TTL of its own). With
+//      TTL 0 or 1 it goes to the CPU as it is instead (an ICMP Time
+//      Exceeded), at most at the rate of a token bucket (TTL_BURST tokens,
+//      one more every TTL_TOKEN_CLKS clocks; lkup_pkg TTL_RATE_*), over it
+//      dropped; decrypted, it
+//      is dropped (never to the CPU in the clear). The rewrite goes into the
+//      buffered beat 1 in FLUSH, while beat 0 leaves: no clock added. Never
+//      changed or checked: bypass_all, whatever goes to the CPU (a route to
+//      it, to_us, a group address, no route, a next hop without a MAC: the
+//      CPU tells that one from an expired TTL by its TTL), a route to several
+//      ports, and what the CPU sends (src CPU: its own TTL). IPv4 means
+//      EtherType IPv4, version 4 and IHL 5 or more: anything else takes the
+//      default route (the CPU drops it), decrypted it is dropped (src).
 //==========================================================================
 
 
@@ -88,7 +105,10 @@ module lkup_egress
   import net_pkg::*;
   import lkup_pkg::*;
 #(
-    parameter int ENTRY_COUNT = 64
+    parameter int ENTRY_COUNT    = 64,
+    // the rate of TTL-expired frames to the CPU (lkup_pkg; a bench sets less)
+    parameter int TTL_TOKEN_CLKS = TTL_RATE_CLKS,
+    parameter int TTL_BURST      = TTL_RATE_BURST
 ) (
     dpe_if.s_axis     inp,
     dpe_if.m_axis     outp,
@@ -333,7 +353,14 @@ module lkup_egress
   dpe_addr_t     frame_src;
   logic          frame_bypass_all;
   logic          da_ok;  // the frame holds its whole IPv4 destination
-  logic          ipv4;  // EtherType IPv4: anything else takes the default route
+  // EtherType IPv4, version 4, IHL 5 or more: anything else takes the
+  // default route (decrypted: dropped)
+  logic          ipv4;
+  // TTL (#93): 0 or 1 (ttl_le1, from beat 1); routed_on: the route sends
+  // the frame on (one Ethernet port, or into the tunnel), not the CPU's own
+  // (set in DECIDE)
+  logic          ttl_le1;
+  logic          routed_on;
   // decrypted: it came out of the decryptor (bypass_stage clear), from peer
   // from_peer (tid: the entry's peer tag, the entry that peer's routes
   // point at, also for its next or old session); its inner source must be
@@ -367,6 +394,44 @@ module lkup_egress
 
   logic  in_hs;
   assign in_hs = inp.tvalid & inp.tready;
+
+  // the beat with the TTL and the header checksum (both in beat 1)
+  localparam buf_idx_t TTL_BEAT = buf_idx_t'(beat_of(IPV4_TTL_OFFSET));  // 1
+
+  // the header after the TTL goes down by 1, from beat 1 (data, no reset)
+  logic [ 7:0] ttl_new;
+  logic [15:0] csum_new;
+
+  // the IPv4 header's first byte and the TTL, as they come in
+  logic [7:0] in_ver_ihl, in_ttl;
+  assign      in_ver_ihl = byte_at(inp.tdata, IPV4_VER_IHL_OFFSET);
+  assign      in_ttl     = byte_at(inp.tdata, IPV4_TTL_OFFSET);
+
+  // The rate of TTL-expired frames to the CPU: a token bucket, TTL_BURST
+  // tokens at reset, one more every TTL_TOKEN_CLKS clocks up to TTL_BURST;
+  // each frame to the CPU takes one (ttl_take). None left: dropped
+  localparam int TTL_TICK_W = $clog2(TTL_TOKEN_CLKS);
+  localparam int TTL_TOK_W  = $clog2(TTL_BURST + 1);
+  if ((TTL_TOKEN_CLKS < 2) || (TTL_BURST < 1)) begin : g_ttl_param_check
+    $error("lkup_egress: TTL_TOKEN_CLKS must be 2 or more and TTL_BURST 1 or more");
+  end
+  logic [TTL_TICK_W-1:0] ttl_ticks;
+  logic [ TTL_TOK_W-1:0] ttl_tokens;
+  logic                  ttl_tick, ttl_have, ttl_take, ttl_refill;
+  assign                 ttl_tick   = ttl_ticks == TTL_TICK_W'(TTL_TOKEN_CLKS - 1);
+  assign                 ttl_have   = ttl_tokens != '0;
+  assign                 ttl_refill = ttl_tick & ((ttl_tokens != TTL_TOK_W'(TTL_BURST)) | ttl_take);
+
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      ttl_ticks  <= '0;
+      ttl_tokens <= TTL_TOK_W'(TTL_BURST);
+    end
+    else begin
+      ttl_ticks  <= ttl_tick ? '0 : ttl_ticks + TTL_TICK_W'(1);
+      ttl_tokens <= ttl_tokens - TTL_TOK_W'(ttl_take) + TTL_TOK_W'(ttl_refill);
+    end
+  end
 
   // the neighbor step: a frame the route sends out of an Ethernet port as it
   // is (not encrypted) goes to the MAC of its next hop, nh_ip (the route's
@@ -409,6 +474,20 @@ module lkup_egress
     return (dst >= DPE_ADDR_ETH_1) & (dst <= DPE_ADDR_ETH_4);
   endfunction
 
+  // DECIDE: the route sends the frame on, so its TTL goes down (a frame to
+  // the CPU, or one the CPU sends, keeps its TTL)
+  logic ttl_route;
+  assign ttl_route = da_ok
+                   & ipv4
+                   & ~to_us
+                   & (frame_src != DPE_ADDR_CPU)
+                   & (route.encrypt | one_port(route.dst));
+
+  // FLUSH: routed on, the decision final (a next hop without a MAC sends it
+  // to the CPU, unchanged): the new TTL and checksum go into beat 1
+  logic  ttl_rewrite;
+  assign ttl_rewrite = routed_on & ~ttl_le1 & (decided.encrypt | one_port(decided.dst));
+
   always_comb begin
     unique case (state)
       IDLE, COLLECT:           inp.tready = 1'b1;
@@ -447,6 +526,7 @@ module lkup_egress
     decided_next     = decided;
     flush_limit_next = flush_limit;
     drop_next        = '0;
+    ttl_take         = 1'b0;
 
     unique case (state)
       IDLE: begin
@@ -498,6 +578,12 @@ module lkup_egress
         else if (decrypted && da_ok && ipv4) begin
           state_next = SRC;
         end
+        // Decrypted, not IPv4 (version 4, IHL 5 or more: no inner source to
+        // check): dropped, as a source the peer may not use
+        else if (decrypted) begin
+          state_next    = DROP;
+          drop_next.src = 1'b1;
+        end
         // In from a port to a group address: to the CPU; to another host's
         // MAC: dropped
         else if (l2_in && l2_group) begin
@@ -507,6 +593,20 @@ module lkup_egress
         else if (l2_in && !l2_ours) begin
           state_next   = DROP;
           drop_next.l2 = 1'b1;
+        end
+        // routed on with TTL 0 or 1: to the CPU as it is (an ICMP Time
+        // Exceeded) while the bucket has a token, else dropped; into the
+        // tunnel too (as Linux checks the TTL before WireGuard)
+        else if (ttl_route && ttl_le1) begin
+          decided_next = ROUTE_DEFAULT;
+          if (ttl_have) begin
+            ttl_take   = 1'b1;
+            state_next = FLUSH;
+          end
+          else begin
+            state_next    = DROP;
+            drop_next.ttl = 1'b1;
+          end
         end
         else if (da_ok && ipv4 && !to_us && !route.encrypt && one_port(route.dst)) begin
           state_next = NBR;
@@ -527,6 +627,12 @@ module lkup_egress
         else if (to_us) begin
           state_next    = DROP;
           drop_next.own = 1'b1;
+        end
+        // routed on with TTL 0 or 1: dropped (to the CPU it would arrive in
+        // the clear)
+        else if (routed_on && ttl_le1) begin
+          state_next    = DROP;
+          drop_next.ttl = 1'b1;
         end
         else if (nb_apply && nb_wait) begin
           state_next        = DROP;
@@ -596,6 +702,8 @@ module lkup_egress
       frame_bypass_all <= 1'b0;
       da_ok            <= 1'b0;
       ipv4             <= 1'b0;
+      ttl_le1          <= 1'b0;
+      routed_on        <= 1'b0;
       decrypted        <= 1'b0;
       from_peer        <= '0;
       last_in          <= 1'b0;
@@ -611,11 +719,13 @@ module lkup_egress
       flush_limit <= flush_limit_next;
 
       if (state == DECIDE) begin
-        nb_req <= da_ok & ipv4 & ~to_us & ~route.encrypt & one_port(route.dst);
-        nh_ip  <= route_has_gw ? route_gw : route_req_ip;
+        nb_req    <= da_ok & ipv4 & ~to_us & ~route.encrypt & one_port(route.dst);
+        nh_ip     <= route_has_gw ? route_gw : route_req_ip;
+        routed_on <= ttl_route;
       end
       else if (state == IDLE) begin
-        nb_req <= 1'b0;
+        nb_req    <= 1'b0;
+        routed_on <= 1'b0;
       end
 
       if (state == IDLE && in_hs) begin
@@ -623,7 +733,9 @@ module lkup_egress
         frame_bypass_all <= inp.tuser.bypass_all;
         da_ok <= 1'b0;
         to_us <= 1'b0;
-        ipv4 <= be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4;
+        ipv4 <= (be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4)
+             & (in_ver_ihl[7:4] == IPV4_VERSION)
+             & (in_ver_ihl[3:0] >= IPV4_IHL);
         decrypted <= ~inp.tuser.bypass_all & ~inp.tuser.bypass_stage;
         from_peer <= inp.tid;
         // frame bytes 0 to 5: the destination MAC (bit 0 of byte 0: a group)
@@ -666,6 +778,9 @@ module lkup_egress
 
         if (in_beat == DA_HI_BEAT) begin
           route_req_ip[31:16] <= be16(inp.tdata, IPV4_DST_OFFSET);
+        end
+        if (in_beat == TTL_BEAT) begin
+          ttl_le1 <= ~|in_ttl[7:1];
         end
         if (in_beat == DA_LO_BEAT) begin
           route_req_ip[15:0] <= be16(inp.tdata, IPV4_DST_OFFSET + 2);
@@ -717,6 +832,18 @@ module lkup_egress
       beat_buf[in_beat].data <= inp.tdata;
       beat_buf[in_beat].keep <= inp.tkeep;
       beat_buf[in_beat].last <= inp.tlast;
+    end
+    // the TTL 1 lower and the checksum to match, from beat 1 as it comes in
+    if (!inp.rst && state == COLLECT && in_hs && in_beat == TTL_BEAT) begin
+      ttl_new  <= in_ttl - 8'd1;
+      csum_new <= ipv4_csum_ttl_dec(be16(inp.tdata, IPV4_CSUM_OFFSET));
+    end
+    // written while beat 0 leaves, before beat 1 is read; again in a
+    // stalled clock, the same bytes
+    if (!inp.rst && state == FLUSH && buf_rd_ptr == '0 && ttl_rewrite) begin
+      beat_buf[TTL_BEAT].data[8*(IPV4_TTL_OFFSET%BEAT_BYTES)+:8]      <= ttl_new;
+      beat_buf[TTL_BEAT].data[8*(IPV4_CSUM_OFFSET%BEAT_BYTES)+:8]     <= csum_new[15:8];
+      beat_buf[TTL_BEAT].data[8*((IPV4_CSUM_OFFSET+1)%BEAT_BYTES)+:8] <= csum_new[7:0];
     end
   end
 

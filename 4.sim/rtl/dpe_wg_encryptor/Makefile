@@ -12,7 +12,7 @@ include ../sim.mk
 
 # Self-checking by its output: under stalls on both sides, each frame of
 # plaintext_mix.pcap must come out as the WireGuard frame ../wg_check.py builds
-CHECK = @python3 ../wg_check.py enc plaintext_mix.pcap $(OUT)/ciphertext_mix.pcap \
+CHECK = @! grep -q "RESULT: FAIL" $(OUT)/sim.log && python3 ../wg_check.py enc plaintext_mix.pcap $(OUT)/ciphertext_mix.pcap \
 	&& echo "RESULT: PASS (WireGuard frames of plaintext_mix.pcap)" \
 	|| { echo "RESULT: FAIL ($(OUT)/ciphertext_mix.pcap, see above)"; exit 1; }
 

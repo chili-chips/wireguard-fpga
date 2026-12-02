@@ -37,7 +37,13 @@
 //              https://opensource.org/license/bsd-3-clause
 //--------------------------------------------------------------------------
 // Description:
-//   WireGuard Encryptor testbench
+//   WireGuard Encryptor testbench: plaintext_mix.pcap through the encryptor
+//   (../wg_check.py checks its output, see the Makefile). Then no session
+//   (#105): the PCAP's first REPLAY_FRAMES frames again, on an entry whose
+//   valid bit is clear (its key set), then on one whose key is all zero
+//   (valid set: the backstop). Each must be dropped (nothing out), still
+//   counted in send_cnt (a write-back of send_cnt + 1), and pulse
+//   drop_nosession; the bench prints RESULT: FAIL if not.
 //==========================================================================
 
 `define NULL 0
@@ -65,6 +71,7 @@ module tb;
 
    // The peer's routing-table entry; MAC, IP and port in bus byte order
    localparam wg_peer_cfg_t PEER = '{
+      valid:       1'b1,
       local_mac:   48'hAABBCCDDEEFF,
       local_ip:    32'h0100A8C0,  // 192.168.0.1
       local_port:  16'h6DCA,
@@ -78,10 +85,50 @@ module tb;
 
    // Stalls on both sides: bubbles into the encryptor, backpressure out of
    // it. ../wg_check.py checks the output (see the Makefile)
+   dpe_if from_stall(.clk(clk), .rst(rst));
    dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in (
       .inp (from_pcap),
-      .outp(to_encryptor)
+      .outp(from_stall)
    );
+
+   // the entry the encryptor reads: PEER, then for the replays without a
+   // session
+   wg_peer_cfg_t peer;
+   peer_req_t    peer_req;
+   logic         drop_nosession;
+
+   // the replays: the first REPLAY_FRAMES frames into the encryptor, kept
+   // as they went in, then sent again in place of the PCAP's
+   localparam int REPLAY_FRAMES = 2;
+   localparam int REPLAY_BEATS  = 256;
+   typedef struct packed {
+      logic [127:0] data;
+      logic [15:0]  keep;
+      logic         last;
+   } cap_beat_t;
+   cap_beat_t cap[REPLAY_BEATS];
+   int     cap_n = 0, cap_frames = 0;
+   logic   replay = 1'b0;  // the bench drives to_encryptor
+   logic   rp_valid = 1'b0;
+   cap_beat_t rp_beat;
+
+   always_ff @(posedge clk) begin
+      if (!replay && to_encryptor.tvalid && to_encryptor.tready && cap_frames < REPLAY_FRAMES &&
+          cap_n < REPLAY_BEATS) begin
+         cap[cap_n] <= '{data: to_encryptor.tdata, keep: to_encryptor.tkeep,
+                         last: to_encryptor.tlast};
+         cap_n <= cap_n + 1;
+         if (to_encryptor.tlast) cap_frames <= cap_frames + 1;
+      end
+   end
+
+   assign to_encryptor.tvalid = replay ? rp_valid : from_stall.tvalid;
+   assign to_encryptor.tdata  = replay ? rp_beat.data : from_stall.tdata;
+   assign to_encryptor.tkeep  = replay ? rp_beat.keep : from_stall.tkeep;
+   assign to_encryptor.tlast  = replay ? rp_beat.last : from_stall.tlast;
+   assign to_encryptor.tuser  = from_stall.tuser;  // the PCAP reader's, constant
+   assign to_encryptor.tid    = from_stall.tid;
+   assign from_stall.tready   = ~replay & to_encryptor.tready;
 
    dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'h1D2C)) stall_out (
       .inp (from_encryptor),
@@ -99,9 +146,10 @@ module tb;
       .outp(from_encryptor),
 
       .idle(idle),
+      .drop_nosession(drop_nosession),
 
-      .peer_req(),
-      .peer_rsp(PEER),
+      .peer_req(peer_req),
+      .peer_rsp(peer),
 
       .core_key(core_key),
       .core_nonce(core_nonce),
@@ -144,7 +192,35 @@ module tb;
       end
    end
 
+   // the replays: what comes out, what is counted
+   int out_frames = 0, drops = 0, counted = 0, bad_cnt = 0;
+   always_ff @(posedge clk) begin
+      if (replay) begin
+         if (from_encryptor.tvalid && from_encryptor.tready && from_encryptor.tlast)
+            out_frames <= out_frames + 1;
+         if (drop_nosession) drops <= drops + 1;
+         if (peer_req.update_send_cnt) begin
+            counted <= counted + 1;
+            if (peer_req.new_send_cnt !== PEER.send_cnt + 1) bad_cnt <= bad_cnt + 1;
+         end
+      end
+   end
+
+   task automatic replay_frames();
+      for (int k = 0; k < cap_n; k++) begin
+         @(negedge clk);
+         rp_valid = 1'b1;
+         rp_beat  = cap[k];
+         do @(posedge clk); while (!to_encryptor.tready);
+      end
+      @(negedge clk);
+      rp_valid = 1'b0;
+      repeat (16) @(negedge clk);
+      while (~idle) @(negedge clk);
+   endtask
+
    initial begin
+      peer = PEER;
       rst = 1;
       @(negedge clk);
       rst = 0;
@@ -156,6 +232,24 @@ module tb;
       while (~idle) begin
 	      @(negedge clk);
 	   end
+
+      // no session: valid clear (the key still set), then the key all zero
+      repeat (2) @(negedge clk);
+      replay = 1'b1;
+      peer.valid = 1'b0;
+      replay_frames();
+      peer.valid = 1'b1;
+      peer.key = '0;
+      replay_frames();
+      if (cap_frames != REPLAY_FRAMES || out_frames != 0 || drops != 2 * REPLAY_FRAMES ||
+          counted != 2 * REPLAY_FRAMES || bad_cnt != 0) begin
+         $display("RESULT: FAIL (no session: %0d frames replayed, %0d out, %0d drop pulses, %0d send_cnt write-backs, %0d wrong)",
+                  cap_frames, out_frames, drops, counted, bad_cnt);
+      end
+      else begin
+         $display("no session: %0d frames each with valid clear and with a zero key: dropped, counted",
+                  REPLAY_FRAMES);
+      end
 
       repeat (2) @(negedge clk);
 

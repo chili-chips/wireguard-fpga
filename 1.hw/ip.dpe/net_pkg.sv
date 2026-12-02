@@ -45,7 +45,9 @@ package net_pkg;
   localparam int ETH_TYPE_OFFSET = 12;  // 2 bytes, big-endian
   localparam int IPV4_VER_IHL_OFFSET = IPV4_OFFSET;  // version in [7:4]
   localparam int IPV4_TOTAL_LEN_OFFSET = IPV4_OFFSET + 2;  // 2 bytes, big-endian
+  localparam int IPV4_TTL_OFFSET = IPV4_OFFSET + 8;
   localparam int IPV4_PROTO_OFFSET = IPV4_OFFSET + 9;
+  localparam int IPV4_CSUM_OFFSET = IPV4_OFFSET + 10;  // 2 bytes, big-endian
   localparam int IPV4_SRC_OFFSET = IPV4_OFFSET + 12;  // 4 bytes, big-endian
   localparam int IPV4_DST_OFFSET = IPV4_OFFSET + 16;  // 4 bytes, big-endian
   localparam int UDP_DST_PORT_OFFSET = UDP_OFFSET + 2;  // 2 bytes, big-endian
@@ -137,8 +139,10 @@ package net_pkg;
 
   // A peer's entry in the routing table: what the encryptor and the
   // decryptor need to build its frames. MAC, IP and UDP port are in bus byte
-  // order (wire byte 0 in [7:0]), the others natural values.
+  // order (wire byte 0 in [7:0]), the others natural values. valid: the
+  // entry holds a session (lkup_pkg CK_VALID_BIT, #105)
   typedef struct packed {
+    logic         valid;        // [544]
     mac_addr_t    local_mac;    // [543:496]
     ipv4_addr_t   local_ip;     // [495:464]
     udp_port_t    local_port;   // [463:448]
@@ -168,10 +172,11 @@ package net_pkg;
   typedef logic [REPLAY_WIN-1:0] wg_replay_win_t;
   localparam wg_counter_t REJECT_AFTER_MESSAGES = 64'hFFFF_FFFF_FFFF_DFFF;
 
-  // the decryptor's peer: its tag (the entry its routes point at: the
-  // packet's tid out), its key and its replay window, from the 2nd clock
-  // after wg_dec_req_t.idx
+  // the decryptor's peer: whether the entry holds a session (valid), its
+  // tag (the entry its routes point at: the packet's tid out), its key and
+  // its replay window, from the 2nd clock after wg_dec_req_t.idx
   typedef struct packed {
+    logic           valid;     // [392]
     dpe_peer_idx_t  peer;      // [391:384]
     wg_key_t        key;       // [383:128]
     wg_counter_t    recv_cnt;  // [127:64]
@@ -257,6 +262,17 @@ package net_pkg;
     sum = 20'(sum[15:0]) + 20'(sum[19:16]);  // fold the carries in
     sum = 20'(sum[15:0]) + 20'(sum[19:16]);  // and the carry of that fold
     return ~sum[15:0];
+  endfunction
+
+  // The IPv4 header checksum after the TTL goes down by 1 (a router, #93),
+  // from the one before, hc (RFC 1624 eqn. 3: HC' = ~(~HC + ~m + m')). The
+  // changed word m is {TTL, protocol}, m' = m - 16'h0100, so ~m + m' is
+  // 16'hFEFF: HC' = ~(~HC + 16'hFEFF), a one's-complement add (its carry
+  // added back in; that add carries no further)
+  function automatic logic [15:0] ipv4_csum_ttl_dec(logic [15:0] hc);
+    logic [16:0] sum;
+    sum = {1'b0, ~hc} + 17'h0_FEFF;
+    return ~(sum[15:0] + 16'(sum[16]));
   endfunction
 
   //------------------------------------------------------------------

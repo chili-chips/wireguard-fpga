@@ -81,6 +81,32 @@ Local: IPv4 to this device's own address (US, eth1's) goes to the CPU:
   lanus    LAN to 192.168.1.98: to the CPU (route 3 would send it to eth2)
   decus    from peer 1, its source, to 192.168.1.98: dropped (own: the device
            serves nothing through the tunnel)
+TTL (#93): every frame in carries a right IPv4 header checksum (readdr), and
+every one routed on (out of one Ethernet port, or encrypted) leaves with its
+TTL 1 lower and the checksum computed again here in full (ttl_dec): plain,
+dec, enc (the inner packet; the outer header has its own TTL, 64), hairpin
+and nexthair (once), transit, gw. Not: to the CPU (hs, arp, port, bcast,
+nbmiss, lanus, ka).
+  ttl1     LAN, TTL 1, to the LAN: to the CPU as it came
+  ttl1enc  LAN, TTL 1, to peer 1's network: to the CPU as it came, not
+           encrypted (no send counter taken)
+  ttl1dec  from peer 1, inner TTL 1: dropped (ttl), never to the CPU
+  ttl2enc  LAN, TTL 2, to peer 1's network: the peer gets inner TTL 1
+The valid bit (#105): entries 1, 2, 4, 5, 6 and 8 valid, 3 (nokey) and 7
+not:
+  halfkey  entry 7: a whole decrypt key and local_id, an encrypt key all zero
+           but one word, valid clear: LAN frames to it (10.4/16) dropped,
+           counted in its send_cnt and tx_nosession (tb.sv checks it);
+           WireGuard from it dropped (no receiver index matches), its window
+           kept
+  clearrace  RACE_FRAMES LAN frames to entry 8 (10.5/16), a whole session;
+           tb.sv clears entry 8 as the firmware's ck_reset does without a
+           drain (its valid byte, then all 32 words) while they come in
+           (from the RACE_AT-th one on): the first ones out are encrypted
+           under entry 8's whole key at its counters, then none (dropped,
+           tx_nosession). The checker takes any such prefix
+tb.sv counts the drop pulses (sys_drops.txt): l2 pending src own ttl
+tx_nosession rx_nosession (zerokey's frames: rx_nosession).
 Exit 0 when the output is as it should be."""
 import importlib.util
 import os
@@ -123,10 +149,20 @@ PEERS = {  # the cryptokey table entries (tb.sv)
             local_id=0x7A110085, remote_id=0x11220005, send_cnt=0,
             enc=key('99990000AAAABBBBCCCCDDDDEEEEFFFF' * 2), dec=key('0F1E2D3C4B5A6978' * 4)),
     # entry 6: a local_id but no keys (written by hand, no session): peer 1's
-    # address, tagged with peer 1's routed entry (tb.sv ZEROKEY_E)
+    # address, tagged with peer 1's routed entry (tb.sv ZEROKEY_E); valid set:
+    # the zero-key backstop
     6: dict(mac=bytes.fromhex('020000000099'), ip=ip(192, 168, 1, 99), port=51821,
             local_id=0x5EED0086, remote_id=0xAABB0006, send_cnt=0,
             enc=bytes(32), dec=bytes(32)),
+    # entry 7: half written (#105): a whole decrypt key and local_id, the
+    # encrypt key all zero but one word, valid clear (tb.sv HALFKEY_E)
+    7: dict(mac=bytes.fromhex('020000000055'), ip=ip(192, 168, 1, 55), port=51825,
+            local_id=0x5EED0087, remote_id=0xAABB0007, send_cnt=11,
+            enc=key('00000000' * 7 + '00C0FFEE'), dec=key('2468ACE013579BDF' * 4)),
+    # entry 8: a whole session, cleared while frames come (tb.sv RACE_E)
+    8: dict(mac=bytes.fromhex('020000000088'), ip=ip(192, 168, 1, 88), port=51828,
+            local_id=0x5EED0088, remote_id=0xAABB0008, send_cnt=100,
+            enc=key('8877665544332211' * 4), dec=key('1122334455667788' * 4)),
 }
 LAN = ip(172, 16, 0, 10)  # a host behind this device (172.16.0.0/12, ETH_3)
 GW_NET = ip(198, 51, 100, 7)  # behind the LAN router 172.16.0.1 (route 5, ETH_3)
@@ -138,11 +174,29 @@ PORT_MAC = {k: bytes.fromhex('02005E1000') + bytes([k]) for k in (1, 2, 3, 4)}  
 GW_ROUTES = {GW_NET[:3]: GW}  # 198.51.100.0/24 via 172.16.0.1
 NET = {1: ip(10, 1, 0, 5), 2: ip(10, 2, 0, 7)}  # in each peer's network
 NOKEY_NET = ip(10, 3, 0, 9)  # routed to entry 3, no session (tb.sv NOKEY_E)
+HALFKEY_NET = ip(10, 4, 0, 9)  # routed to entry 7, half written, invalid
+RACE_NET = ip(10, 5, 0, 9)  # routed to entry 8, cleared under the frames
+RACE_FRAMES = 8  # tb.sv: the clear starts as the RACE_AT-th (3rd) comes in
 
 
-def readdr(frame, src, dst):  # the frame with another IPv4 source, destination
+def ipv4_fix(f):  # the IPv4 header checksum made right (IHL 5)
+    f[24:26] = b'\0\0'
+    f[24:26] = wg.ipv4_checksum(bytes(f[14:34])).to_bytes(2, 'big')
+
+
+def readdr(frame, src, dst, ttl=None):  # another IPv4 source, destination (and TTL)
     f = bytearray(frame)
     f[26:30], f[30:34] = src, dst
+    if ttl is not None:
+        f[22] = ttl
+    ipv4_fix(f)
+    return bytes(f)
+
+
+def ttl_dec(frame):  # routed on (#93): TTL 1 lower, the checksum computed in full
+    f = bytearray(frame)
+    f[22] -= 1
+    ipv4_fix(f)
     return bytes(f)
 
 
@@ -175,9 +229,11 @@ def wg_in(inner, p):  # a WireGuard data frame around an IPv4 packet
     return wg.wg_from_pt(pkt + bytes(wg.padded_len(len(pkt)) - len(pkt)), p)
 
 
-# the frames the egress lookup drops, by reason (csr.dpe_drops: l2, pending,
-# src), as scenario() makes them; tb.sv counts its drop pulses
-EGRESS_DROPS = {'l2': 0, 'pending': 0, 'src': 0, 'own': 0}
+# the frames the data plane drops, by reason (csr.dpe_drops), as scenario()
+# makes them; tb.sv counts its drop pulses. clearrace's dropped ones are added
+# to tx_nosession when checked (how many depends on the race)
+DROP_KEYS = ('l2', 'pending', 'src', 'own', 'ttl', 'tx_nosession', 'rx_nosession')
+EGRESS_DROPS = {k: 0 for k in DROP_KEYS}
 
 
 def scenario(plain_path):
@@ -192,8 +248,8 @@ def scenario(plain_path):
         k += 1
         return plain[(k - 1) % len(plain)]
 
-    def enc(n, frame):  # its WireGuard frame to peer n, at n's next count
-        out = wg.wg_frame(frame, to_peer(n, cnt[n]))
+    def enc(n, frame):  # its WireGuard frame to peer n, at n's next count; TTL - 1
+        out = wg.wg_frame(ttl_dec(frame), to_peer(n, cnt[n]))
         cnt[n] += 1
         return out
 
@@ -207,12 +263,12 @@ def scenario(plain_path):
         if bad:
             fi[-1] ^= 0x80
             return (bytes(fi), None, 0, 0)
-        return (bytes(fi), to_nbr(bytes(fi[:14]) + wg.ip_packet(f), ETH_3), ETH_3, 0)
+        return (bytes(fi), to_nbr(ttl_dec(bytes(fi[:14]) + wg.ip_packet(f)), ETH_3), ETH_3, 0)
 
     def dec_on(e, ctr):  # dec() on entry e, inner source peer 1's
         f = readdr(pick(), NET[1], LAN)
         fi = wg_in(f, from_peer(e, ctr=ctr))
-        return (fi, to_nbr(fi[:14] + wg.ip_packet(f), ETH_3), ETH_3, 0)
+        return (fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(f)), ETH_3), ETH_3, 0)
 
     def dropped(c):  # the same frame in, nothing out
         return (c[0], None, 0, 0)
@@ -242,12 +298,12 @@ def scenario(plain_path):
             cases.append((fi, enc(n, fi), ETH_1 if n == 1 else ETH_4, 0))
         elif kind == 'plain':
             fi = readdr(f, LAN, ip(172, 16, 5, 5))
-            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
         elif kind in ('dec1', 'dec2'):
             n = int(kind[-1])
             fi = wg_in(readdr(f, NET[n], LAN), from_peer(n, ctr=rcv(n)))
-            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(readdr(f, NET[n], LAN)), ETH_3), ETH_3,
-                          0))
+            cases.append((fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(readdr(f, NET[n], LAN))), ETH_3),
+                          ETH_3, 0))
         elif kind == 'hairpin':
             inner = readdr(f, NET[1], NET[2])
             cases.append((wg_in(inner, from_peer(1, ctr=rcv(1))), enc(2, inner), ETH_4, 0))
@@ -268,7 +324,7 @@ def scenario(plain_path):
             cases.append((bytes(fi), bytes(fi), CPU, 1))
         elif kind == 'transit':  # to peer 2's address, through this device
             fi = wg_in(readdr(f, NET[1], LAN), from_peer(1, dst_ip=PEERS[2]['ip'], ctr=rcv(1)))
-            cases.append((fi, to_nbr(fi, ETH_2), ETH_2, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_2), ETH_2, 0))
         elif kind == 'arp':  # WireGuard to us but for its EtherType: to the CPU
             fi = bytearray(wg_in(readdr(f, NET[1], LAN), from_peer(1, ctr=rcv(1))))
             fi[12:14] = b'\x08\x06'
@@ -302,14 +358,17 @@ def scenario(plain_path):
     # No session (entry 3, all-zero keys): dropped, but counted (tb.sv)
     for kind in ('nokey', 'nokey', 'enc1', 'nokey'):
         if kind == 'nokey':
+            EGRESS_DROPS['tx_nosession'] += 1
             cases.append((readdr(pick(), LAN, NOKEY_NET), None, 0, 0))
         else:
             fi = readdr(pick(), LAN, NET[1])
             cases.append((fi, enc(1, fi), ETH_1, 0))
 
-    # No decrypt key (entry 6): a frame forged under the public zero key, its
-    # inner source passing the AllowedIPs check, is dropped before the core
+    # No decrypt key (entry 6, valid set): a frame forged under the public
+    # zero key, its inner source passing the AllowedIPs check, is dropped
+    # before the core (the zero-key backstop: rx_nosession)
     for _ in range(2):
+        EGRESS_DROPS['rx_nosession'] += 1
         cases.append(dropped(dec_on(6, rcv(6))))
 
     # The rekey overlap (#85): decrypted on a next entry, tagged with the
@@ -319,7 +378,7 @@ def scenario(plain_path):
         if kind == 'next':
             inner = readdr(f, NET[1], LAN)
             fi = wg_in(inner, from_peer(4, ctr=rcv(4)))
-            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(inner)), ETH_3), ETH_3, 0))
         elif kind == 'nexthair':
             inner = readdr(f, NET[1], NET[2])
             cases.append((wg_in(inner, from_peer(4, ctr=rcv(4))), enc(2, inner), ETH_4, 0))
@@ -329,7 +388,7 @@ def scenario(plain_path):
         elif kind == 'next2':
             inner = readdr(f, NET[2], LAN)
             fi = wg_in(inner, from_peer(5, ctr=rcv(5)))
-            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(inner)), ETH_3), ETH_3, 0))
 
     # The keepalives (#92): to the CPU with their entry in tid, the firmware
     # checks them; malformed ones are dropped in the data plane
@@ -359,14 +418,14 @@ def scenario(plain_path):
             cases.append((fi, fi, CPU, 0, 0))
         elif kind == 'gw':
             fi = readdr(f, LAN, GW_NET)
-            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
         elif kind == 'decgw':
             inner = readdr(f, NET[1], GW_NET[:3] + bytes([8]))
             fi = wg_in(inner, from_peer(1, ctr=rcv(1)))
-            cases.append((fi, to_nbr(fi[:14] + wg.ip_packet(inner), ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(inner)), ETH_3), ETH_3, 0))
         else:
             fi = readdr(f, LAN, ip(172, 16, 5, 5))
-            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
 
     # Every frame so far to eth2's MAC: one that leaves as it came, too
     def to_eth2(c):
@@ -392,7 +451,7 @@ def scenario(plain_path):
             cases.append((dmac + fi[6:], None, 0, 0))
         else:
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
-            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
 
     # Local (review of #82): IPv4 to one of this device's own addresses
     for kind in ('lanus', 'decus', 'plain'):
@@ -406,7 +465,49 @@ def scenario(plain_path):
             cases.append((fi, None, 0, 0))
         else:
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
-            cases.append((fi, to_nbr(fi, ETH_3), ETH_3, 0))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+
+    # TTL (#93): expired, routed on: to the CPU as it came (plain, into the
+    # tunnel), dropped (decrypted); TTL 2 into the tunnel: the peer gets 1
+    for kind in ('ttl1', 'ttl1enc', 'ttl1dec', 'ttl2enc', 'plain'):
+        f = pick()
+        if kind == 'ttl1':
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5), ttl=1))
+            cases.append((fi, fi, CPU, 0, 0))
+        elif kind == 'ttl1enc':
+            fi = at_port(readdr(f, LAN, NET[1], ttl=1))
+            cases.append((fi, fi, CPU, 0, 0))
+        elif kind == 'ttl1dec':
+            EGRESS_DROPS['ttl'] += 1
+            fi = at_port(wg_in(readdr(f, NET[1], LAN, ttl=1), from_peer(1, ctr=rcv(1))))
+            cases.append((fi, None, 0, 0))
+        elif kind == 'ttl2enc':
+            fi = at_port(readdr(f, LAN, NET[1], ttl=2))
+            cases.append((fi, enc(1, fi), ETH_1, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+
+    # The valid bit (#105): entry 7, half written and invalid: nothing goes
+    # through it either way (tb.sv: its send_cnt counted the 2 LAN frames,
+    # its window kept)
+    for kind in ('halfkey', 'halfwg', 'halfkey', 'halfwg', 'plain'):
+        f = pick()
+        if kind == 'halfkey':
+            EGRESS_DROPS['tx_nosession'] += 1
+            cases.append((at_port(readdr(f, LAN, HALFKEY_NET)), None, 0, 0))
+        elif kind == 'halfwg':
+            cases.append((at_port(wg_in(readdr(f, HALFKEY_NET, LAN), from_peer(7, ctr=rcv(7)))),
+                          None, 0, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+
+    # The race (#105, last): entry 8 cleared while its frames come in; the
+    # ones out, a prefix, under its whole key (the 6th element: may be dropped)
+    for _ in range(RACE_FRAMES):
+        fi = at_port(readdr(pick(), LAN, RACE_NET))
+        cases.append((fi, enc(8, fi), ETH_2, 0, None, 'race'))
     return cases
 
 
@@ -430,10 +531,10 @@ def perf_frames(plain_path, case, n):
             f = wg_in(pkt, from_peer(1, ctr=rcnt))  # each its own counter: no replay
             rcnt += 1
             # outer Ethernet (to the LAN host's MAC), inner IPv4
-            frames.append((at_port(f), to_nbr(f[:14] + wg.ip_packet(pkt), ETH_3)))
+            frames.append((at_port(f), to_nbr(ttl_dec(f[:14] + wg.ip_packet(pkt)), ETH_3)))
         else:
             pkt = inner(LAN, NET[1])
-            frames.append((at_port(pkt), wg.wg_frame(pkt, to_peer(1, cnt))))
+            frames.append((at_port(pkt), wg.wg_frame(ttl_dec(pkt), to_peer(1, cnt))))
             cnt += 1
     return frames
 
@@ -456,12 +557,16 @@ def main(mode, plain_path, *paths):
         wg.write_pcap(paths[0], [c[0] for c in cases])
         return 0
     want = [c for c in cases if c[1] is not None]
+    race = [c for c in want if len(c) > 5 and c[5] == 'race']  # the last ones: a prefix
     got = wg.packets(paths[0])
     with open(paths[1]) as f:
         meta = [tuple(int(x) for x in line.split()) for line in f if line.strip()]
-    if len(got) != len(want) or len(meta) != len(want):
-        print(f'{len(got)} frames ({len(meta)} in META), want {len(want)}')
+    fixed = len(want) - len(race)
+    if not fixed <= len(got) < len(want) or len(meta) != len(got):
+        print(f'{len(got)} frames ({len(meta)} in META), want {fixed} and fewer than '
+              f'{len(race)} of the race')
         return 1
+    raced = len(got) - fixed  # entry 8's frames out before its clear
     for i, (c, g, m) in enumerate(zip(want, got, meta)):
         _, w, dst, ba = c[:4]
         if g != w:
@@ -471,18 +576,19 @@ def main(mode, plain_path, *paths):
         if m[:2] != (dst, ba):
             print(f'frame {i}: dst {m[0]} bypass_all {m[1]}, want {dst} {ba}')
             return 1
-        if len(c) > 4 and m[2] != c[4]:
+        if len(c) > 4 and c[4] is not None and m[2] != c[4]:
             print(f'frame {i}: tid {m[2]}, want {c[4]}')
             return 1
-    if len(paths) > 2:  # the egress lookup's drops by reason (tb.sv: sys_drops.txt)
+    if len(paths) > 2:  # the drops by reason (tb.sv: sys_drops.txt)
+        EGRESS_DROPS['tx_nosession'] += len(race) - raced
         with open(paths[2]) as f:
             n = [int(x) for x in f.read().split()]
-        w = [EGRESS_DROPS[k] for k in ('l2', 'pending', 'src', 'own')]
+        w = [EGRESS_DROPS[k] for k in DROP_KEYS]
         if n != w:
-            print(f'egress drops (l2 pending src own) {n}, want {w}')
+            print(f'drops ({" ".join(DROP_KEYS)}) {n}, want {w}')
             return 1
-    print(f'{len(got)} frames, as they should be ({len(cases) - len(want)} dropped; '
-          f'egress drops counted: {EGRESS_DROPS})')
+    print(f'{len(got)} frames, as they should be ({len(cases) - len(got)} dropped, '
+          f'{raced} of {len(race)} out before the clear race; drops counted: {EGRESS_DROPS})')
     return 0
 
 

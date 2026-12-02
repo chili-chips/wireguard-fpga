@@ -57,11 +57,14 @@
 //   Every beat moves on its own handshake, so stalls on either side
 //   change only the timing.
 //
-//   An entry with an all-zero encrypt key has no session (never written,
-//   or removed by the firmware): its frames are dropped whole, nothing out
-//   and nothing into the core, but send_cnt still counts them, so the
-//   firmware sees the demand and starts a handshake. The zero test is
-//   registered in PEER_RSP (no_key) and acts on frame beat 0.
+//   An entry whose valid bit is clear (#105), or whose encrypt key is all
+//   zero (a backstop: valid is the authority), has no session (never
+//   written, being written, or removed by the firmware): its frames are
+//   dropped whole, nothing out and nothing into the core, but send_cnt
+//   still counts them, so the firmware sees the demand and starts a
+//   handshake; drop_nosession pulses for each (csr.dpe_drops.tx_nosession).
+//   The test is registered in PEER_RSP (no_key), from the same read as the
+//   key, and acts on frame beat 0.
 //
 //   The peer table answers a synchronous read: peer_rsp is valid from the
 //   2nd clock after peer_req.idx.
@@ -79,6 +82,7 @@ module dpe_wg_encryptor
     dpe_if.m_axis                outp,
 
     output logic                 idle,
+    output logic                 drop_nosession,  // a frame dropped: no session (a pulse)
 
     // the peer table: the packet's peer, from the 2nd clock after the request
     output peer_req_t            peer_req,
@@ -88,8 +92,8 @@ module dpe_wg_encryptor
     // the nonce is 4 zero bytes, then the counter (little-endian; byte 0 in [7:0])
     output logic         [255:0] core_key,
     output logic         [ 95:0] core_nonce,
-    dpe_if.m_axis                to_encrypt,   // plaintext blocks (encrypt_s_axis)
-    dpe_if.s_axis                from_encrypt  // ciphertext, then the tag (encrypt_m_axis)
+    dpe_if.m_axis                to_encrypt,      // plaintext blocks (encrypt_s_axis)
+    dpe_if.s_axis                from_encrypt     // ciphertext, then the tag (encrypt_m_axis)
 );
 
   typedef enum logic [2:0] {
@@ -126,14 +130,14 @@ module dpe_wg_encryptor
 
   // the registers: r, and r_next, what they hold in the next clock
   typedef struct packed {
-    logic               no_key;           // [809]   the peer's encrypt key is all zero
-    state_t             state;            // [808:806]
-    feed_t              feed;             // [805:804]
-    emit_t              emit;             // [803:801]
-    dpe_addr_t          tuser_dst;        // [800:798]
-    dpe_addr_t          tuser_src;        // [797:795]
-    dpe_peer_idx_t      peer_idx;         // [794:787]
-    wg_peer_cfg_t       peer_cfg;         // [786:243] the packet's peer, from the peer table
+    logic               no_key;           // [810]   no session: not valid, or no encrypt key
+    state_t             state;            // [809:807]
+    feed_t              feed;             // [806:805]
+    emit_t              emit;             // [804:802]
+    dpe_addr_t          tuser_dst;        // [801:799]
+    dpe_addr_t          tuser_src;        // [798:796]
+    dpe_peer_idx_t      peer_idx;         // [795:788]
+    wg_peer_cfg_t       peer_cfg;         // [787:243] the packet's peer, from the peer table
     wg_counter_t        new_send_cnt;     // [242:179]
     logic               update_send_cnt;  // [178]
     logic [CARRY_W-1:0] carry;            // [177:162] the frame beat before: its last bytes
@@ -320,7 +324,7 @@ module dpe_wg_encryptor
 
       PEER_RSP: begin
         r_next.peer_cfg = peer_rsp;
-        r_next.no_key   = ~|peer_rsp.key;
+        r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key;
         r_next.feed     = FEED_ETH;
         r_next.emit     = EMIT_HDR_0;
         r_next.in_done  = 1'b0;
@@ -454,6 +458,9 @@ module dpe_wg_encryptor
   end
 
   assign idle = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid;
+  // a frame without a session counts in send_cnt as it is dropped (FEED_ETH):
+  // the only send_cnt write-back while no_key is set
+  assign drop_nosession = r.update_send_cnt & r.no_key;
   assign peer_req = '{
           idx: r.peer_idx,
           new_send_cnt: r.new_send_cnt,

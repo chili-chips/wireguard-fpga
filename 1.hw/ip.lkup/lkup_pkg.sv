@@ -18,6 +18,7 @@
 package lkup_pkg;
   import csr_pkg::*;
   import dpe_pkg::*;
+  import soc_pkg::*;
   import net_pkg::*;
 
   // what a route does with a packet: to dst, for peer, through the tunnel
@@ -79,11 +80,28 @@ package lkup_pkg;
   // a frame the egress lookup drops, by reason (csr.dpe_drops counts them):
   // a clock's pulse each
   typedef struct packed {
+    logic ttl;      // [4]   TTL 0 or 1 to be routed on: decrypted, or over the CPU's rate
     logic own;      // [3]   decrypted, to one of this device's own addresses
     logic l2;       // [2]   to another host's MAC (or decrypted: a group or foreign one)
     logic pending;  // [1]   to a pending next hop
-    logic src;      // [0]   decrypted, an inner source its peer may not use
+    logic src;      // [0]   decrypted, an inner source its peer may not use, or not IPv4
   } drop_t;
+
+  // and the switch's: the egress lookup's, and the frames the encryptor and
+  // the decryptor drop for an entry without a session (#105)
+  typedef struct packed {
+    logic  tx_nosession;  // [6]   the encryptor: valid clear, or no encrypt key
+    logic  rx_nosession;  // [5]   the decryptor: valid clear, or no decrypt key
+    drop_t lkup;          // [4:0]
+  } switch_drop_t;
+
+  // IPv4 to be routed on with TTL 0 or 1 goes to the CPU (for an ICMP Time
+  // Exceeded, #93) at most at this rate: a token bucket of TTL_RATE_BURST
+  // tokens, one more every TTL_RATE_CLKS clocks (1 ms of soc_pkg's
+  // PERIOD_PS clock: 1000 a second); a frame over it is dropped (drop_t.ttl).
+  // lkup_egress's TTL_TOKEN_CLKS and TTL_BURST, which a bench may lower
+  localparam int TTL_RATE_CLKS  = 1_000_000_000 / PERIOD_PS;
+  localparam int TTL_RATE_BURST = 16;
 
   typedef csr__cryptokey_table__external__out_t ck_cfg_t;
   typedef csr__cryptokey_table__external__in_t ck_sta_t;
@@ -97,7 +115,7 @@ package lkup_pkg;
 
   // its words, in csr.rdl order
   typedef enum logic [CK_WORD_W-1:0] {
-    CK_LOCAL_MAC_HI  = 5'd0,   // [15:0]: MAC bits 47:32
+    CK_LOCAL_MAC_HI  = 5'd0,   // [15:0]: MAC bits 47:32; the valid bit, CK_VALID_BIT
     CK_LOCAL_MAC_LO  = 5'd1,
     CK_LOCAL_IP      = 5'd2,
     CK_LOCAL_PORT    = 5'd3,   // [15:0]; the peer tag in [CK_TAG_LSB +: CK_ENTRY_W]
@@ -125,7 +143,15 @@ package lkup_pkg;
   // next and old session), 0 in a free one. The decryptor tags a packet
   // with it, so the AllowedIPs check (lkup_egress) passes a packet decrypted
   // on any session of the peer the source route leads to
-  localparam int CK_TAG_LSB = 16;
+  localparam int CK_TAG_LSB   = 16;
+
+  // the valid bit (csr.rdl local_mac_47_32.valid, #105): bit 24 of word
+  // CK_LOCAL_MAC_HI, alone in its byte. Clear, the data plane uses nothing
+  // of the entry: the encryptor and the decryptor drop its frames, the
+  // disassembler knows none of its receiver indices. The firmware clears it
+  // before it writes a key and sets it last, so a packet that sees it set
+  // sees a whole key. The table starts zero (configuration): invalid
+  localparam int CK_VALID_BIT = 24;
 
 endpackage
 

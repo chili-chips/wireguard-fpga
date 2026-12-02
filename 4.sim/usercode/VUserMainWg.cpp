@@ -22,6 +22,9 @@
 //   eth2 192.168.152.254, eth3 192.168.153.254 (config network), each with
 //   its own MAC;
 //   - node 4 idles.
+//   Every packet the device routes leaves with its TTL 1 lower (#93): the
+//   receivers check it, byte for byte; 2t-ttl (last) checks the TTL 0 and 1
+//   cases, ICMP Time Exceeded to node 3 among them.
 //   The peer configures the firmware over the UART console (models/
 //   bfm_uart.sv, CLI_MAILBOX: a line mailbox and a log of what the firmware
 //   prints, in the shared mem_model memory). The bench reads the cryptokey
@@ -176,10 +179,10 @@ static uint16_t csum(const uint8_t *p, size_t n) {
     return (uint16_t)~s;
 }
 
-// Ethernet + IPv4 + UDP around data, into f: the frame's length
+// Ethernet + IPv4 (TTL ttl) + UDP around data, into f: the frame's length
 static size_t udp_frame(uint8_t *f, const uint8_t dmac[6], const uint8_t smac[6], const uint8_t sip[4],
                         const uint8_t dip[4], uint16_t sport, uint16_t dport, const uint8_t *data,
-                        size_t len, bool udp_csum) {
+                        size_t len, bool udp_csum, uint8_t ttl = 64) {
     memcpy(f, dmac, 6);
     memcpy(f + 6, smac, 6);
     f[12] = 0x08; f[13] = 0x00;
@@ -187,7 +190,7 @@ static size_t udp_frame(uint8_t *f, const uint8_t dmac[6], const uint8_t smac[6]
     size_t   ip_len = 20 + 8 + len;
     memset(ip, 0, 20);
     ip[0] = 0x45; ip[2] = (uint8_t)(ip_len >> 8); ip[3] = (uint8_t)ip_len;
-    ip[6] = 0x40; ip[8] = 64; ip[9] = 17;
+    ip[6] = 0x40; ip[8] = ttl; ip[9] = 17;
     memcpy(ip + 12, sip, 4);
     memcpy(ip + 16, dip, 4);
     uint16_t c = csum(ip, 20);
@@ -210,26 +213,31 @@ static size_t udp_frame(uint8_t *f, const uint8_t dmac[6], const uint8_t smac[6]
 }
 
 // the inner packet: IPv4 + UDP, 64 bytes (a multiple of 16: no padding),
-// its payload a magic, a sequence number and a pattern
+// its payload a magic, a sequence number and a pattern. Sent with TTL 64,
+// or 2 or 1 for a sequence number with SEQ_TTL2, SEQ_TTL1 (2t-ttl); hops:
+// as it arrives, routed that many times (TTL lower, checksum to match)
 #define INNER_LEN 64
-static void inner_packet(uint8_t pkt[INNER_LEN], bool from_peer, uint32_t seq) {
+static const uint32_t SEQ_TTL2 = 0x40000000u, SEQ_TTL1 = 0x20000000u;
+static void inner_packet(uint8_t pkt[INNER_LEN], bool from_peer, uint32_t seq, int hops = 0) {
     uint8_t f[14 + INNER_LEN], data[INNER_LEN - 28];
+    uint8_t ttl = (seq & SEQ_TTL2) ? 2 : (seq & SEQ_TTL1) ? 1 : 64;
     memcpy(data, from_peer ? "WGP2" : "WGL2", 4);
     for (int i = 0; i < 4; i++) data[4 + i] = (uint8_t)(seq >> (8 * i));
     for (size_t i = 8; i < sizeof(data); i++) data[i] = (uint8_t)(seq * 7 + i);
     udp_frame(f, FW_MAC, FW_MAC, from_peer ? PEER_NET : LAN_IP, from_peer ? LAN_IP : PEER_NET,
               from_peer ? IN_PORT_PEER : IN_PORT_LAN, from_peer ? IN_PORT_LAN : IN_PORT_PEER, data,
-              sizeof(data), true);
+              sizeof(data), true, (uint8_t)(ttl - hops));
     memcpy(pkt, f + 14, INNER_LEN);
 }
 
 // the sequence number of an inner packet from the peer (to the LAN) or from
-// the LAN (to the peer), checked byte for byte; -1 when it is not one
+// the LAN (to the peer), checked byte for byte as the device routes it (its
+// TTL 1 lower, #93); -1 when it is not one
 static long inner_seq(const uint8_t *ip, size_t len, bool from_peer) {
     if (len < INNER_LEN) return -1;
     uint32_t seq = ip[28 + 4] | (ip[28 + 5] << 8) | (ip[28 + 6] << 16) | ((uint32_t)ip[28 + 7] << 24);
     uint8_t  want[INNER_LEN];
-    inner_packet(want, from_peer, seq);
+    inner_packet(want, from_peer, seq, 1);
     return memcmp(ip, want, INNER_LEN) == 0 ? (long)seq : -1;
 }
 
@@ -377,6 +385,8 @@ extern "C" void wg_e2e_hook(void) {
 }
 
 static int tag_of(int e) { return (hal.ck[e].local_port >> 16) & 0x3F; }
+// the valid bit (#105): word 0 bit 24
+static int valid_of(int e) { return (hal.ck[e].local_mac_hi >> 24) & 1; }
 
 // a key as its eight CSR words (main.cpp key_words): word 0 = bytes 31 .. 28
 static bool key_is(const uint32_t w[8], const uint8_t *key) {
@@ -413,6 +423,13 @@ static std::deque<uint32_t>     n3_tx;     // sequence numbers to send to the LA
 static const uint32_t           N3_OTHER = 0x1000;  // in a sequence number: to another MAC
 static const uint8_t  N3_OTHER_MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x09, 0x09};
 static int                      n3_rx;     // the LAN host's: how many came
+// a sequence number sent with TTL 2 (arrives with 1), or 1 (expired, #93);
+// the LAN host checks the TTL (63, or 1) and the checksum of what comes
+static const uint32_t           N3_TTL2 = 0x2000, N3_TTL1 = 0x4000;
+static int                      n3_ttl_bad;
+// node 3's ICMP Time Exceeded (#93): right ones (from eth3's address and
+// MAC, quoting the expired packet's header and UDP header), and others
+static int                      n3_te_ok, n3_te_bad;
 
 // ---- the peer (node 1) --------------------------------------------------------------
 struct sess_t {
@@ -884,19 +901,19 @@ static void test(void) {
           key_is(k->enc, s_cur.rx) && key_is(k->dec, s_cur.tx) &&
           k->remote_ip == 0xC0A80108u && k->remote_port == PEER_PORT && tag_of(e1) == c0 &&
           hal.peer.next.entry == e1 && hal.peer.next.state == WG_KP_PENDING && !hal.peer.live &&
-          (int)hal.route_peer_idx[0] == c0 && c0 != e1,
+          (int)hal.route_peer_idx[0] == c0 && c0 != e1 && valid_of(e1) && !valid_of(c0),
           "message 2 taken; entry %d (read back over the HAL): local_id %08x, remote_id %08x, both "
-          "keys, endpoint, tag %d; next entry, pending; the routes stay on keyless entry %d",
-          e1, k->local_id, k->remote_id, tag_of(e1), c0);
+          "keys, endpoint, tag %d, valid; next entry, pending; the routes stay on keyless entry %d "
+          "(not valid)", e1, k->local_id, k->remote_id, tag_of(e1), c0);
 
     // ---- 4a: key confirmation: nothing to the peer before its first packet ----
     lan_tx.push_back(lseq++);
     run(ms(1000));
     snap();
     check("4a-confirm-wait", peer_rx.empty() && n_keepalive == 0 && hal.ck[c0].send_cnt == 1 &&
-          !hal.peer.live,
+          !hal.peer.live && !valid_of(c0),
           "a LAN packet before confirmation: nothing reaches the peer (dropped on keyless entry %d, "
-          "its send_cnt %llu)", c0, (unsigned long long)hal.ck[c0].send_cnt);
+          "not valid, its send_cnt %llu)", c0, (unsigned long long)hal.ck[c0].send_cnt);
 
     // ---- 2n: the neighbor table (#82): node 3 to the LAN host, routed out of eth2 ----
     n3_tx.push_back(1);
@@ -907,7 +924,8 @@ static void test(void) {
     snap();
     uint64_t nb_mac = ((uint64_t)hal.nb[1] << 32) | hal.nb[2];
     check("2n-neighbor", asked && got && lan_arp_req == 1 && lan_arp_bad == 0 && n3_rx == 1 &&
-          lan_mac_bad == 0 && (hal.nb[3] & 1) && hal.nb[0] == 0xC0A89801u && nb_mac == lan_mac,
+          lan_mac_bad == 0 && n3_ttl_bad == 0 && (hal.nb[3] & 1) && hal.nb[0] == 0xC0A89801u &&
+          nb_mac == lan_mac,
           "a plain packet to the LAN host, no MAC for it yet: to the CPU, dropped, one ARP request "
           "(answered); the next one out of eth2 to its MAC (%012llx in neighbor entry %d), from "
           "ours", (unsigned long long)nb_mac, LAN_IP[3] & 63);
@@ -918,7 +936,7 @@ static void test(void) {
     int n3_after = n3_rx;
     n3_tx.push_back(4);
     bool got2 = run_until(ms(20000), [] { return n3_rx >= 2; });
-    check("2x-ingress", n3_after == 1 && got2 && n3_rx == 2 && lan_mac_bad == 0,
+    check("2x-ingress", n3_after == 1 && got2 && n3_rx == 2 && lan_mac_bad == 0 && n3_ttl_bad == 0,
           "node 3 to the LAN host, sent to another host's MAC: dropped (the LAN host gets nothing); "
           "the next one, to ours, routed");
 
@@ -1044,7 +1062,7 @@ static void test(void) {
     if (peer->now < t_rej) run(t_rej - peer->now);
     snap();
     ok = hal.stats.rejected == 1 && !hal.peer.live && hal.ck[e2].local_id == 0 &&
-         key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr);
+         key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr) && !valid_of(e2);
     // ---- 5d: the prompts answered after the keys left: the entry is not
     // written back (nor its counters reset): Enter for each field, a key
     // for each key prompt, "y" to reset the counters ----
@@ -1058,12 +1076,13 @@ static void test(void) {
     }
     snap();
     check("5d-prompt-guard", has(ck, "Entry changed during the prompts; not written.") &&
-          hal.ck[e2].local_id == 0 && key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr),
+          hal.ck[e2].local_id == 0 && key_is(hal.ck[e2].enc, nullptr) && key_is(hal.ck[e2].dec, nullptr) &&
+          !valid_of(e2),
           "config cryptokeys on entry %d, its prompts open while REJECT_AFTER_TIME cleared its keys "
-          "(the timers ran during ask()); answered after: nothing written back", e2);
+          "(the timers ran during ask()); answered after: nothing written back, still not valid", e2);
     // the old entry went at its own REJECT_AFTER_TIME, before
     bool old_gone = hal.peer.prev.entry == 0 && hal.stats.retired == 1 && hal.ck[e1].local_id == 0 &&
-                    key_is(hal.ck[e1].enc, nullptr) && key_is(hal.ck[e1].dec, nullptr);
+                    key_is(hal.ck[e1].enc, nullptr) && key_is(hal.ck[e1].dec, nullptr) && !valid_of(e1);
     uint32_t pr = pseq;
     peer_send_data(s_cur, pseq++);
     run(ms(300));
@@ -1076,9 +1095,9 @@ static void test(void) {
     uint64_t t_hs3 = peer->now;
     snap();
     check("5c-reject", ok && old_gone && quiet && init_ok && peer_rx.count(lr) == 0 && hal.stats.tx_init >= 1,
-          "%u ms after the handshake the keys left entry %d (rejected %u; old entry %d retired at "
-          "its own): the peer's data is dropped; a LAN packet is dropped by the zero-key rule but "
-          "counted in send_cnt, and the firmware initiates a handshake", REJECT_AFTER_TIME_MS, e2,
+          "%u ms after the handshake the keys left entry %d and its valid bit (rejected %u; old "
+          "entry %d retired at its own): the peer's data is dropped; a LAN packet is dropped (no "
+          "session) but counted in send_cnt, and the firmware initiates a handshake", REJECT_AFTER_TIME_MS, e2,
           hal.stats.rejected, e1);
 
     // ---- 4e: the firmware as initiator: switch on message 2, its keepalive confirms ----
@@ -1264,9 +1283,10 @@ static void test(void) {
     ok = all_once(lan_rx, p10, pseq, &lost_l10) && all_once(peer_rx, l10, lseq, &lost_p10);
     for (uint32_t s = l10; s < lseq && ok; s++) ok = peer_rx_sess[s] == s_cur.me;
     ck_entry_t *k10 = &hal.ck[e10];
-    uint64_t    lmac = ((uint64_t)k10->local_mac_hi << 32) | k10->local_mac_lo, nmac = 0;
+    // the MAC: bits 15:0 of word 0 (bit 24 is the valid bit, #105)
+    uint64_t    lmac = ((uint64_t)(k10->local_mac_hi & 0xFFFF) << 32) | k10->local_mac_lo, nmac = 0;
     for (int i = 0; i < 6; i++) nmac = (nmac << 8) | mac1[i];
-    bool entry10 = lmac == nmac && k10->local_ip == 0xC0A80163u &&
+    bool entry10 = lmac == nmac && valid_of(e10) && k10->local_ip == 0xC0A80163u &&
                    (k10->local_port & 0xFFFF) == 51821 && tag_of(e10) == e10 &&
                    hal.peer.cur.entry == e10 && (int)hal.route_peer_idx[0] == e10;
     check("10-net-change", live10 && shown && garps && ok && entry10 && n_other == other10 &&
@@ -1291,6 +1311,73 @@ static void test(void) {
           hal.peer.used,
           "erase config (y): both copies read 0xFF (16 KiB), show config: both empty, unsaved "
           "changes; the running configuration stays (peer 1)");
+
+    // ---- 2t: TTL (#93), last, so the other checks' counters stay as they
+    // were: what the device routes leaves with its TTL 1 lower (checked all
+    // along); TTL 0 or 1, expired ----
+    {
+        auto num = [](const std::string &t, const char *label) -> long {
+            size_t i = t.rfind(label);
+            return i == std::string::npos ? -1 : strtol(t.c_str() + i + strlen(label), nullptr, 10);
+        };
+        cli("clear drops");
+        // a fresh session first (the one of 10 timed out during 11)
+        int  rt = n_resp;
+        peer_initiate();
+        bool hs = run_until(ms(20000), [&] { return n_resp == rt + 1; });
+        peer_send_data(s_cur, pseq++);  // confirms it
+        run(ms(500));
+        // through the tunnel: the LAN's packet with TTL 2 reaches the peer
+        // with inner TTL 1; the peer's with inner TTL 1 is dropped (counted),
+        // never to the CPU in the clear
+        uint32_t lt = SEQ_TTL2 | lseq++, pt = SEQ_TTL1 | pseq++;
+        lan_tx.push_back(lt);
+        bool ok_d = run_until(ms(20000), [&] { return peer_rx.count(lt) == 1; });
+        int  te2 = n3_te_ok + n3_te_bad, other2 = lan_other, bad2 = n_bad;
+        peer_send_data(s_cur, pt);
+        run(ms(2000));
+        a = cli("show drops");
+        bool ok_e = hs && num(a, "TTL expired:") == 1 && num(a, "Time Exceeded sent:") == 0 &&
+                    lan_rx.count(pt) == 0 && n3_te_ok + n3_te_bad == te2 && lan_other == other2 &&
+                    n_bad == bad2;
+        // node 3 to the LAN host with TTL 2: it arrives with 1
+        int n3a = n3_rx;
+        n3_tx.push_back(N3_TTL2 | 1);
+        bool ok_a = run_until(ms(20000), [&] { return n3_rx == n3a + 1; }) && n3_ttl_bad == 0;
+        // with TTL 1: dropped; node 3 gets an ICMP Time Exceeded from eth3's
+        // address quoting it, nothing reaches the LAN host
+        int te0 = n3_te_ok;
+        n3_tx.push_back(N3_TTL1 | 2);
+        bool ok_b = run_until(ms(20000), [&] { return n3_te_ok + n3_te_bad == te0 + 1; });
+        run(ms(1000));
+        ok_b = ok_b && n3_te_ok == te0 + 1 && n3_te_bad == 0 && n3_rx == n3a + 1;
+        // 20 at once: the data plane hands the CPU at most its bucket's 16
+        // (lkup_pkg TTL_RATE_BURST), the rest dropped (ttl); the CPU answers at
+        // most its own 10 (NET_ICMP_TE_BURST), the rest counted
+        a = cli("show drops");
+        long ttl0 = num(a, "TTL expired:"), sent0 = num(a, "Time Exceeded sent:"),
+             lim0 = num(a, "Time Exceeded not sent:");
+        int  te1 = n3_te_ok;
+        for (uint32_t i = 0; i < 20; i++) n3_tx.push_back(N3_TTL1 | (0x10 + i));
+        long d_ttl = 0, d_sent = 0, d_lim = 0;
+        for (int i = 0; i < 20 && d_ttl + d_sent + d_lim < 20; i++) {
+            run(ms(5000));
+            a = cli("show drops");
+            d_ttl  = num(a, "TTL expired:") - ttl0;
+            d_sent = num(a, "Time Exceeded sent:") - sent0;
+            d_lim  = num(a, "Time Exceeded not sent:") - lim0;
+        }
+        run(ms(1000));
+        bool ok_c = ttl0 == 1 && sent0 == 1 && lim0 == 0 && d_ttl + d_sent + d_lim == 20 &&
+                    d_sent + d_lim <= 16 && d_ttl >= 4 && d_sent >= 1 && d_sent <= 10 &&
+                    n3_te_ok == te1 + d_sent && n3_te_bad == 0 && n3_rx == n3a + 1;
+        check("2t-ttl", ok_a && ok_b && ok_c && ok_d && ok_e,
+              "node 3 to the LAN host with TTL 2: arrives with 1 (%d); with TTL 1: dropped, an ICMP "
+              "Time Exceeded from eth3's address quoting it (%d); 20 at once: %ld dropped in the data "
+              "plane (its bucket), %ld answered, %ld over the CPU's budget (%d); the LAN's TTL 2 "
+              "reaches the peer with inner TTL 1 (%d); the peer's inner TTL 1 dropped and counted (%d)",
+              ok_a, ok_b, d_ttl, d_sent, d_lim, ok_c, ok_d, ok_e);
+    }
 }
 
 // ----------------------------------------------------------------------------------------
@@ -1368,6 +1455,9 @@ extern "C" void VUserMain2(void) {
             if (f.size() >= 34 && f[12] == 0x08 && f[13] == 0x00 && memcmp(&f[26], N3_IP, 4) == 0) {
                 n3_rx++;
                 if (!mac_ok) lan_mac_bad++;
+                // routed once: TTL 63 (1 when sent with 2), the checksum right
+                uint32_t seq = f.size() >= 50 ? get32(&f[46]) : 0;
+                if (f[22] != ((seq & N3_TTL2) ? 1 : 63) || csum(&f[14], 20) != 0) n3_ttl_bad++;
                 continue;
             }
             long seq = f.size() >= 14 + INNER_LEN && f[12] == 0x08 && f[13] == 0x00
@@ -1427,19 +1517,44 @@ extern "C" void VUserMain2(void) {
     }
 }
 
-// node 3: plain IPv4 to the LAN host, through the device (eth3's MAC)
+// node 3: plain IPv4 to the LAN host, through the device (eth3's MAC); and
+// what comes back: an ICMP Time Exceeded for one sent with TTL 1 (#93)
+static size_t n3_frame(uint8_t f[64], uint32_t seq) {
+    uint8_t data[8] = {'N', '3'};
+    put32(data + 4, seq);
+    return udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP, LAN_IP, 7000, 7000,
+                     data, sizeof(data), true, (seq & N3_TTL2) ? 2 : (seq & N3_TTL1) ? 1 : 64);
+}
+
+// a Time Exceeded to node 3, from eth3's address and MAC, TTL 64; type 11,
+// code 0, both checksums right; quoting the IPv4 header and the UDP header
+// of a packet sent with TTL 1 (all alike but for the payload, and so the UDP
+// checksum: not compared)
+static bool n3_time_exceeded(const std::vector<uint8_t> &f) {
+    uint8_t x[64];
+    n3_frame(x, N3_TTL1);
+    return f.size() >= 70 && memcmp(&f[0], N3_MAC, 6) == 0 && memcmp(&f[6], FW_MAC3, 6) == 0 &&
+           f[12] == 0x08 && f[13] == 0x00 && f[14] == 0x45 && f[16] == 0 && f[17] == 56 &&
+           f[22] == 64 && f[23] == 1 && memcmp(&f[26], FW_IP3, 4) == 0 && memcmp(&f[30], N3_IP, 4) == 0 &&
+           csum(&f[14], 20) == 0 && f[34] == 11 && f[35] == 0 && get32(&f[38]) == 0 &&
+           csum(&f[34], 36) == 0 && memcmp(&f[42], x + 14, 26) == 0;
+}
+
 extern "C" void VUserMain3(void) {
     wgNode n(3);
     while (true) {
         n.idle(20);
-        n.rx.clear();
+        while (!n.rx.empty()) {
+            std::vector<uint8_t> f = n.rx.front();
+            n.rx.pop_front();
+            if (f.size() >= 35 && f[12] == 0x08 && f[13] == 0x00 && f[23] == 1 && f[34] == 11) {
+                (n3_time_exceeded(f) ? n3_te_ok : n3_te_bad)++;
+            }
+        }
         if (!n3_tx.empty()) {
-            uint8_t data[8] = {'N', '3'}, f[64];
-            uint32_t seq = n3_tx.front();
-            put32(data + 4, seq);
+            uint8_t f[64];
+            size_t  len = n3_frame(f, n3_tx.front());
             n3_tx.pop_front();
-            size_t len = udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP, LAN_IP,
-                                   7000, 7000, data, sizeof(data), true);
             n.send(f, len);
         }
     }

@@ -76,27 +76,27 @@ module dpe_switch
   import dpe_pkg::*;
   import lkup_pkg::*;
 (
-    dpe_if.s_axis            inp,
-    dpe_if.m_axis            outp,
-    output logic             idle,      // nothing to wait for: the crossbar decides at once
+    dpe_if.s_axis               inp,
+    dpe_if.m_axis               outp,
+    output logic                idle,      // nothing to wait for: the crossbar decides at once
     // verilator lint_off UNUSEDSIGNAL
-    input  logic      [31:0] wg_ip,     // not used: the crossbar knows no WireGuard
-    input  logic      [15:0] wg_port,   // not used either
+    input  logic         [31:0] wg_ip,     // not used: the crossbar knows no WireGuard
+    input  logic         [15:0] wg_port,   // not used either
     // verilator lint_on UNUSEDSIGNAL
 
     // the CSR routing_table, neighbor_table and cryptokey_table regfiles
     // (csr.rdl)
-    input  rt_cfg_t          rt_cfg,
-    output rt_sta_t          rt_sta,
-    input  nb_cfg_t          nb_cfg,
-    output nb_sta_t          nb_sta,
-    input  ck_cfg_t          ck_cfg,
-    output ck_sta_t          ck_sta,
+    input  rt_cfg_t             rt_cfg,
+    output rt_sta_t             rt_sta,
+    input  nb_cfg_t             nb_cfg,
+    output nb_sta_t             nb_sta,
+    input  ck_cfg_t             ck_cfg,
+    output ck_sta_t             ck_sta,
     // verilator lint_off UNUSEDSIGNAL
-    input  port_mac_t        port_mac,  // not used: the crossbar rewrites no MAC
-    input  port_ip_t         port_ip,   // nor routes to the CPU by address
+    input  port_mac_t           port_mac,  // not used: the crossbar rewrites no MAC
+    input  port_ip_t            port_ip,   // nor routes to the CPU by address
     // verilator lint_on UNUSEDSIGNAL
-    output drop_t            drop       // none: the crossbar drops nothing
+    output switch_drop_t        drop       // none: the crossbar drops nothing
 );
 
   dpe_if outp_sbuff (

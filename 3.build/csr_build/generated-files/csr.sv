@@ -133,14 +133,17 @@ module csr (
             logic rx4;
         } flash;
         struct {
+            logic ip;
+        } eth_ip[4];
+        struct {
             logic l2;
             logic pending;
             logic src;
             logic own;
+            logic ttl;
+            logic tx_nosession;
+            logic rx_nosession;
         } dpe_drops;
-        struct {
-            logic ip;
-        } eth_ip[4];
         logic routing_table;
         logic neighbor_table;
         logic cryptokey_table;
@@ -210,13 +213,16 @@ module csr (
         decoded_reg_strb.flash.status = cpuif_req_masked & (cpuif_addr == 14'h148) & !cpuif_req_is_wr;
         decoded_reg_strb.flash.tx4 = cpuif_req_masked & (cpuif_addr == 14'h14c);
         decoded_reg_strb.flash.rx4 = cpuif_req_masked & (cpuif_addr == 14'h150) & !cpuif_req_is_wr;
-        decoded_reg_strb.dpe_drops.l2 = cpuif_req_masked & (cpuif_addr == 14'h160) & !cpuif_req_is_wr;
-        decoded_reg_strb.dpe_drops.pending = cpuif_req_masked & (cpuif_addr == 14'h164) & !cpuif_req_is_wr;
-        decoded_reg_strb.dpe_drops.src = cpuif_req_masked & (cpuif_addr == 14'h168) & !cpuif_req_is_wr;
-        decoded_reg_strb.dpe_drops.own = cpuif_req_masked & (cpuif_addr == 14'h16c) & !cpuif_req_is_wr;
         for(int i0=0; i0<4; i0++) begin
             decoded_reg_strb.eth_ip[i0].ip = cpuif_req_masked & (cpuif_addr == 14'h170 + (14)'(i0) * 14'h4);
         end
+        decoded_reg_strb.dpe_drops.l2 = cpuif_req_masked & (cpuif_addr == 14'h180) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.pending = cpuif_req_masked & (cpuif_addr == 14'h184) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.src = cpuif_req_masked & (cpuif_addr == 14'h188) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.own = cpuif_req_masked & (cpuif_addr == 14'h18c) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.ttl = cpuif_req_masked & (cpuif_addr == 14'h190) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.tx_nosession = cpuif_req_masked & (cpuif_addr == 14'h194) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.rx_nosession = cpuif_req_masked & (cpuif_addr == 14'h198) & !cpuif_req_is_wr;
         decoded_reg_strb.routing_table = cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_external |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_valid_rw |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
@@ -464,6 +470,14 @@ module csr (
                 struct {
                     logic [31:0] next;
                     logic load_next;
+                } ip;
+            } ip;
+        } eth_ip[4];
+        struct {
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
@@ -492,15 +506,31 @@ module csr (
                     logic overflow;
                 } count;
             } own;
-        } dpe_drops;
-        struct {
             struct {
                 struct {
                     logic [31:0] next;
                     logic load_next;
-                } ip;
-            } ip;
-        } eth_ip[4];
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } ttl;
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } tx_nosession;
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } rx_nosession;
+        } dpe_drops;
     } field_combo_t;
     field_combo_t field_combo;
 
@@ -676,6 +706,13 @@ module csr (
             struct {
                 struct {
                     logic [31:0] value;
+                } ip;
+            } ip;
+        } eth_ip[4];
+        struct {
+            struct {
+                struct {
+                    logic [31:0] value;
                 } count;
             } l2;
             struct {
@@ -693,14 +730,22 @@ module csr (
                     logic [31:0] value;
                 } count;
             } own;
-        } dpe_drops;
-        struct {
             struct {
                 struct {
                     logic [31:0] value;
-                } ip;
-            } ip;
-        } eth_ip[4];
+                } count;
+            } ttl;
+            struct {
+                struct {
+                    logic [31:0] value;
+                } count;
+            } tx_nosession;
+            struct {
+                struct {
+                    logic [31:0] value;
+                } count;
+            } rx_nosession;
+        } dpe_drops;
     } field_storage_t;
     field_storage_t field_storage;
 
@@ -1495,6 +1540,31 @@ module csr (
     end
     assign hwif_out.flash.tx4.data.value = field_storage.flash.tx4.data.value;
     assign hwif_out.flash.tx4.data.swmod = decoded_reg_strb.flash.tx4 && decoded_req_is_wr && |(decoded_wr_biten[31:0]);
+    for(genvar i0=0; i0<4; i0++) begin
+        // Field: csr.eth_ip[].ip.ip
+        always_comb begin
+            automatic logic [31:0] next_c;
+            automatic logic load_next_c;
+            next_c = field_storage.eth_ip[i0].ip.ip.value;
+            load_next_c = '0;
+            if(decoded_reg_strb.eth_ip[i0].ip && decoded_req_is_wr) begin // SW write
+                next_c = (field_storage.eth_ip[i0].ip.ip.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
+                load_next_c = '1;
+            end
+            field_combo.eth_ip[i0].ip.ip.next = next_c;
+            field_combo.eth_ip[i0].ip.ip.load_next = load_next_c;
+        end
+        always_ff @(posedge clk) begin
+            if(rst) begin
+                field_storage.eth_ip[i0].ip.ip.value <= 32'h0;
+            end else begin
+                if(field_combo.eth_ip[i0].ip.ip.load_next) begin
+                    field_storage.eth_ip[i0].ip.ip.value <= field_combo.eth_ip[i0].ip.ip.next;
+                end
+            end
+        end
+        assign hwif_out.eth_ip[i0].ip.ip.value = field_storage.eth_ip[i0].ip.ip.value;
+    end
     // Field: csr.dpe_drops.l2.count
     always_comb begin
         automatic logic [31:0] next_c;
@@ -1603,30 +1673,86 @@ module csr (
             end
         end
     end
-    for(genvar i0=0; i0<4; i0++) begin
-        // Field: csr.eth_ip[].ip.ip
-        always_comb begin
-            automatic logic [31:0] next_c;
-            automatic logic load_next_c;
-            next_c = field_storage.eth_ip[i0].ip.ip.value;
-            load_next_c = '0;
-            if(decoded_reg_strb.eth_ip[i0].ip && decoded_req_is_wr) begin // SW write
-                next_c = (field_storage.eth_ip[i0].ip.ip.value & ~decoded_wr_biten[31:0]) | (decoded_wr_data[31:0] & decoded_wr_biten[31:0]);
-                load_next_c = '1;
-            end
-            field_combo.eth_ip[i0].ip.ip.next = next_c;
-            field_combo.eth_ip[i0].ip.ip.load_next = load_next_c;
+    // Field: csr.dpe_drops.ttl.count
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.dpe_drops.ttl.count.value;
+        load_next_c = '0;
+        
+        if(hwif_in.dpe_drops.ttl.count.incr) begin // increment
+            field_combo.dpe_drops.ttl.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+            next_c = next_c + 32'h1;
+            load_next_c = '1;
+        end else begin
+            field_combo.dpe_drops.ttl.count.overflow = '0;
         end
-        always_ff @(posedge clk) begin
-            if(rst) begin
-                field_storage.eth_ip[i0].ip.ip.value <= 32'h0;
-            end else begin
-                if(field_combo.eth_ip[i0].ip.ip.load_next) begin
-                    field_storage.eth_ip[i0].ip.ip.value <= field_combo.eth_ip[i0].ip.ip.next;
-                end
+        field_combo.dpe_drops.ttl.count.incrthreshold = (field_storage.dpe_drops.ttl.count.value >= 32'hffffffff);
+        field_combo.dpe_drops.ttl.count.next = next_c;
+        field_combo.dpe_drops.ttl.count.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.dpe_drops.ttl.count.value <= 32'h0;
+        end else begin
+            if(field_combo.dpe_drops.ttl.count.load_next) begin
+                field_storage.dpe_drops.ttl.count.value <= field_combo.dpe_drops.ttl.count.next;
             end
         end
-        assign hwif_out.eth_ip[i0].ip.ip.value = field_storage.eth_ip[i0].ip.ip.value;
+    end
+    // Field: csr.dpe_drops.tx_nosession.count
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.dpe_drops.tx_nosession.count.value;
+        load_next_c = '0;
+        
+        if(hwif_in.dpe_drops.tx_nosession.count.incr) begin // increment
+            field_combo.dpe_drops.tx_nosession.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+            next_c = next_c + 32'h1;
+            load_next_c = '1;
+        end else begin
+            field_combo.dpe_drops.tx_nosession.count.overflow = '0;
+        end
+        field_combo.dpe_drops.tx_nosession.count.incrthreshold = (field_storage.dpe_drops.tx_nosession.count.value >= 32'hffffffff);
+        field_combo.dpe_drops.tx_nosession.count.next = next_c;
+        field_combo.dpe_drops.tx_nosession.count.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.dpe_drops.tx_nosession.count.value <= 32'h0;
+        end else begin
+            if(field_combo.dpe_drops.tx_nosession.count.load_next) begin
+                field_storage.dpe_drops.tx_nosession.count.value <= field_combo.dpe_drops.tx_nosession.count.next;
+            end
+        end
+    end
+    // Field: csr.dpe_drops.rx_nosession.count
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.dpe_drops.rx_nosession.count.value;
+        load_next_c = '0;
+        
+        if(hwif_in.dpe_drops.rx_nosession.count.incr) begin // increment
+            field_combo.dpe_drops.rx_nosession.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+            next_c = next_c + 32'h1;
+            load_next_c = '1;
+        end else begin
+            field_combo.dpe_drops.rx_nosession.count.overflow = '0;
+        end
+        field_combo.dpe_drops.rx_nosession.count.incrthreshold = (field_storage.dpe_drops.rx_nosession.count.value >= 32'hffffffff);
+        field_combo.dpe_drops.rx_nosession.count.next = next_c;
+        field_combo.dpe_drops.rx_nosession.count.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.dpe_drops.rx_nosession.count.value <= 32'h0;
+        end else begin
+            if(field_combo.dpe_drops.rx_nosession.count.load_next) begin
+                field_storage.dpe_drops.rx_nosession.count.value <= field_combo.dpe_drops.rx_nosession.count.next;
+            end
+        end
     end
     // External region: csr.routing_table
     assign hwif_out.routing_table.req = decoded_reg_strb.routing_table;
@@ -1872,22 +1998,31 @@ module csr (
         if(rd_mux_addr == 14'h150) begin
             readback_data_var[31:0] = hwif_in.flash.rx4.data.next;
         end
-        if(rd_mux_addr == 14'h160) begin
-            readback_data_var[31:0] = field_storage.dpe_drops.l2.count.value;
-        end
-        if(rd_mux_addr == 14'h164) begin
-            readback_data_var[31:0] = field_storage.dpe_drops.pending.count.value;
-        end
-        if(rd_mux_addr == 14'h168) begin
-            readback_data_var[31:0] = field_storage.dpe_drops.src.count.value;
-        end
-        if(rd_mux_addr == 14'h16c) begin
-            readback_data_var[31:0] = field_storage.dpe_drops.own.count.value;
-        end
         for(int i0=0; i0<4; i0++) begin
             if(rd_mux_addr == 14'h170 + (14)'(i0) * 14'h4) begin
                 readback_data_var[31:0] = field_storage.eth_ip[i0].ip.ip.value;
             end
+        end
+        if(rd_mux_addr == 14'h180) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.l2.count.value;
+        end
+        if(rd_mux_addr == 14'h184) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.pending.count.value;
+        end
+        if(rd_mux_addr == 14'h188) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.src.count.value;
+        end
+        if(rd_mux_addr == 14'h18c) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.own.count.value;
+        end
+        if(rd_mux_addr == 14'h190) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.ttl.count.value;
+        end
+        if(rd_mux_addr == 14'h194) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.tx_nosession.count.value;
+        end
+        if(rd_mux_addr == 14'h198) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.rx_nosession.count.value;
         end
         if((rd_mux_addr >= 14'h800) && (rd_mux_addr <= 14'h800 + 14'h7ff)) begin
             readback_data_var = hwif_in.routing_table.rd_data;

@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 // Host test of 2.sw/app/network.c: the ports as interfaces (an address,
-// subnet and MAC each: ARP, ICMP, the source of what the device sends) and
-// the ARP cache, the data plane's neighbor table (#82). The platform
+// subnet and MAC each: ARP, ICMP, the source of what the device sends), the
+// ARP cache, the data plane's neighbor table (#82), and ICMP Time Exceeded
+// (#93). The platform
 // (net_hw_*) is faked: the neighbor entries it would write and the routes it
 // would read are kept here.
 #include <stdio.h>
@@ -45,6 +46,16 @@ int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port) {
 }
 // 192.168.2.1, the 10/8 route's gateway
 int net_hw_gateway(uint32_t ip) { return ip == 0xC0A80201u; }
+// routed on (#93): the routes out of a port above, and 172.16.0.0/12 into
+// the tunnel
+int net_hw_route_on(uint32_t dst) {
+    uint32_t nh;
+    uint8_t  port;
+    int      calls = net_route_calls;
+    int      r = net_hw_route(dst, &nh, &port) || (dst & 0xFFF00000u) == 0xAC100000u;
+    net_route_calls = calls;  // not counted: the miss checks count net_hw_route's
+    return r;
+}
 
 // port 1: 192.168.2.98/24, port 2: 192.168.1.98/24, ports 3 and 4: none;
 // WireGuard on port 1
@@ -76,7 +87,7 @@ static void arp(int oper, const uint8_t sha[6], uint32_t spa, uint32_t tpa, uint
 static void ipv4(uint32_t dst, uint8_t port) {
     uint8_t *f = rx.payload;
     memset(&rx, 0, sizeof(rx));
-    f[12] = 0x08; f[13] = 0x00; f[14] = 0x45;
+    f[12] = 0x08; f[13] = 0x00; f[14] = 0x45; f[22] = 64;  // TTL
     for (int k = 0; k < 4; k++) f[30 + k] = (uint8_t)(dst >> (24 - 8 * k));
     rx.len = 64;
     rx.src = port;
@@ -123,6 +134,51 @@ static void echo(uint32_t dst, uint8_t port, const uint8_t mac[6]) {
     icmp[2] = (uint8_t)(c >> 8); icmp[3] = (uint8_t)c;
     rx.len = 14 + 36 < 60 ? 60 : 14 + 36;
     rx.src = port;
+}
+
+// a routed IPv4 datagram with TTL ttl from 192.168.1.5 (its MAC src) to
+// dst, in on port to that port's MAC: IHL ihl, protocol proto, data_len
+// bytes after the header (pattern; for ICMP the first is its type)
+static uint32_t TE_SRC = 0xC0A80105u;
+static void ttl_pkt(uint32_t dst, uint8_t port, uint8_t ttl, uint8_t ihl, uint8_t proto,
+                    uint32_t data_len, const uint8_t src[6]) {
+    uint8_t *f = rx.payload;
+    memset(&rx, 0, sizeof(rx));
+    mac_of(port, f);
+    memcpy(f + 6, src, 6);
+    f[12] = 0x08; f[13] = 0x00;
+    uint8_t *ip = f + 14;
+    uint32_t hl = 4u * ihl, len = hl + data_len;
+    ip[0] = (uint8_t)(0x40 | ihl);
+    ip[2] = (uint8_t)(len >> 8); ip[3] = (uint8_t)len;
+    ip[4] = 0x12; ip[5] = 0x34; ip[6] = 0x40;  // id, DF
+    ip[8] = ttl; ip[9] = proto;
+    for (int k = 0; k < 4; k++) ip[12 + k] = (uint8_t)(TE_SRC >> (24 - 8 * k));
+    for (int k = 0; k < 4; k++) ip[16 + k] = (uint8_t)(dst >> (24 - 8 * k));
+    for (uint32_t k = 20; k < hl; k++) ip[k] = 1;  // options: NOP
+    for (uint32_t k = 0; k < data_len; k++) ip[hl + k] = (uint8_t)(0xA0 + k);
+    uint16_t c = net_calculate_checksum(ip, hl);
+    ip[10] = (uint8_t)(c >> 8); ip[11] = (uint8_t)c;
+    rx.len = 14 + len < 60 ? 60 : 14 + len;
+    rx.src = port;
+}
+
+// tx: the Time Exceeded for rx, as RFC 792 has it: to the sender's MAC from
+// port's, from port's address my to the sender, TTL 64; type 11 code 0,
+// quoting rx's IPv4 header and up to 8 bytes after it; out of port
+static int is_time_exceeded(uint8_t port, uint32_t my) {
+    const uint8_t *f = tx.payload, *r = rx.payload + 14, *ip = f + 14, *icmp = ip + 20;
+    uint32_t hl = 4u * (r[0] & 15), rlen = ((uint32_t)r[2] << 8) | r[3];
+    uint32_t q  = rlen < hl + 8 ? rlen : hl + 8, len = 28 + q;
+    uint8_t  m[6];
+    mac_of(port, m);
+    return tx.dst == port && tx.bypass_all && tx.len == (14 + len < 60 ? 60 : 14 + len) &&
+           memcmp(f, rx.payload + 6, 6) == 0 && memcmp(f + 6, m, 6) == 0 && f[12] == 0x08 &&
+           f[13] == 0x00 && ip[0] == 0x45 && (((uint32_t)ip[2] << 8) | ip[3]) == len && ip[8] == 64 &&
+           ip[9] == 1 && word_at(ip + 12) == my && word_at(ip + 16) == TE_SRC &&
+           net_calculate_checksum(ip, 20) == 0 && icmp[0] == 11 && icmp[1] == 0 &&
+           word_at(icmp + 4) == 0 && net_calculate_checksum(icmp, 8 + q) == 0 &&
+           memcmp(icmp + 8, r, q) == 0;
 }
 
 static int learnt(uint32_t ip, const uint8_t mac[6]) {
@@ -286,6 +342,118 @@ int main(void) {
     check("an echo to another address: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
     echo(US, 0, A);
     check("an echo from the CPU port: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
+
+    // ---- ICMP Time Exceeded (#93): from the port's address, out of it ----
+    {
+        net_icmp_te_t te = {0};
+        uint32_t T0 = 50000000u;
+        const uint8_t MC[6] = {0x01, 0, 0x5E, 0, 0, 1};
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);  // UDP to 10.0.0.5 (out of port 1), TTL 1
+        check("TTL 1, routed on: a Time Exceeded from port 2's address, out of port 2, quoting "
+              "the header and 8 bytes",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2 && is_time_exceeded(2, US) &&
+              tx.len == 70 && te.sent == 1);
+        ttl_pkt(0x0A000005u, 1, 0, 5, 17, 20, A);
+        check("TTL 0, in on port 1: answered from port 1's address",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2 && is_time_exceeded(1, US1));
+        ttl_pkt(0xAC100001u, 2, 1, 5, 17, 20, A);
+        check("TTL 1 into the tunnel (172.16/12): answered",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2 && is_time_exceeded(2, US));
+        ttl_pkt(0x0A000005u, 2, 1, 6, 6, 30, A);  // TCP, IHL 6
+        check("IHL 6 (an option): its 24-byte header and 8 bytes quoted",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2 && is_time_exceeded(2, US) &&
+              tx.len == 14 + 28 + 32);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 4, A);
+        check("a datagram of 24 bytes: all of it quoted",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2 && is_time_exceeded(2, US) &&
+              tx.len == 14 + 28 + 24);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 1, 16, A);
+        rx.payload[34] = 8;  // an echo request
+        check("an ICMP echo request: answered", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2);
+        rx.payload[20] = 0x20;  // MF, offset 0: a first fragment
+        rx.payload[24] = rx.payload[25] = 0;
+        {
+            uint16_t c = net_calculate_checksum(rx.payload + 14, 20);
+            rx.payload[24] = (uint8_t)(c >> 8); rx.payload[25] = (uint8_t)c;
+        }
+        check("a first fragment (MF): answered", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2);
+        check("... 7 sent so far", te.sent == 7 && te.limited == 0);
+        memset(&tx, 0, sizeof(tx));
+        // not one: 0, the caller goes on (a neighbor miss keeps its TTL)
+        ttl_pkt(0x0A000005u, 2, 2, 5, 17, 20, A);
+        check("TTL 2: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(US1, 2, 1, 5, 17, 20, A);
+        check("TTL 1 to one of our addresses: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0x08080808u, 2, 1, 5, 17, 20, A);
+        check("TTL 1, no route (to the CPU): not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0xE00000FBu, 2, 1, 5, 17, 20, A);
+        check("TTL 1 to a multicast group: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[0] = 0xFF;
+        check("TTL 1 to the Ethernet broadcast: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.src = 0;
+        check("from the CPU port: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[14] = 0x65;
+        check("version 6: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[14] = 0x44;
+        check("IHL 4: not one", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 0);
+        check("... nothing in tx", tx.len == 0 && te.sent == 7);
+        // expired, but not answered: 1, dropped
+        ttl_pkt(0x0A000005u, 3, 1, 5, 17, 20, A);
+        check("in on a port without an address: dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        TE_SRC = 0;
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        check("from 0.0.0.0: dropped, no answer", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        TE_SRC = 0xE0000001u;
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        check("from a multicast address: dropped, no answer", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        TE_SRC = 0xC0A801FFu;
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        check("from a subnet's broadcast: dropped, no answer", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        TE_SRC = 0xC0A80105u;
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, MC);
+        check("from a group MAC: dropped, no answer", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[21] = 8;  // a fragment offset: a later fragment
+        check("a later fragment: dropped, no answer", net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        static const uint8_t errs[5] = {3, 4, 5, 11, 12};
+        int quiet = 1;
+        for (int k = 0; k < 5; k++) {
+            ttl_pkt(0x0A000005u, 2, 1, 5, 1, 36, A);
+            rx.payload[34] = errs[k];
+            quiet &= net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1;
+        }
+        check("an ICMP error (types 3, 4, 5, 11, 12): dropped, no answer", quiet);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[16] = 0x01;  // an IPv4 length beyond the frame
+        check("an IPv4 length beyond the frame: dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        ttl_pkt(0x0A000005u, 2, 1, 6, 17, 20, A);
+        rx.payload[17] = 22;  // shorter than its header
+        check("an IPv4 length under its header's: dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        check("... none sent, none counted over the budget", te.sent == 7 && te.limited == 0);
+        // the budget: NET_ICMP_TE_BURST at once (3 left of it at T0), one more
+        // every NET_ICMP_TE_MS
+        int n = 0;
+        for (int k = 0; k < 6; k++) {
+            ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+            n += net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 2;
+        }
+        check("the budget: 10 at once, then none (counted)", n == 3 && te.sent == 10 && te.limited == 3);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        check("... one more NET_ICMP_TE_MS later",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0 + NET_ICMP_TE_MS - 1) == 1 &&
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0 + NET_ICMP_TE_MS) == 2 &&
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0 + NET_ICMP_TE_MS) == 1 && te.sent == 11);
+        n = 0;
+        for (int k = 0; k < 12; k++) n += net_ttl_exceeded(&cfg, &te, &rx, &tx, T0 + 100000u) == 2;
+        check("... and 10 at once again after a while", n == (int)NET_ICMP_TE_BURST);
+    }
 
     // ---- the ports ----
     check("our addresses: each port's", net_our_ip(&cfg, US) == 2 && net_our_ip(&cfg, US1) == 1 &&

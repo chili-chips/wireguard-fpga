@@ -302,6 +302,7 @@ eth_raw_packet_t  eth_packet_rx;
 eth_raw_packet_t  eth_packet_tx;
 net_config_t      net_config;
 net_arp_cache_t   net_arp_cache = {0};
+net_icmp_te_t     net_icmp_te   = {};  // ICMP Time Exceeded (#93): budget, counts
 
 static uint8_t    debug_enabled = 0;
 
@@ -497,6 +498,7 @@ struct cli_field_t {
 
 // the cryptokey table entry: its CSR words in order (csr.rdl)
 static const cli_field_t ck_fields[] = {
+   {"Valid",          NULL,               0, F_DEC, 24, F_RO,        0, 1},  // #105
    {"Local MAC",      " address",         0, F_MAC,  0, 0,           0, 0},
    {"Local IP",       " address",         2, F_IP,   0, 0,           0, 0},
    {"Local port",     " (0-65535)",       3, F_DEC,  0, 0,           0, 0xFFFF},
@@ -737,7 +739,11 @@ bool set_wg_addr(const net_config_t* config, const net_config_t* old) {
       csr_read_words(ck_addr(e), v, 4);
       if (v[3] == 0) continue;
       for (int k = 0; k < NET_PORTS; k++) {
-         if (v[0] != ohi[k] || v[1] != olo[k]) continue;
+         // the MAC's high half: bits 15:0 (the valid bit, 24, is not the MAC's)
+         if ((v[0] & CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__MAC_bm) != ohi[k] ||
+             v[1] != olo[k]) {
+            continue;
+         }
          v[0] = hi[k];
          v[1] = lo[k];
          v[2] = net_wg_ip(config);
@@ -804,24 +810,38 @@ extern "C" int net_hw_gateway(uint32_t ip) {
 }
 
 // the data plane's route for dst (lkup_route_mem: the first taken entry
-// that matches), read on the CPU's port: out of an Ethernet port, not
-// encrypted
-extern "C" int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port) {
+// that matches), read on the CPU's port: its entry, -1 for none (to the CPU)
+static int rt_lookup(uint32_t dst) {
    for (int r = 0; r < 64; r++) {
       if (!rt_valid(r)) continue;
       uint32_t mask = CSR_REG32(routing_table.entry[r].mask);
-      if ((dst & mask) != (CSR_REG32(routing_table.entry[r].ip) & mask)) continue;
-      uint32_t d  = CSR_GET(routing_table.entry[r].dst, CSR__ROUTING_TABLE__ENTRY__DST__DST);
-      uint32_t gw = CSR_REG32(routing_table.entry[r].gateway);
-      if (CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT) ||
-          d < DPE_ADDR_ETH_1 || d > DPE_ADDR_ETH_4) {
-         return 0;
-      }
-      *next_hop = gw ? gw : dst;
-      *port     = (uint8_t)d;
-      return 1;
+      if ((dst & mask) == (CSR_REG32(routing_table.entry[r].ip) & mask)) return r;
    }
-   return 0;  // no route: to the CPU
+   return -1;
+}
+
+static bool rt_encrypt(int r) {
+   return CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
+}
+
+static uint32_t rt_dst(int r) {
+   return CSR_GET(routing_table.entry[r].dst, CSR__ROUTING_TABLE__ENTRY__DST__DST);
+}
+
+// out of an Ethernet port, not encrypted
+extern "C" int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port) {
+   int r = rt_lookup(dst);
+   if (r < 0 || rt_encrypt(r) || rt_dst(r) < DPE_ADDR_ETH_1 || rt_dst(r) > DPE_ADDR_ETH_4) return 0;
+   uint32_t gw = CSR_REG32(routing_table.entry[r].gateway);
+   *next_hop = gw ? gw : dst;
+   *port     = (uint8_t)rt_dst(r);
+   return 1;
+}
+
+// out of one Ethernet port, or into the tunnel (as lkup_egress: one_port)
+extern "C" int net_hw_route_on(uint32_t dst) {
+   int r = rt_lookup(dst);
+   return r >= 0 && (rt_encrypt(r) || (rt_dst(r) >= DPE_ADDR_ETH_1 && rt_dst(r) <= DPE_ADDR_ETH_4));
 }
 
 void init_network(net_config_t* config) {
@@ -1070,9 +1090,10 @@ void show_neighbors(void) {
 
 // the counters are free-running (they wrap at 2^32): shown as the frames
 // dropped since the last "clear drops" (or the data plane's reset)
-// The last: the firmware's own count of the frames it dropped for a next hop
-// off its port's subnet (no ARP: nobody to ask)
-#define N_DROPS 5
+// Then the firmware's own counts: the frames it dropped for a next hop off
+// its port's subnet (no ARP: nobody to ask), and the ICMP Time Exceeded it
+// sent and did not send (over its budget, #93)
+#define N_DROPS 10
 static uint32_t drops_base[N_DROPS];
 
 static void drops_read(uint32_t d[N_DROPS]) {
@@ -1080,14 +1101,21 @@ static void drops_read(uint32_t d[N_DROPS]) {
    d[1] = CSR_REG32(dpe_drops.pending);
    d[2] = CSR_REG32(dpe_drops.src);
    d[3] = CSR_REG32(dpe_drops.own);
-   d[4] = net_arp_cache.no_link;
+   d[4] = CSR_REG32(dpe_drops.ttl);
+   d[5] = CSR_REG32(dpe_drops.tx_nosession);
+   d[6] = CSR_REG32(dpe_drops.rx_nosession);
+   d[7] = net_arp_cache.no_link;
+   d[8] = net_icmp_te.sent;
+   d[9] = net_icmp_te.limited;
 }
 
 static void cmd_show_drops(const char *) {
    static const char *const why[N_DROPS] = {
       "  Not sent to us (ingress):     ", "  To a pending neighbor:        ",
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
-      "  CPU: next hop off its subnet: "};
+      "  TTL expired:                  ", "  To a peer without session:    ",
+      "  From a peer without session:  ", "  CPU: next hop off its subnet: ",
+      "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];
    drops_read(d);
    uart_send("Frames the data plane dropped:\r\n");
@@ -1118,7 +1146,8 @@ static uint32_t ck_addr(int n) {
 
 // words 0 .. n - 1 of cryptokey table entry e, in order, the DPE paused: the
 // MAC high halves and the remote port (bits 15:0, alone in their word) in
-// a half-word store, the rest in word stores
+// a half-word store, the rest in word stores. Word 0's half leaves the valid
+// bit (24) as it is: ck_valid sets it
 static void ck_write(int e, const uint32_t *v, int n) {
    uint32_t a = ck_addr(e);
    for (int w = 0; w < n; w++, a += 4) {
@@ -1128,6 +1157,13 @@ static void ck_write(int e, const uint32_t *v, int n) {
          CSR_AT(a) = v[w];
       }
    }
+}
+
+// entry e's valid bit (#105), a byte store of its own: clear, the data plane
+// uses none of the entry. Cleared before a key word is written and set last,
+// so no packet meets half a key (lkup_peer_table asserts the order)
+static void ck_valid(int e, uint32_t v) {
+   CSR_SET(cryptokey_table.entry[e].local_mac_47_32, CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_MAC_47_32__VALID, v);
 }
 
 // Every cryptokey entry cleared, all its words, and every encrypt route
@@ -1141,13 +1177,14 @@ static void ck_write(int e, const uint32_t *v, int n) {
 // configuration loads (#4; one that loads then sets the routes as saved,
 // cfg_boot). The plain routes stay. A DPE that does not drain in 3 tries (a
 // port that takes no frame): cleared all the same, PAUSE held, as stale keys
-// must not stay; one console line. A packet in flight may then meet a
-// half-cleared entry and go out under a partly cleared, weak key; a valid
-// bit per entry in the data plane would close that (#105)
+// must not stay; one console line. Every entry's valid bit is cleared first
+// (#105), so a packet in flight that meets an entry being cleared is
+// dropped, never sent under a partly cleared key
 static void ck_reset(void) {
    const uint32_t end  = ck_addr(0) + 4u * CK_WORDS * WG_ENTRIES;
    bool           idle = false;
    for (int k = 0; k < 3 && !idle; k++) idle = dpe_drain();  // PAUSE stays set
+   for (int e = 0; e < WG_ENTRIES; e++) ck_valid(e, 0);
    for (int r = 0; r < WG_ROUTES; r++) {
       if (CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT)) {
          // still valid, encrypt, on entry 0 (no keys: the encryptor drops):
@@ -1210,9 +1247,14 @@ void config_cryptokeys(void) {
           CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, e);
    for (int w = CK_KEYED; w < CK_WORDS; w++) v[w] = 0;
 
-   // Update cryptokeys table entry
+   // Update cryptokeys table entry: valid (#105) cleared for the writes,
+   // set again when it has a key
+   uint32_t keyed = 0;
+   for (int w = 10; w < CK_KEYED; w++) keyed |= v[w];
    if (!dpe_pause()) return;
+   ck_valid((int)e, 0);
    ck_write((int)e, v, reset_cnt ? CK_WORDS : CK_KEYED);
+   if (keyed) ck_valid((int)e, 1);
    dpe_resume();
 
    uart_send("Cryptokey table entry updated.\r\n");
@@ -1227,7 +1269,8 @@ void config_cryptokeys(void) {
 extern "C" void wg_hw_random(uint8_t out[32]) { random_32bytes(out); }  // #2
 
 // Cryptokey table entry n for a new session (in = NULL: cleared), with the
-// DPE paused: MAC, IP and port in natural order, the keys as key_words
+// DPE paused: MAC, IP and port in natural order, the keys as key_words; its
+// valid bit (#105) cleared first, set last with a session
 extern "C" int wg_hw_install(int n, const wg_install_t *in) {
    uint32_t v[CK_WORDS] = {0};  // the counters 0
    int      rc = -1;
@@ -1247,7 +1290,9 @@ extern "C" int wg_hw_install(int n, const wg_install_t *in) {
       key_words(in->recv_key, v + 18);
    }
    if (dpe_pause()) {
+      ck_valid(n, 0);
       ck_write(n, v, CK_WORDS);
+      if (in) ck_valid(n, 1);
       dpe_resume();
       rc = 0;
    }
@@ -2040,6 +2085,15 @@ static void main_work(void) {
          case NET_PROTO_UDP:
             consumed = wg_udp_rx(&eth_packet_rx, debug_enabled);
             break;
+      }
+      // not for us, routed on with TTL 0 or 1 (#93): dropped; an ICMP Time
+      // Exceeded goes back
+      if (!consumed && !reply) {
+         uint8_t te = net_ttl_exceeded(&net_config, &net_icmp_te, &eth_packet_rx, &eth_packet_tx,
+                                       net_ms());
+         consumed = te != 0;
+         reply    = te == 2;
+         if (reply) protocol = NET_PROTO_ICMP;
       }
       // not for us, routed out of a port: the data plane had no MAC for
       // its next hop (#82). Dropped; an ARP request for it goes out

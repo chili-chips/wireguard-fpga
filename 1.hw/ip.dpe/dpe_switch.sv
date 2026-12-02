@@ -77,23 +77,23 @@ module dpe_switch
   import net_pkg::*;
   import lkup_pkg::*;
 (
-    dpe_if.s_axis      inp,
-    dpe_if.m_axis      outp,
-    output logic       idle,
-    input  ipv4_addr_t wg_ip,     // this device's WireGuard address (csr.dpe.wg_ip)
-    input  udp_port_t  wg_port,   // the WireGuard listen port (csr.dpe.wg_port)
+    dpe_if.s_axis        inp,
+    dpe_if.m_axis        outp,
+    output logic         idle,
+    input  ipv4_addr_t   wg_ip,     // this device's WireGuard address (csr.dpe.wg_ip)
+    input  udp_port_t    wg_port,   // the WireGuard listen port (csr.dpe.wg_port)
 
     // the CSR routing_table, neighbor_table and cryptokey_table regfiles
     // (csr.rdl), and the Ethernet ports' MACs (csr.ethernet)
-    input  rt_cfg_t    rt_cfg,
-    output rt_sta_t    rt_sta,
-    input  nb_cfg_t    nb_cfg,
-    output nb_sta_t    nb_sta,
-    input  ck_cfg_t    ck_cfg,
-    output ck_sta_t    ck_sta,
-    input  port_mac_t  port_mac,
-    input  port_ip_t   port_ip,   // and their IPv4 addresses (csr.eth_ip)
-    output drop_t      drop       // the egress lookup dropped a frame, and why (csr.dpe_drops)
+    input  rt_cfg_t      rt_cfg,
+    output rt_sta_t      rt_sta,
+    input  nb_cfg_t      nb_cfg,
+    output nb_sta_t      nb_sta,
+    input  ck_cfg_t      ck_cfg,
+    output ck_sta_t      ck_sta,
+    input  port_mac_t    port_mac,
+    input  port_ip_t     port_ip,   // and their IPv4 addresses (csr.eth_ip)
+    output switch_drop_t drop       // a frame dropped, and why (csr.dpe_drops)
 );
 
   dpe_if disassembled (
@@ -154,6 +154,8 @@ module dpe_switch
   wg_dec_peer_t dec_peer;
   wg_peer_cfg_t enc_peer;
   logic dis_idle, dec_idle, lkup_idle, enc_idle;
+  drop_t lkup_drop;  // the egress lookup dropped a frame, and why
+  logic enc_nosession, dec_nosession;  // the encryptor, the decryptor: no session
 
   dpe_wg_disassembler u_disassembler (
       .idle    (dis_idle),
@@ -166,16 +168,17 @@ module dpe_switch
   );
 
   dpe_wg_decryptor u_decryptor (
-      .inp           (disassembled),
-      .outp          (decrypted),
-      .idle          (dec_idle),
-      .peer_req      (dec_req),
-      .peer_rsp      (dec_peer),
-      .core_key      (dec_key),
-      .core_nonce    (dec_nonce),
-      .to_decrypt    (to_decrypt),
-      .from_decrypt  (from_decrypt),
-      .core_verified (dec_verified)
+      .inp            (disassembled),
+      .outp           (decrypted),
+      .idle           (dec_idle),
+      .drop_nosession (dec_nosession),
+      .peer_req       (dec_req),
+      .peer_rsp       (dec_peer),
+      .core_key       (dec_key),
+      .core_nonce     (dec_nonce),
+      .to_decrypt     (to_decrypt),
+      .from_decrypt   (from_decrypt),
+      .core_verified  (dec_verified)
   );
 
   lkup_egress #(
@@ -190,19 +193,20 @@ module dpe_switch
       .nb_sta   (nb_sta),
       .port_mac (port_mac),
       .port_ip  (port_ip),
-      .drop     (drop)
+      .drop     (lkup_drop)
   );
 
   dpe_wg_encryptor u_encryptor (
-      .inp          (routed),
-      .outp         (outp),
-      .idle         (enc_idle),
-      .peer_req     (enc_req),
-      .peer_rsp     (enc_peer),
-      .core_key     (enc_key),
-      .core_nonce   (enc_nonce),
-      .to_encrypt   (to_encrypt),
-      .from_encrypt (from_encrypt)
+      .inp            (routed),
+      .outp           (outp),
+      .idle           (enc_idle),
+      .drop_nosession (enc_nosession),
+      .peer_req       (enc_req),
+      .peer_rsp       (enc_peer),
+      .core_key       (enc_key),
+      .core_nonce     (enc_nonce),
+      .to_encrypt     (to_encrypt),
+      .from_encrypt   (from_encrypt)
   );
 
   // register slices on the core's streams; tuser and tid carry nothing,
@@ -295,6 +299,7 @@ module dpe_switch
   );
 
   assign idle = dis_idle & dec_idle & lkup_idle & enc_idle;
+  assign drop = '{tx_nosession: enc_nosession, rx_nosession: dec_nosession, lkup: lkup_drop};
 endmodule
 
 // -----------------------------------------------------------------------------

@@ -201,6 +201,11 @@ uint8_t net_nbr_miss(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t*
    if (rx->len < 34 || f[12] != 0x08 || f[13] != 0x00 || (f[14] >> 4) != 4) return 0;
    dst = net_ip_word(f + 30);
    if (net_our_ip(config, dst)) return 0;  // for us
+   // TTL 0 or 1: the data plane sent it here as expired (#93), never as a
+   // neighbor miss (its TTL check comes first). Not answered by
+   // net_ttl_exceeded (a route changed meanwhile, the rate limit): dropped,
+   // no request for its next hop
+   if (f[22] <= 1) return 1;
    // sent to a group (an Ethernet group address, an IPv4 multicast or
    // broadcast one): the data plane hands those to the CPU, no neighbor
    // missed. Dropped, no request
@@ -556,6 +561,73 @@ uint8_t net_process_icmp (net_config_t*     config,
    } else {
       return 0;
    }
+}
+
+/**********************************************************************
+ * ICMP Time Exceeded (#93)
+ **********************************************************************/
+
+// ICMP errors, never answered with another (RFC 1122 3.2.2): destination
+// unreachable, source quench, redirect, time exceeded, parameter problem
+static int icmp_error(uint8_t type) {
+   return type == 3 || type == 4 || type == 5 || type == 11 || type == 12;
+}
+
+uint8_t net_ttl_exceeded(net_config_t* config, net_icmp_te_t* te, eth_raw_packet_t* rx,
+                         eth_raw_packet_t* tx, uint32_t now) {
+   const uint8_t *f = rx->payload, *ip = f + 14;
+   if (rx->len < 34 || f[12] != 0x08 || f[13] != 0x00 || (ip[0] >> 4) != 4 || (ip[0] & 15) < 5 ||
+       ip[8] > 1) {
+      return 0;
+   }
+   uint32_t dst = net_ip_word(ip + 16), src = net_ip_word(ip + 12);
+   // what the data plane routes on with this TTL: not to us, not to a group,
+   // in from a port, a route out of a port or into the tunnel
+   if (net_our_ip(config, dst) || (f[0] & 1) || ip_group(config, dst) || !is_port(rx->src) ||
+       !net_hw_route_on(dst)) {
+      return 0;
+   }
+   // expired: dropped. Answered unless its source is no host's, it is a
+   // later fragment or an ICMP error, or it does not hold what it says
+   uint32_t hl = (uint32_t)(ip[0] & 15) * 4, ip_len = ((uint32_t)ip[2] << 8) | ip[3];
+   uint32_t my = net_port_ip(config, rx->src);
+   if (my == 0 || src == 0 || (f[6] & 1) || ip_group(config, src) || (ip[6] & 0x1F) || ip[7] ||
+       ip_len < hl || ip_len > rx->len - 14u || (ip[9] == 1 && (ip_len == hl || icmp_error(ip[hl])))) {
+      return 1;
+   }
+   if (!bucket_take(&te->bucket, now, NET_ICMP_TE_MS, NET_ICMP_TE_BURST)) {
+      te->limited++;
+      return 1;
+   }
+   // the quote: its IPv4 header and the first 8 bytes after it (or fewer)
+   uint32_t q   = ip_len < hl + 8 ? ip_len : hl + 8;
+   uint32_t len = 20 + 8 + q;  // the IPv4 total length
+   uint8_t *t = tx->payload, *tip = t + 14, *icmp = tip + 20;
+   memset(t, 0, 60);
+   memcpy(t, f + 6, 6);  // to its sender's MAC, from the port's
+   net_port_mac(config, rx->src, t + 6);
+   t[12] = 0x08;
+   tip[0] = 0x45;
+   tip[2] = (uint8_t)(len >> 8);
+   tip[3] = (uint8_t)len;
+   tip[8] = 64;  // TTL
+   tip[9] = 1;   // ICMP
+   net_word_ip(my, tip + 12);  // from the port's address
+   memcpy(tip + 16, ip + 12, 4);
+   uint16_t c = net_calculate_checksum(tip, 20);
+   tip[10] = (uint8_t)(c >> 8);
+   tip[11] = (uint8_t)c;
+   icmp[0] = 11;  // Time Exceeded, code 0: TTL exceeded in transit; 4 bytes unused
+   memcpy(icmp + 8, ip, q);
+   c = net_calculate_checksum(icmp, 8 + q);
+   icmp[2] = (uint8_t)(c >> 8);
+   icmp[3] = (uint8_t)c;
+   tx->dst          = rx->src;
+   tx->bypass_all   = 1;
+   tx->bypass_stage = 0;
+   tx->len          = 14 + len < 60 ? 60 : 14 + len;
+   te->sent++;
+   return 2;
 }
 
 //==========================================================================

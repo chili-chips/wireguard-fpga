@@ -49,9 +49,13 @@
 //   The output goes to output/sys_out.pcap, the tuser and tid of each frame to
 //   output/sys_meta.txt; sys_check.py checks both (see the Makefile).
 //   3. At the end, over the CSR port: the no-key entry's send_cnt counted
-//      its dropped frames.
+//      its dropped frames, and the half-written one's (#105, valid clear).
 //   4. The zero-key entry's replay window: still empty, its frames dropped
-//      before the core.
+//      before the core; the half-written entry's too.
+//   5. The clear race (#105, sys_check.py: clearrace): as entry RACE_E's
+//      frames come in, the bench clears it as the firmware's ck_reset does
+//      without a drain: its valid byte, then all 32 words.
+//   The drop pulses by reason go to output/sys_drops.txt.
 //
 //   PERF (make perf): the throughput. Every frame waits in a FIFO until the
 //   reader is done, then all go back to back, with no stalls (PASS_PCT
@@ -132,7 +136,7 @@ module tb
 
   dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'hACE1)) stall_in (.inp(to_thr), .outp(to_dut));
 
-  drop_t drop;  // the egress lookup dropped a frame, and why
+  switch_drop_t drop;  // the switch dropped a frame, and why
 
   dpe_switch dut (
       .inp    (to_dut),
@@ -151,15 +155,18 @@ module tb
       .drop     (drop)
   );
 
-  // the egress lookup's drops, by reason (csr.dpe_drops): sys_drops.txt at
-  // the end, "l2 pending src own", for sys_check.py
-  int    n_drop[4] = '{0, 0, 0, 0};
+  // the drops, by reason (csr.dpe_drops): sys_drops.txt at the end, "l2
+  // pending src own ttl tx_nosession rx_nosession", for sys_check.py
+  int    n_drop[7] = '{0, 0, 0, 0, 0, 0, 0};
   always @(posedge clk) begin
     if (!rst) begin
-      if (drop.l2) n_drop[0]++;
-      if (drop.pending) n_drop[1]++;
-      if (drop.src) n_drop[2]++;
-      if (drop.own) n_drop[3]++;
+      if (drop.lkup.l2) n_drop[0]++;
+      if (drop.lkup.pending) n_drop[1]++;
+      if (drop.lkup.src) n_drop[2]++;
+      if (drop.lkup.own) n_drop[3]++;
+      if (drop.lkup.ttl) n_drop[4]++;
+      if (drop.tx_nosession) n_drop[5]++;
+      if (drop.rx_nosession) n_drop[6]++;
     end
   end
 
@@ -331,10 +338,10 @@ module tb
   endtask
 
   // cryptokey_table: entry[addr[12:7]], word addr[6:2] (lkup_pkg ck_word_t)
-  task automatic ck_write(int e, ck_word_t w, logic [31:0] data);
+  task automatic ck_write(int e, ck_word_t w, logic [31:0] data, logic [31:0] biten = '1);
     @(negedge clk);
     ck_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'(e), w, 2'b00}),
-               wr_data: data, wr_biten: '1};
+               wr_data: data, wr_biten: biten};
     #3ns;
     if (!ck_sta.wr_ack) begin
       $display("ERROR: cryptokey_table entry %0d word %0d: no wr_ack", e, w);
@@ -371,11 +378,40 @@ module tb
   localparam int ZEROKEY_E = 6;
   logic [31:0] win_w[4];
 
+  // an entry written in part, valid clear (sys_check.py: halfkey): a whole
+  // decrypt key and local_id, the encrypt key zero but one word. Nothing
+  // goes through it: its frames counted in send_cnt, its window kept
+  localparam int HALFKEY_E = 7;
+  localparam logic [63:0] HALFKEY_CNT = 64'd11;
+  localparam int HALFKEY_FRAMES = 2;
+
+  // the entry cleared under its frames (sys_check.py: clearrace), from the
+  // RACE_AT-th frame to it (IPv4 destination 10.5/16) in
+  localparam int RACE_E = 8;
+  localparam int RACE_AT = 3;
+  int race_seen = 0;
+  always @(posedge clk) begin
+    if (!rst && to_dut.tvalid && to_dut.tready && in_beat == 1 &&
+        to_dut.tdata[8*14+:8] == 8'd10 && to_dut.tdata[8*15+:8] == 8'd5) begin
+      race_seen <= race_seen + 1;
+    end
+  end
+  // the firmware's ck_reset when the data plane does not drain: the valid
+  // byte, then every word, in order (lkup_peer_table asserts no key word is
+  // written while valid)
+  initial begin
+    wait (race_seen == RACE_AT);
+    $display("%t clear race: entry %0d cleared under its frames", $time, RACE_E);
+    ck_write(RACE_E, CK_LOCAL_MAC_HI, '0, 32'hFF00_0000);
+    for (int w = 0; w < CK_WORDS; w++) ck_write(RACE_E, ck_word_t'(w), '0);
+  end
+
   // a peer's entry, numbers as the CPU writes them (sys_check.py: PEERS); tag:
-  // its peer tag, the entry its peer's routes point at (local_port[21:16])
+  // its peer tag, the entry its peer's routes point at (local_port[21:16]);
+  // valid: set last, a byte store, as the firmware (#105)
   task automatic peer(int e, logic [47:0] mac, logic [31:0] ip, logic [15:0] port,
                       logic [31:0] local_id, logic [31:0] remote_id, logic [255:0] enc_key,
-                      logic [255:0] dec_key, logic [63:0] send_cnt, int tag);
+                      logic [255:0] dec_key, logic [63:0] send_cnt, int tag, logic valid = 1'b1);
     ck_write(e, CK_LOCAL_MAC_HI, 32'(MAC[47:32]));
     ck_write(e, CK_LOCAL_MAC_LO, MAC[31:0]);
     ck_write(e, CK_LOCAL_IP, WG_IP);
@@ -397,6 +433,7 @@ module tb
     ck_write(e, CK_RECV_CNT_LO, '0);
     ck_write(e, CK_RECV_WIN_HI, '0);
     ck_write(e, CK_RECV_WIN_LO, '0);
+    if (valid) ck_write(e, CK_LOCAL_MAC_HI, 32'h0100_0000, 32'hFF00_0000);
   endtask
 
   initial begin
@@ -419,7 +456,9 @@ module tb
     // 198.51.100/24 through the LAN router 172.16.0.1 (sys_check.py: GW_ROUTES);
     // first match wins, so before 172.16/12 would not matter: no overlap
     route(5, 32'hC633_6400, 32'hFFFF_FF00, 0, 1'b0, DPE_ADDR_ETH_3, 32'hAC10_0001);
-    for (int e = 6; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
+    route(6, 32'h0A04_0000, 32'hFFFF_0000, HALFKEY_E, 1'b1, DPE_ADDR_ETH_2);  // 10.4/16
+    route(7, 32'h0A05_0000, 32'hFFFF_0000, RACE_E, 1'b1, DPE_ADDR_ETH_2);  // 10.5/16
+    for (int e = 8; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
     // the next hops' MACs (sys_check.py: NBRS); 172.16.0.74 shares entry 10
     // with 172.16.0.10, 192.168.1.98 (this device) has none
     neighbor(32'hAC10_000A, 48'h02AA_0000_100A);  // 172.16.0.10, the LAN host
@@ -437,7 +476,7 @@ module tb
          {2{128'h0011_2233_4455_6677_8899_AABB_CCDD_EEFF}},
          {2{128'hA5A5_A5A5_5A5A_5A5A_0F0F_0F0F_F0F0_F0F0}}, 64'd5, 2);
     peer(NOKEY_E, 48'h0200_0000_0033, 32'hC0A8_0133, 16'd51823, 32'h0000_0000, 32'h5555_6666,
-         '0, '0, NOKEY_CNT, NOKEY_E);  // a removed session: keys and local_id zeroed
+         '0, '0, NOKEY_CNT, NOKEY_E, 1'b0);  // a removed session: keys and local_id zeroed
     // the next sessions (#85, sys_check.py: next...): entry 4 of peer 1, entry 5
     // of peer 2, each tagged with its peer's routed entry
     peer(4, 48'h0200_0000_0099, 32'hC0A8_0163, 16'd51821, 32'h5EED_0084, 32'hAABB_0004,
@@ -447,7 +486,12 @@ module tb
          {2{128'h9999_0000_AAAA_BBBB_CCCC_DDDD_EEEE_FFFF}}, {4{64'h0F1E_2D3C_4B5A_6978}},
          64'd0, 2);
     peer(ZEROKEY_E, 48'h0200_0000_0099, 32'hC0A8_0163, 16'd51821, 32'h5EED_0086,
-         32'hAABB_0006, '0, '0, 64'd0, 1);  // a local_id written, no keys
+         32'hAABB_0006, '0, '0, 64'd0, 1);  // a local_id written, no keys (valid: the backstop)
+    peer(HALFKEY_E, 48'h0200_0000_0055, 32'hC0A8_0137, 16'd51825, 32'h5EED_0087,
+         32'hAABB_0007, 256'h00C0_FFEE, {4{64'h2468_ACE0_1357_9BDF}}, HALFKEY_CNT, HALFKEY_E,
+         1'b0);  // half written: valid clear
+    peer(RACE_E, 48'h0200_0000_0088, 32'hC0A8_0158, 16'd51828, 32'h5EED_0088, 32'hAABB_0008,
+         {4{64'h8877_6655_4433_2211}}, {4{64'h1122_3344_5566_7788}}, 64'd100, RACE_E);
 
     // 2. the frames
     @(negedge clk);
@@ -462,7 +506,8 @@ module tb
     $fclose(meta_fd);
     begin
       automatic int drops_fd = $fopen("sys_drops.txt", "w");
-      $fwrite(drops_fd, "%0d %0d %0d %0d\n", n_drop[0], n_drop[1], n_drop[2], n_drop[3]);
+      $fwrite(drops_fd, "%0d %0d %0d %0d %0d %0d %0d\n", n_drop[0], n_drop[1], n_drop[2],
+              n_drop[3], n_drop[4], n_drop[5], n_drop[6]);
       $fclose(drops_fd);
     end
     $display("outp holds: %0d; the core's decrypt output waited %0d clocks in them", holds,
@@ -495,6 +540,27 @@ module tb
       end
       else begin
         $display("zero-key entry %0d: window unchanged, its frames dropped", ZEROKEY_E);
+      end
+      ck_read(HALFKEY_E, CK_SEND_CNT_HI, cnt_hi);
+      ck_read(HALFKEY_E, CK_SEND_CNT_LO, cnt_lo);
+      ck_read(HALFKEY_E, CK_RECV_CNT_HI, win_w[0]);
+      ck_read(HALFKEY_E, CK_RECV_CNT_LO, win_w[1]);
+      ck_read(HALFKEY_E, CK_RECV_WIN_HI, win_w[2]);
+      ck_read(HALFKEY_E, CK_RECV_WIN_LO, win_w[3]);
+      if ({cnt_hi, cnt_lo} != HALFKEY_CNT + 64'(HALFKEY_FRAMES) ||
+          {win_w[0], win_w[1], win_w[2], win_w[3]} != '0) begin
+        $display("RESULT: FAIL (half-written entry %0d: send_cnt %0d, want %0d; window %h, want 0)",
+                 HALFKEY_E, {cnt_hi, cnt_lo}, HALFKEY_CNT + 64'(HALFKEY_FRAMES),
+                 {win_w[0], win_w[1], win_w[2], win_w[3]});
+      end
+      else begin
+        $display("half-written entry %0d (valid clear): its %0d frames counted, window unchanged",
+                 HALFKEY_E, HALFKEY_FRAMES);
+      end
+      ck_read(RACE_E, CK_LOCAL_MAC_HI, win_w[0]);
+      if (race_seen == 0 || win_w[0] != '0) begin
+        $display("RESULT: FAIL (clear race: %0d frames seen, entry %0d word 0 %h)", race_seen,
+                 RACE_E, win_w[0]);
       end
     end
     if (errors != 0) $display("RESULT: FAIL (%0d CSR errors)", errors);

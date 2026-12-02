@@ -11,7 +11,12 @@
 //   output to a pcap. Every link stalls (dpe_tb_throttle). One bit of frame
 //   CORRUPT_FRAME's ciphertext is flipped on the way: the decryptor must
 //   drop that frame (its tag fails) and give back all others.
-//   ../wg_check.py checks the output (see the Makefile).
+//   ../wg_check.py checks the output (see the Makefile). Then no session
+//   (#105): the first REPLAY_FRAMES WireGuard frames again, on an entry
+//   whose valid bit is clear (its key set), then on one whose key is all
+//   zero (valid set: the backstop). Each must be dropped before the core
+//   (nothing out, nothing fed), its window not written back, and pulse
+//   drop_nosession; the bench prints RESULT: FAIL if not.
 //==========================================================================
 
 module tb
@@ -37,6 +42,7 @@ module tb
 
   // The peer's routing-table entry; MAC, IP and port in bus byte order
   localparam wg_peer_cfg_t PEER = '{
+      valid: 1'b1,
       local_mac: 48'hAABBCCDDEEFF,
       local_ip: 32'h0100A8C0,  // 192.168.0.1
       local_port: 16'h6DCA,
@@ -50,7 +56,12 @@ module tb
   // the decryptor's view of it: its tag (no lookup after it here), the key,
   // and an empty replay window (the bench writes nothing back, so every
   // counter passes)
-  localparam wg_dec_peer_t DEC_PEER = '{peer: '0, key: PEER.key, recv_cnt: '0, recv_win: '0};
+  localparam wg_dec_peer_t DEC_PEER = '{
+      valid: 1'b1, peer: '0, key: PEER.key, recv_cnt: '0, recv_win: '0
+  };
+  wg_dec_peer_t dec_peer;  // DEC_PEER, then for the replays without a session
+  wg_dec_req_t  dec_req;
+  logic         drop_nosession;
 
   // LOOPBACK 1: the plaintext through dpe_wg_encryptor; 0: the WireGuard
   // frames ../wg_check.py builds (RFC 8439), so the decryptor is checked
@@ -77,6 +88,7 @@ module tb
         .inp          (to_enc),
         .outp         (from_enc),
         .idle         (enc_idle),
+        .drop_nosession (  /*LINT:OK*/),  // no session here
         .peer_req     (),
         .peer_rsp     (PEER),
         .core_key     (enc_key),
@@ -129,13 +141,37 @@ module tb
       end
     end
   end
-  assign to_dec.tvalid  = wire_in.tvalid;
-  assign wire_in.tready = to_dec.tready;
-  assign to_dec.tdata   = wire_in.tdata ^ dpe_data_t'(link_frame == CORRUPT_FRAME &&
-                                                      link_beat == CORRUPT_BEAT);
-  assign to_dec.tkeep   = wire_in.tkeep;
-  assign to_dec.tlast   = wire_in.tlast;
-  assign to_dec.tuser   = wire_in.tuser;
+  // the replays: the first REPLAY_FRAMES frames into the decryptor, kept
+  // as they went in, then sent again in place of the link's
+  localparam int REPLAY_FRAMES = 2;
+  localparam int REPLAY_BEATS = 256;
+  typedef struct packed {
+    dpe_data_t data;
+    dpe_keep_t keep;
+    logic      last;
+  } cap_beat_t;
+  cap_beat_t cap[REPLAY_BEATS];
+  int cap_n = 0, cap_frames = 0;
+  logic replay = 1'b0;  // the bench drives to_dec
+  logic rp_valid = 1'b0;
+  cap_beat_t rp_beat;
+
+  always_ff @(posedge clk) begin
+    if (!replay && to_dec.tvalid && to_dec.tready && cap_frames < REPLAY_FRAMES &&
+        cap_n < REPLAY_BEATS) begin
+      cap[cap_n] <= '{data: to_dec.tdata, keep: to_dec.tkeep, last: to_dec.tlast};
+      cap_n <= cap_n + 1;
+      if (to_dec.tlast) cap_frames <= cap_frames + 1;
+    end
+  end
+
+  assign to_dec.tvalid  = replay ? rp_valid : wire_in.tvalid;
+  assign wire_in.tready = ~replay & to_dec.tready;
+  assign to_dec.tdata   = replay ? rp_beat.data : wire_in.tdata ^ dpe_data_t'(
+      link_frame == CORRUPT_FRAME && link_beat == CORRUPT_BEAT);
+  assign to_dec.tkeep   = replay ? rp_beat.keep : wire_in.tkeep;
+  assign to_dec.tlast   = replay ? rp_beat.last : wire_in.tlast;
+  assign to_dec.tuser   = wire_in.tuser;  // the PCAP reader's (and the encryptor's), constant
   assign to_dec.tid     = wire_in.tid;
 
   // the core: standalone decrypt (in the SoC, dpe_switch's shared one)
@@ -149,8 +185,9 @@ module tb
       .inp           (to_dec),
       .outp          (from_dec),
       .idle          (dec_idle),
-      .peer_req      (),
-      .peer_rsp      (DEC_PEER),
+      .drop_nosession (drop_nosession),
+      .peer_req      (dec_req),
+      .peer_rsp      (dec_peer),
       .core_key      (core_key),
       .core_nonce    (core_nonce),
       .to_decrypt    (to_core),
@@ -196,8 +233,33 @@ module tb
     end
   end
 
+  // the replays: what comes out, what reaches the core, what is written back
+  int out_frames = 0, fed = 0, drops = 0, wbs = 0;
+  always_ff @(posedge clk) begin
+    if (replay) begin
+      if (from_dec.tvalid && from_dec.tready && from_dec.tlast) out_frames <= out_frames + 1;
+      if (to_core.tvalid && to_core.tready) fed <= fed + 1;
+      if (drop_nosession) drops <= drops + 1;
+      if (dec_req.update_recv) wbs <= wbs + 1;
+    end
+  end
+
+  task automatic replay_frames();
+    for (int k = 0; k < cap_n; k++) begin
+      @(negedge clk);
+      rp_valid = 1'b1;
+      rp_beat  = cap[k];
+      do @(posedge clk); while (!to_dec.tready);
+    end
+    @(negedge clk);
+    rp_valid = 1'b0;
+    repeat (16) @(negedge clk);
+    while (!dec_idle) @(negedge clk);
+  endtask
+
   // done: all frames read, both blocks idle, and nothing on the links
   initial begin
+    dec_peer = DEC_PEER;
     rst = 1'b1;
     @(negedge clk);
     rst = 1'b0;
@@ -205,6 +267,22 @@ module tb
     do begin
       repeat (64) @(negedge clk);
     end while (!enc_idle || !dec_idle || to_dec.tvalid || from_enc.tvalid || to_pcap.tvalid);
+    // no session: valid clear (the key still set), then the key all zero
+    replay = 1'b1;
+    dec_peer.valid = 1'b0;
+    replay_frames();
+    dec_peer.valid = 1'b1;
+    dec_peer.key = '0;
+    replay_frames();
+    if (cap_frames != REPLAY_FRAMES || out_frames != 0 || fed != 0 ||
+        drops != 2 * REPLAY_FRAMES || wbs != 0) begin
+      $display("RESULT: FAIL (no session: %0d frames replayed, %0d out, %0d beats fed, %0d drop pulses, %0d window write-backs)",
+               cap_frames, out_frames, fed, drops, wbs);
+    end
+    else begin
+      $display("no session: %0d frames each with valid clear and with a zero key: dropped, window kept",
+               REPLAY_FRAMES);
+    end
     repeat (2) @(negedge clk);
     $finish;
   end

@@ -18,8 +18,16 @@
 //     (wg_dec_peer_t), valid from the 2nd clock after dec_req.idx;
 //     it writes the window back (dec_req.update_recv, for entry dec_req.idx)
 //   - the disassembler: local_id, combinationally: rcv_rsp.idx is the receiver
-//     index's low 6 bits (the entry), rcv_rsp.match whether that entry's
-//     local_id is the whole receiver index (never for index 0)
+//     index's low 6 bits (the entry), rcv_rsp.match whether that entry is
+//     valid and its local_id is the whole receiver index (never for index 0)
+//  The valid bit (lkup_pkg CK_VALID_BIT, #105) is a bit of word 0's byte 3
+//  RAM, read for all three: wg_peer_cfg_t.valid, wg_dec_peer_t.valid (in
+//  the same registered read as the keys) and rcv_rsp.match. The table starts
+//  zero (the RAMs' initial value: FPGA configuration, and simulation), so
+//  every entry starts invalid; a reset keeps it, the firmware clears it at
+//  boot. The firmware clears valid before it writes a key word and sets it
+//  last, so a packet that sees valid set sees a whole key, with or without
+//  a drain (a SIM_ONLY assertion checks that order).
 //  The CPU writes every word, byte by byte (byte enables), and reads it back
 //  one clock after its request. The write-backs (send_cnt; recv_cnt and
 //  recv_win) go in at once; a CPU write to one of their words in the
@@ -133,6 +141,15 @@ module lkup_peer_table
       else begin
         $error("lkup_peer_table: a CSR request in a posted write's clock");
       end
+      // the firmware's order (#105): a key word is written only while its
+      // entry's valid bit is clear, so no packet sees half a key
+      assert (!(csr_wr & (csr_word >= CK_WORD_W'(CK_ENC_KEY_0)) &
+                (csr_word < CK_WORD_W'(CK_SEND_CNT_HI)) &
+                cpu_rd[CK_LOCAL_MAC_HI][CK_VALID_BIT]))
+      else begin
+        $error("lkup_peer_table: key word %0d of entry %0d written while it is valid", csr_word,
+               csr_entry);
+      end
     end
   end
 `endif
@@ -141,6 +158,13 @@ module lkup_peer_table
   logic [7:0] tag_rd;
   logic [1:0] NC_tag_hi;  // reserved bits 23:22
   assign      NC_tag_hi = tag_rd[7:CK_ENTRY_W];
+
+  // the valid bit's byte (word CK_LOCAL_MAC_HI, byte CK_VALID_BIT / 8) at the
+  // decryptor's and the disassembler's entries (the encryptor reads it in
+  // dp_rd); its other bits are reserved
+  logic [7:0] valid_dec_rd, valid_rcv_rd;
+  logic [2*(7-CK_VALID_BIT%8)-1:0] NC_valid_hi;
+  assign NC_valid_hi = {valid_dec_rd[7:CK_VALID_BIT%8+1], valid_rcv_rd[7:CK_VALID_BIT%8+1]};
 
   for (genvar w = 0; w < CK_WORDS; w++) begin : g_word
     entry_t rd_e;  // its data-plane reader's entry
@@ -196,9 +220,11 @@ module lkup_peer_table
     end
 
     // a RAM per byte, written when its byte enable is set (the CPU writes
-    // bytes, halves and words: bit 8b of wr_biten stands for byte b)
+    // bytes, halves and words: bit 8b of wr_biten stands for byte b). Its
+    // initial value, zero (the LUTRAM's INIT), makes every entry start
+    // invalid (CK_VALID_BIT), in the FPGA as in simulation
     for (genvar b = 0; b < 4; b++) begin : g_byte
-      logic [7:0] mem[CK_ENTRIES];
+      logic [7:0] mem[CK_ENTRIES] = '{default: 8'h00};
       always_ff @(posedge clk) begin
         if (dp_we) begin
           mem[wb_e] <= dp_wdata[8*b+:8];
@@ -216,6 +242,10 @@ module lkup_peer_table
       assign cpu_rd[w][8*b+:8] = mem[csr_entry];
       if ((w == int'(CK_LOCAL_PORT)) && (b == CK_TAG_LSB / 8)) begin : g_tag
         assign tag_rd = mem[dec_e];
+      end
+      if ((w == int'(CK_LOCAL_MAC_HI)) && (b == CK_VALID_BIT / 8)) begin : g_valid
+        assign valid_dec_rd = mem[dec_e];
+        assign valid_rcv_rd = mem[rcv_e];
       end
     end
   end
@@ -249,6 +279,7 @@ module lkup_peer_table
   // the encryptor's and the decryptor's entry, a clock after their index
   always_ff @(posedge clk) begin
     enc_peer <= '{
+        valid: dp_rd[CK_LOCAL_MAC_HI][CK_VALID_BIT],
         local_mac: bswap48({dp_rd[CK_LOCAL_MAC_HI][15:0], dp_rd[CK_LOCAL_MAC_LO]}),
         local_ip: bswap32(dp_rd[CK_LOCAL_IP]),
         local_port: bswap16(dp_rd[CK_LOCAL_PORT][15:0]),
@@ -260,6 +291,7 @@ module lkup_peer_table
         send_cnt: {dp_rd[CK_SEND_CNT_HI], dp_rd[CK_SEND_CNT_LO]}
     };
     dec_peer <= '{
+        valid: valid_dec_rd[CK_VALID_BIT%8],
         peer: dpe_peer_idx_t'(tag_rd[CK_ENTRY_W-1:0]),
         key: dec_key,
         recv_cnt: {dp_rd[CK_RECV_CNT_HI], dp_rd[CK_RECV_CNT_LO]},
@@ -267,13 +299,14 @@ module lkup_peer_table
     };
   end
 
-  // the disassembler: the entry from the receiver index, checked in full. An
-  // unwritten or cleared entry holds local_id 0 (and an all-zero key), and
-  // entry 0 is never used: a receiver index of 0 never matches. The firmware's
-  // indices carry their entry (1 to 63) in the low bits, so are never 0
+  // the disassembler: the entry from the receiver index, checked in full,
+  // and valid. An unwritten or cleared entry holds local_id 0 (and an
+  // all-zero key, valid clear), and entry 0 is never used: a receiver index
+  // of 0 never matches. The firmware's indices carry their entry (1 to 63)
+  // in the low bits, so are never 0
   assign rcv_rsp = '{
           idx: dpe_peer_idx_t'(rcv_e),
-          match: (dp_rd[CK_LOCAL_ID] == rcv) & (rcv != '0)
+          match: valid_rcv_rd[CK_VALID_BIT%8] & (dp_rd[CK_LOCAL_ID] == rcv) & (rcv != '0)
       };
 
 endmodule

@@ -230,6 +230,7 @@ int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
 }
 int      net_hw_route(uint32_t dst, uint32_t *nh, uint8_t *port) { (void)dst; (void)nh; (void)port; return 0; }
 int      net_hw_gateway(uint32_t ip) { (void)ip; return 0; }
+int      net_hw_route_on(uint32_t dst) { (void)dst; return 0; }
 uint32_t eth_send_packet(eth_raw_packet_t *p) { (void)p; return 0; }
 uint32_t eth_receive_packet(eth_raw_packet_t *p) { (void)p; return 0; }
 
