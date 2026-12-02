@@ -187,8 +187,9 @@ section built around the same kind of diagram:
 
 ## Setup and options
 
-Run commands from `3.build/pypeline_build`. Use Python 3 with `cryptography`
-for reference checks, and a PypelineC checkout with its dependencies installed.
+Run commands from `3.build/pypeline_build`. Use Python 3.10 or newer (PypelineC's
+minimum) with `cryptography` for reference checks, and a PypelineC checkout with its
+dependencies installed.
 Vivado is needed for hardware synthesis; 2019.2, 2026.1 and 2026.2 work.
 PipelineC runs `vivado` from `PATH`, else from `$XILINX_VIVADO`, else from its
 built-in default install path. Generated-VHDL simulation uses GHDL and cocotb,
@@ -670,7 +671,7 @@ Issues filed upstream from this design, open and closed.
 | PipelineC | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | Feature: unique module names per top. The standalone encrypt and decrypt netlists share 419 module names, so Verilator needs `-Wno-MODDUP` and keeps one body of each. | `build.py --enc` and `--dec` pass `--module_prefix enc_` and `dec_`. | fixed in 4e7a7ced (`--module_prefix`), closed; the standalone `soc/` cores rebuilt with it 2026-11-23 for the block benches, which no longer need `-Wno-MODDUP` (65.6 MHz on Vivado 2026.2: simulation only, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)). The SoC uses the shared core, `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` (2026-11-24). |
 | PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | Workaround in PipelineC `5b816e9d`. | fixed (99e5e018) |
 | PipelineC | [PipelineC#398](https://github.com/JulianKemmerer/PipelineC/issues/398) ([#42](https://github.com/chili-chips/wireguard-fpga/issues/42)) | Feature: prove the generated HDL equal to the Python source by formal equivalence (LEQ): an unpipelined reference HDL from the same source, a latency-shifted miter, Yosys or SymbiYosys. | Simulation only; our RTL LEQ, `3.build/hw_build.openXC7/run-leq.sh`, is the example. | open |
-| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | Run `pypelinec` on Python 3.12, as CI does. | open |
+| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed with the PipelineC that [`pipelinec.ref`](pipelinec.ref) names; with an older one, run `pypelinec` on Python 3.12. | fixed in 52ece57c |
 
 ## Appendix: Vivado 2026.1 profile comparison
 
