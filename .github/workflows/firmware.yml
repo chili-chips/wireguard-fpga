@@ -1,0 +1,112 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Firmware gate (2.sw):
+#   - build the firmware as shipped (3.build/MakefileSW, -Os) with the xPack
+#     riscv-none-elf-gcc the project uses; it must fit IMEM/DMEM (the link
+#     fails if not) and equal the committed images (sw_build/main.bin,
+#     imem.INIT.vh) byte for byte: the build is reproducible, so a
+#     difference is a stale image
+#   - check-image-secrets.sh: no key in the shipped image (#4)
+#   - build at -O1 and -O2 too (scratch folder, IMEM 1 MB): code that works
+#     at one optimisation level only; sizes in the log, they need not fit
+#   - the host test suites (2.sw/tests/*), without sanitizers and with
+#     ASan + UBSan, every finding fatal
+
+name: firmware
+
+on:
+  push:
+  pull_request:
+
+env:
+  XPACK_VERSION: 15.2.0-1
+  XPACK_SHA256: aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758
+  HOST_TESTS: config console cookie flash network noise rng rtc wg_session
+
+jobs:
+  firmware:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install Python packages (test references)
+        run: python -m pip install -q cryptography==46.0.5
+
+      - name: Cache xPack riscv-none-elf-gcc
+        id: xpack-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/xpack-riscv-none-elf-gcc-${{ env.XPACK_VERSION }}
+          key: xpack-riscv-${{ runner.os }}-${{ env.XPACK_VERSION }}
+
+      - name: Install xPack riscv-none-elf-gcc ${{ env.XPACK_VERSION }}
+        if: steps.xpack-cache.outputs.cache-hit != 'true'
+        run: |
+          f=xpack-riscv-none-elf-gcc-$XPACK_VERSION-linux-x64.tar.gz
+          curl -sSfL -o "$RUNNER_TEMP/$f" \
+            "https://github.com/xpack-dev-tools/riscv-none-elf-gcc-xpack/releases/download/v$XPACK_VERSION/$f"
+          echo "$XPACK_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$HOME"
+
+      - name: Toolchain on PATH
+        run: echo "$HOME/xpack-riscv-none-elf-gcc-$XPACK_VERSION/bin" >> "$GITHUB_PATH"
+
+      - name: Tool versions
+        run: |
+          riscv-none-elf-gcc --version | head -1
+          gcc --version | head -1
+          python3 --version
+
+      - name: Build the firmware as shipped (-Os)
+        run: |
+          make -C 3.build -f MakefileSW CROSS=riscv-none-elf- sw_all
+          riscv-none-elf-size 3.build/sw_build/main.elf
+
+      - name: Committed images are up to date
+        run: |
+          git diff --stat --exit-code -- 3.build/sw_build/main.bin 3.build/sw_build/imem.INIT.vh ||
+            { echo "::error::stale firmware image: rebuild (MakefileSW sw_all) and commit it"; exit 1; }
+
+      - name: check-image-secrets
+        run: CROSS=riscv-none-elf- bash 3.build/check-image-secrets.sh
+
+      - name: Build at -O1 and -O2 (scratch, IMEM 1 MB)
+        if: ${{ !cancelled() }}
+        run: |
+          for o in -O1 -O2; do
+            d=$RUNNER_TEMP/sw$o
+            mkdir -p "$d"
+            make -s -C 3.build -f MakefileSW CROSS=riscv-none-elf- OPT=$o SW_BLD="$d" \
+              IMEM_BYTES=1048576 sw_elf
+            echo "$o:"
+            riscv-none-elf-size "$d/main.elf"
+          done
+
+      - name: Host tests
+        if: ${{ !cancelled() }}
+        run: |
+          fail=
+          for t in $HOST_TESTS; do
+            make -s -C "2.sw/tests/$t" clean
+            make -C "2.sw/tests/$t" SANITIZE= test || fail="$fail $t"
+          done
+          [ -z "$fail" ] || { echo "::error::host tests failed:$fail"; exit 1; }
+
+      - name: Host tests (ASan + UBSan)
+        if: ${{ !cancelled() }}
+        run: |
+          # ASan on Ubuntu 24.04 runners: less mmap randomisation, or it can crash at start
+          sudo sysctl -w vm.mmap_rnd_bits=28
+          fail=
+          for t in $HOST_TESTS; do
+            make -s -C "2.sw/tests/$t" clean
+            make -C "2.sw/tests/$t" \
+              SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all" test || fail="$fail $t"
+          done
+          [ -z "$fail" ] || { echo "::error::host tests failed:$fail"; exit 1; }

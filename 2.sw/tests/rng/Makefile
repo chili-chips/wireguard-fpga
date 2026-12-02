@@ -9,8 +9,9 @@
 APP    = ../../app
 OUT    = build
 CC     = gcc
+SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
 CFLAGS = -O1 -g -Wall -Wextra -DVPROC -DRANDOM_HW_EXTERNAL -DRANDOM_RESEED_INTERVAL=4 \
-         -fsanitize=address,undefined -I$(APP)
+         $(SANITIZE) -I$(APP)
 LIB    = $(addprefix $(APP)/,random.c blake2s.c chacha20.c string_bare.c)
 
 .PHONY: all test clean

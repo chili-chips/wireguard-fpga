@@ -21,6 +21,7 @@ SPDX-License-Identifier: BSD-3-Clause
 [![JanusHDL:WIP](https://badgen.net/badge/JanusHDL/WIP/orange)](https://que.no/janushdl/)
 [![Lint](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/run-lint?label=Lint)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/verible?label=Verible)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/verible.yml)
+[![Firmware](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/firmware?label=Firmware)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/firmware.yml)
 [![openXC7:Pass (DUMMY switch)](https://badgen.net/badge/openXC7/Pass/green)](3.build/README.md#hw-compilation---openxc7 "Pass with the DUMMY switch on v1.0.0; the real switch does not route yet (#68)")
 
 # Wireguard FPGA

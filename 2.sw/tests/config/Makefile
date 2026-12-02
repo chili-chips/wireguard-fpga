@@ -19,7 +19,8 @@
 APP    = ../../app
 OUT    = build
 CC     = gcc
-CFLAGS = -O1 -g -Wall -Wextra -DVPROC -fsanitize=address,undefined -I. -I$(APP)
+SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
+CFLAGS = -O1 -g -Wall -Wextra -DVPROC $(SANITIZE) -I. -I$(APP)
 LIB    = $(addprefix $(APP)/,config.c rtc.c wg_session.c noise.c cookie.c xchacha20poly1305.c \
            blake2s.c hkdf.c curve25519.c x25519.c chacha20poly1305.c chacha20.c poly1305.c \
            string_bare.c network.c)

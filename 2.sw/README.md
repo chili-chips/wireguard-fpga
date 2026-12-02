@@ -390,12 +390,14 @@ The CPU runs from block RAM: IMEM (code and constants, the initial `.data`) and 
 
 | | Size | RAMB36 | Used (2026-12) |
 |---|---|---|---|
-| IMEM | 96 KiB | 24 | 84,656 B (86%) |
+| IMEM | 96 KiB | 24 | 84,728 B (86%) |
 | DMEM | 48 KiB | 12 | 41,940 B with the stack (85%) |
 
 The two were 64 KiB each until the code outgrew its half (#82 took it to 94%), then 72 and 56 KiB, then 80 and 48 KiB, then 96 and 48 KiB for #4 (the configuration in flash, about 10 KB of code with its CLI): 144 KiB, 36 RAMB36. Code is the tighter one.
 
 The deepest call path takes 2,736 B of the 4 KiB stack (each function's frame along its calls, from the disassembly): a `config cryptokeys` prompt waiting in `ask()` while `main_work` answers a handshake (X25519). Before `ask()` ran the main loop's work ([Console](#console)): 2,144 B. `save` takes about 0.9 KB (its 256-byte page buffer included), `show config` 0.7 KB. Measured on the RTL CPU in the co-simulation (the lowest `sp`, 2026-12): 1,088 B in the reboot test (the boots, `config cryptokeys`, `config routes`, `config network`, `save`, `erase config`), 1,008 B with the full saved configuration (its boot, `wg show` of 63 peers); the handshake paths above do not run there (no X25519 on the RTL CPU). DMEM has 7,244 B free beside the 4 KiB stack.
+
+**CI** ([`firmware.yml`](../.github/workflows/firmware.yml)): builds the firmware as shipped (xPack `riscv-none-elf-gcc` 15.2.0-1, `-Os`) and fails if `main.bin` or `imem.INIT.vh` differ from the committed ones (the build is reproducible, so a difference means a stale image); runs `check-image-secrets.sh`; builds at `-O1` and `-O2` too (`MakefileSW OPT=-O2 IMEM_BYTES=1048576 SW_BLD=<scratch> sw_elf`: 102 KB, 117 KB, sizes only); runs the host tests in `tests/*` without sanitizers (`make test SANITIZE=`) and with ASan + UBSan, every finding fatal.
 
 ## Ports, ARP and the neighbor table
 Each Ethernet port is an interface of its own, as on a router: its own IPv4 address and subnet, and its own MAC (`config network`; `net_config_t`).

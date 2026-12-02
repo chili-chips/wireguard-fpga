@@ -27,7 +27,8 @@
 APP    = ../../app
 OUT    = build
 CC     = gcc
-CFLAGS = -O1 -g -Wall -Wextra -fsanitize=address,undefined -I. -I$(APP)
+SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
+CFLAGS = -O1 -g -Wall -Wextra $(SANITIZE) -I. -I$(APP)
 # a csr.rtc access: CSR_REG32(rtc.sec_lo), CSR_GET (rtc.nsec, ...)
 RTC_CSR = CSR_[A-Z0-9_]*[[:space:]]*\([[:space:]]*rtc[.[]
 

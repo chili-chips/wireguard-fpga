@@ -27,7 +27,9 @@ SW_BLD  := $(BLD_DIR)/sw_build
 #   For more, see: 0.doc/1.README.Tool-Installs.txt
 #=============================================================
 CROSS ?= riscv64-unknown-elf-
-CFLAGS = -Os -std=c++11 -DTCM=1 -DHARVARD=1 -DUART_TEST
+# OPT: the optimisation level (CI also builds -O1, -O2 into a scratch SW_BLD)
+OPT    ?= -Os
+CFLAGS  = $(OPT) -std=c++11 -DTCM=1 -DHARVARD=1 -DUART_TEST
 
 # The CPU's memory sizes (bytes), from the one place they are set: soc_pkg.sv
 # (IMEM_BYTES, DMEM_BYTES, e.g. "72 * 1024"), for the linker script

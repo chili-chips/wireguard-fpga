@@ -10,7 +10,8 @@
 APP    = ../../app
 OUT    = build
 CC     = gcc
-CFLAGS = -O1 -g -Wall -Wextra -fsanitize=address,undefined -I. -I$(APP)
+SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
+CFLAGS = -O1 -g -Wall -Wextra $(SANITIZE) -I. -I$(APP)
 LIB    = $(APP)/network.c $(APP)/string_bare.c
 
 .PHONY: all test clean

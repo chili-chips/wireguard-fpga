@@ -11,7 +11,8 @@
 APP    = ../../app
 OUT    = build
 CC     = gcc
-CFLAGS = -O1 -g -Wall -Wextra -fsanitize=address,undefined -I. -I$(APP)
+SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
+CFLAGS = -O1 -g -Wall -Wextra $(SANITIZE) -I. -I$(APP)
 
 .PHONY: all test clean
 all: test
