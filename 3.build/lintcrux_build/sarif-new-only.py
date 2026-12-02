@@ -54,6 +54,12 @@ for run in sarif['runs']:
     run['results'] = new
     kept += len(new)
 
+# A clean LintCrux run writes "runs": []; code scanning refuses a SARIF with no
+# run ("1 item required"), so the upload failed exactly when all was clean.
+# One empty run uploads fine and closes the alerts of earlier runs
+if not sarif.get('runs'):
+    sarif['runs'] = [{'tool': {'driver': {'name': 'LintCrux'}}, 'results': []}]
+
 json.dump(sarif, open(sarif_out, 'w'), indent=2)
 print('sarif-new-only.py: %d of %d findings are new' % (kept, total))
 
