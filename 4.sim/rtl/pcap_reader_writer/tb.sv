@@ -42,13 +42,15 @@
 
 `define NULL 0
 
-module tb;
+module tb
+   import dpe_pkg::*;
+;
    // Inputs
    logic clk;
    logic rst;
    logic pcapfinished;
 
-   dpe_if stream(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) stream(.clk(clk), .rst(rst));
 
    dpe_pcapreader #(
       .PCAP_FILENAME("../test1.pcap")

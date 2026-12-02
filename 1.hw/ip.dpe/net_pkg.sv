@@ -10,7 +10,7 @@
 //   and the WireGuard data message (transport data, type 4). Header sizes,
 //   field offsets in the frame, protocol constants, and the byte order.
 //
-//   Byte order, in one place. dpe_if carries a frame little-endian: frame
+//   Byte order, in one place. The DPE stream carries a frame little-endian: frame
 //   byte k is in beat k / BEAT_BYTES, at tdata[8*(k % BEAT_BYTES) +: 8].
 //   Ethernet, IPv4 and UDP fields are big-endian (network order), WireGuard
 //   fields little-endian: be16()/be32() and le32()/le64() read a field
@@ -23,7 +23,7 @@
 package net_pkg;
   import dpe_pkg::*;
 
-  localparam int BEAT_BYTES = DPE_DATA_BYTES;  // dpe_if tdata: 128 bits
+  localparam int BEAT_BYTES = DPE_DATA_BYTES;  // DPE tdata: 128 bits
   typedef dpe_data_t beat_t;
 
   //------------------------------------------------------------------
@@ -164,7 +164,7 @@ package net_pkg;
   // pulses once a packet). The answer is the peer's wg_peer_cfg_t, from the
   // 2nd clock after idx
   typedef struct packed {
-    dpe_peer_idx_t idx;              // [72:65]
+    dpe_peer_idx_t idx;              // [70:65]
     wg_counter_t   new_send_cnt;     // [64:1]
     logic          update_send_cnt;  // [0]
   } peer_req_t;
@@ -181,8 +181,8 @@ package net_pkg;
   // tag (the entry its routes point at: the packet's tid out), its key and
   // its replay window, from the 2nd clock after wg_dec_req_t.idx
   typedef struct packed {
-    logic           valid;     // [392]
-    dpe_peer_idx_t  peer;      // [391:384]
+    logic           valid;     // [390]
+    dpe_peer_idx_t  peer;      // [389:384]
     wg_key_t        key;       // [383:128]
     wg_counter_t    recv_cnt;  // [127:64]
     wg_replay_win_t recv_win;  // [63:0]
@@ -192,7 +192,7 @@ package net_pkg;
   // window to write back (update_recv pulses once a packet, when its tag
   // checked out)
   typedef struct packed {
-    dpe_peer_idx_t  idx;           // [136:129]
+    dpe_peer_idx_t  idx;           // [134:129]
     wg_counter_t    new_recv_cnt;  // [128:65]
     wg_replay_win_t new_recv_win;  // [64:1]
     logic           update_recv;   // [0]
@@ -201,7 +201,7 @@ package net_pkg;
   // the peer table's answer to a receiver index, combinationally: its peer,
   // and whether the index is known
   typedef struct packed {
-    dpe_peer_idx_t idx;    // [8:1]
+    dpe_peer_idx_t idx;    // [6:1]
     logic          match;  // [0]
   } rcv_rsp_t;
 

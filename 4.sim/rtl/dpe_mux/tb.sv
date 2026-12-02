@@ -50,8 +50,8 @@ module tb;
     logic pause;
     logic out_ready;  // tready of to_dpe
 
-    dpe_if from_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
-    dpe_if to_dpe(.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dpe(.clk(clk), .rst(rst));
 
     // One test packet per input port. The multiplexer passes dst through
     // and sets tuser_src to the input port.
@@ -99,8 +99,8 @@ module tb;
     // Sources and the sink
     // tid: the CPU's passes (#97: the peer of an echo reply), an Ethernet
     // port's does not
-    dpe_tb_src #(.SRC(DPE_ADDR_CPU), .TID(8'h2A))   src_cpu   (.outp(from_port[0]));
-    dpe_tb_src #(.SRC(DPE_ADDR_ETH_1), .TID(8'h33)) src_eth_1 (.outp(from_port[1]));
+    dpe_tb_src #(.SRC(DPE_ADDR_CPU), .TID(6'h2A))   src_cpu   (.outp(from_port[0]));
+    dpe_tb_src #(.SRC(DPE_ADDR_ETH_1), .TID(6'h33)) src_eth_1 (.outp(from_port[1]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_2)) src_eth_2 (.outp(from_port[2]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_3)) src_eth_3 (.outp(from_port[3]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_4)) src_eth_4 (.outp(from_port[4]));
@@ -116,7 +116,7 @@ module tb;
         end
         else if (to_dpe.tvalid && to_dpe.tready) begin
             tid_beats <= tid_beats + 1;
-            if (to_dpe.tid !== ((to_dpe.tuser.src == DPE_ADDR_CPU) ? 8'h2A : 8'h00)) begin
+            if (to_dpe.tid !== ((to_dpe.tuser.src == DPE_ADDR_CPU) ? 6'h2A : 6'h00)) begin
                 $display("ERROR: a beat from %0d with tid %h", to_dpe.tuser.src, to_dpe.tid);
                 tid_errors <= tid_errors + 1;
             end

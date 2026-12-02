@@ -166,11 +166,19 @@ module top
   // CPU<->DPE<->Ethernet Interconnect
   //==========================================================================
   // by port address: [0] the CPU (DPE_ADDR_CPU), [1] to [4] Ethernet 1 to 4
-  dpe_if from_port[DPE_PORTS] (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) from_port[DPE_PORTS] (
       .clk (sys_clk),
       .rst (sys_rst)
   );
-  dpe_if to_port[DPE_PORTS] (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) to_port[DPE_PORTS] (
       .clk (sys_clk),
       .rst (sys_rst)
   );

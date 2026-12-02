@@ -131,8 +131,8 @@ module lkup_egress
     parameter int ECHO_TOKEN_CLKS = ECHO_RATE_CLKS,
     parameter int ECHO_BURST      = ECHO_RATE_BURST
 ) (
-    dpe_if.s_axis     inp,
-    dpe_if.m_axis     outp,
+    axis_if.s_axis    inp,
+    axis_if.m_axis    outp,
     output logic      idle,      // no frame in it
 
     // the CSR routing_table regfile (csr.rdl): one port for the whole table
@@ -171,8 +171,9 @@ module lkup_egress
   assign wr_data = csr_cfg.wr_data;
 
   // the CPU writes one register of an entry: the fields it holds. The
-  // peer_idx register has peer_idx in byte 0 and encrypt in byte 1 (bit 8),
-  // each written with its byte lane
+  // peer_idx register has peer_idx in byte 0 ([5:0], csr.rdl) and encrypt in
+  // byte 1 (bit 8), each written with its byte lane
+  localparam int ENCRYPT_BIT = 8;
   route_we_t we;
   route_t wdata, rdata;
   assign we = '{
@@ -181,7 +182,7 @@ module lkup_egress
           mask: csr_wr & (field == FIELD_MASK),
           gateway: csr_wr & (field == FIELD_GATEWAY),
           peer_idx: csr_wr & (field == FIELD_PEER) & csr_cfg.wr_biten[0],
-          encrypt: csr_wr & (field == FIELD_PEER) & csr_cfg.wr_biten[8],
+          encrypt: csr_wr & (field == FIELD_PEER) & csr_cfg.wr_biten[ENCRYPT_BIT],
           dst: csr_wr & (field == FIELD_DST)
       };
   assign wdata = '{
@@ -191,7 +192,7 @@ module lkup_egress
           gateway: wr_data,
           act: '{
               peer_idx: dpe_peer_idx_t'(wr_data),
-              encrypt: wr_data[8],
+              encrypt: wr_data[ENCRYPT_BIT],
               dst: dpe_addr_t'(wr_data[$bits(dpe_addr_t)-1:0])
           }
       };
@@ -219,7 +220,10 @@ module lkup_egress
     unique case (rd_field)
       FIELD_PREFIX:  rd_data = rdata.prefix;
       FIELD_MASK:    rd_data = rdata.mask;
-      FIELD_PEER:    rd_data = CSR_DATA_WIDTH'({rdata.act.encrypt, rdata.act.peer_idx});
+      FIELD_PEER: begin
+        rd_data[DPE_ID_W-1:0] = rdata.act.peer_idx;
+        rd_data[ENCRYPT_BIT]  = rdata.act.encrypt;
+      end
       FIELD_DST:     rd_data = CSR_DATA_WIDTH'({rdata.valid, 5'd0, rdata.act.dst});
       FIELD_GATEWAY: rd_data = rdata.gateway;
       default:       rd_data = '0;

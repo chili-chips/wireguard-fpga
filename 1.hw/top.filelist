@@ -11,7 +11,8 @@ ${HW_SRC}/fpgatech_lib/XILINX/fpga_pll_80M.sv
 ${HW_SRC}/fpgatech_lib/XILINX/fpga_pll_125M.sv
 ${HW_SRC}/fpgatech_lib/XILINX/fpga_startup.sv
 
-#---DPE package: the widths of dpe_if, also for the AXIS library
+#---AXI-Stream interface (every stream) and the DPE package (its widths)
+${HW_SRC}/ip.infra/axis_if.sv
 ${HW_SRC}/ip.dpe/dpe_pkg.sv
 
 #---External AXIS library
@@ -37,7 +38,6 @@ ${HW_SRC}/external_lib/ethernet/lfsr.sv
 #---Common packages and interfaces
 ${HW_SRC}/ip.infra/soc_pkg.sv
 ${HW_SRC}/ip.infra/soc_if.sv
-${HW_SRC}/ip.dpe/dpe_if.sv
 ${HW_SRC}/ip.eth/gmii_if.sv
 
 #---PeakRDL-generated CSR + SOC CSR wrapper

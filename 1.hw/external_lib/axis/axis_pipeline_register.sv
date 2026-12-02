@@ -8,7 +8,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001 (ports: SystemVerilog dpe_if, by Chili.CHIPS)
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 
 /*
  * AXI4-Stream pipeline register
@@ -19,7 +19,7 @@ module axis_pipeline_register #(
     // Propagate tlast signal
     parameter bit LAST_ENABLE = 1,
     // Propagate tid signal
-    // (Chili.CHIPS: on by default, dpe_if carries the peer index in tid)
+    // (Chili.CHIPS: on by default, the DPE carries the peer index in tid)
     parameter bit ID_ENABLE   = 1,
     // Propagate tuser signal
     parameter bit USER_ENABLE = 1,
@@ -29,13 +29,23 @@ module axis_pipeline_register #(
     // Number of registers in pipeline
     parameter int LENGTH      = 2
 ) (
-    dpe_if.s_axis s_axis,
-    dpe_if.m_axis m_axis
+    axis_if.s_axis s_axis,
+    axis_if.m_axis m_axis
 );
 
-  // Chili.CHIPS: LENGTH registers in a chain of dpe_if links;
-  // link[0] is the input, link[LENGTH] the output
-  dpe_if link[LENGTH+1] (
+  // Chili.CHIPS: LENGTH registers in a chain of axis_if links, as wide as
+  // the ports; link[0] is the input, link[LENGTH] the output
+  localparam int DATA_WIDTH = $bits(s_axis.tdata);
+  localparam int KEEP_WIDTH = $bits(s_axis.tkeep);
+  localparam int ID_WIDTH   = $bits(s_axis.tid);
+  localparam int USER_WIDTH = $bits(s_axis.tuser);
+
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .KEEP_W (KEEP_WIDTH),
+      .ID_W   (ID_WIDTH),
+      .user_t (logic [USER_WIDTH-1:0])
+  ) link[LENGTH+1] (
       .clk (s_axis.clk),
       .rst (s_axis.rst)
   );

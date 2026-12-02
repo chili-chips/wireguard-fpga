@@ -295,10 +295,6 @@ module csr (
                         logic load_next;
                     } tuser_dst;
                     struct {
-                        logic [2:0] next;
-                        logic load_next;
-                    } tuser_src;
-                    struct {
                         logic next;
                         logic load_next;
                     } tuser_bypass_stage;
@@ -565,9 +561,6 @@ module csr (
                     struct {
                         logic [2:0] value;
                     } tuser_dst;
-                    struct {
-                        logic [2:0] value;
-                    } tuser_src;
                     struct {
                         logic value;
                     } tuser_bypass_stage;
@@ -871,29 +864,6 @@ module csr (
         end
     end
     assign hwif_out.cpu_fifo.rx.control.tuser_dst.value = field_storage.cpu_fifo.rx.control.tuser_dst.value;
-    // Field: csr.cpu_fifo.rx.control.tuser_src
-    always_comb begin
-        automatic logic [2:0] next_c;
-        automatic logic load_next_c;
-        next_c = field_storage.cpu_fifo.rx.control.tuser_src.value;
-        load_next_c = '0;
-        if(decoded_reg_strb.cpu_fifo.rx.control && decoded_req_is_wr) begin // SW write
-            next_c = (field_storage.cpu_fifo.rx.control.tuser_src.value & ~decoded_wr_biten[5:3]) | (decoded_wr_data[5:3] & decoded_wr_biten[5:3]);
-            load_next_c = '1;
-        end
-        field_combo.cpu_fifo.rx.control.tuser_src.next = next_c;
-        field_combo.cpu_fifo.rx.control.tuser_src.load_next = load_next_c;
-    end
-    always_ff @(posedge clk) begin
-        if(rst) begin
-            field_storage.cpu_fifo.rx.control.tuser_src.value <= 3'h0;
-        end else begin
-            if(field_combo.cpu_fifo.rx.control.tuser_src.load_next) begin
-                field_storage.cpu_fifo.rx.control.tuser_src.value <= field_combo.cpu_fifo.rx.control.tuser_src.next;
-            end
-        end
-    end
-    assign hwif_out.cpu_fifo.rx.control.tuser_src.value = field_storage.cpu_fifo.rx.control.tuser_src.value;
     // Field: csr.cpu_fifo.rx.control.tuser_bypass_stage
     always_comb begin
         automatic logic [0:0] next_c;
@@ -1867,7 +1837,6 @@ module csr (
         end
         if(rd_mux_addr == 14'h10) begin
             readback_data_var[2:0] = field_storage.cpu_fifo.rx.control.tuser_dst.value;
-            readback_data_var[5:3] = field_storage.cpu_fifo.rx.control.tuser_src.value;
             readback_data_var[6] = field_storage.cpu_fifo.rx.control.tuser_bypass_stage.value;
             readback_data_var[7] = field_storage.cpu_fifo.rx.control.tuser_bypass_all.value;
             readback_data_var[13:8] = field_storage.cpu_fifo.rx.control.tid.value;

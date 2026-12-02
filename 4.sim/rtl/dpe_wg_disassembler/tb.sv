@@ -64,8 +64,8 @@ module tb;
 
    logic clk;
    logic rst;
-   dpe_if inp (.clk(clk), .rst(rst));
-   dpe_if outp(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp(.clk(clk), .rst(rst));
 
    logic        idle;
    wg_receiver_t wg_rcv;

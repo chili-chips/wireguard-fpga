@@ -43,12 +43,13 @@
 `ifndef _DPE_PKG
 `define _DPE_PKG
 package dpe_pkg;
-  // The widths of dpe_if, in one place: the interface, the blocks that use it
-  // and the AXI-Stream modules they instantiate all take them from here
+  // The widths of the DPE stream (axis_if), in one place: its interfaces, the
+  // blocks that use them and the AXI-Stream modules they instantiate
   localparam int DPE_DATA_BYTES = 16;                  // a beat: 16 bytes
   localparam int DPE_DATA_W     = 8 * DPE_DATA_BYTES;  // tdata, 128 bits
   localparam int DPE_KEEP_W     = DPE_DATA_BYTES;      // tkeep, a bit per byte
-  localparam int DPE_ID_W       = 8;                   // tid, the peer index
+  localparam int DPE_PEERS      = 64;                  // WireGuard peers: cryptokey entries
+  localparam int DPE_ID_W       = $clog2(DPE_PEERS);   // tid, the peer index: 6 bits
   localparam int DPE_PORTS      = 5;                   // the CPU (address 0) and Ethernet 1 to 4
 
   typedef logic [7:0] byte_t;
@@ -76,8 +77,6 @@ package dpe_pkg;
     dpe_addr_t src;           // [5:3] where the packet came from
     dpe_addr_t dst;           // [2:0] where it goes
   } dpe_tuser_t;
-
-  localparam int DPE_USER_W = $bits(dpe_tuser_t);  // tuser, 8 bits
 endpackage : dpe_pkg
 `endif
 

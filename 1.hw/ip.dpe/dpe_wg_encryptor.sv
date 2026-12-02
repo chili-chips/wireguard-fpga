@@ -79,8 +79,8 @@ module dpe_wg_encryptor
   import dpe_pkg::*;
   import net_pkg::*;
 (
-    dpe_if.s_axis                inp,
-    dpe_if.m_axis                outp,
+    axis_if.s_axis               inp,
+    axis_if.m_axis               outp,
 
     output logic                 idle,
     output logic                 drop_nosession,  // a frame dropped: no session (a pulse)
@@ -93,8 +93,8 @@ module dpe_wg_encryptor
     // the nonce is 4 zero bytes, then the counter (little-endian; byte 0 in [7:0])
     output logic         [255:0] core_key,
     output logic         [ 95:0] core_nonce,
-    dpe_if.m_axis                to_encrypt,      // plaintext blocks (encrypt_s_axis)
-    dpe_if.s_axis                from_encrypt     // ciphertext, then the tag (encrypt_m_axis)
+    axis_if.m_axis               to_encrypt,      // plaintext blocks (encrypt_s_axis)
+    axis_if.s_axis               from_encrypt     // ciphertext, then the tag (encrypt_m_axis)
 );
 
   typedef enum logic [2:0] {
@@ -131,13 +131,13 @@ module dpe_wg_encryptor
 
   // the registers: r, and r_next, what they hold in the next clock
   typedef struct packed {
-    logic               no_key;           // [810]   no session: not valid, or no encrypt key
-    state_t             state;            // [809:807]
-    feed_t              feed;             // [806:805]
-    emit_t              emit;             // [804:802]
-    dpe_addr_t          tuser_dst;        // [801:799]
-    dpe_addr_t          tuser_src;        // [798:796]
-    dpe_peer_idx_t      peer_idx;         // [795:788]
+    logic               no_key;           // [808]   no session: not valid, or no encrypt key
+    state_t             state;            // [807:805]
+    feed_t              feed;             // [804:803]
+    emit_t              emit;             // [802:800]
+    dpe_addr_t          tuser_dst;        // [799:797]
+    dpe_addr_t          tuser_src;        // [796:794]
+    dpe_peer_idx_t      peer_idx;         // [793:788]
     wg_peer_cfg_t       peer_cfg;         // [787:243] the packet's peer, from the peer table
     wg_counter_t        new_send_cnt;     // [242:179]
     logic               update_send_cnt;  // [178]
@@ -210,11 +210,19 @@ module dpe_wg_encryptor
       };
 
   // Internal signals
-  dpe_if piped (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) piped (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if muxed (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) muxed (
       .clk (inp.clk),
       .rst (inp.rst)
   );

@@ -73,10 +73,6 @@ typedef union {
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_DST_bp 0
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_DST_bw 3
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_DST_reset 0x0
-#define CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC_bm 0x38
-#define CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC_bp 3
-#define CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC_bw 3
-#define CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC_reset 0x0
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_STAGE_bm 0x40
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_STAGE_bp 6
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_STAGE_bw 1
@@ -100,7 +96,7 @@ typedef union {
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t tuser_dst :3;
-        uint32_t tuser_src :3;
+        uint32_t :3;
         uint32_t tuser_bypass_stage :1;
         uint32_t tuser_bypass_all :1;
         uint32_t tid :6;

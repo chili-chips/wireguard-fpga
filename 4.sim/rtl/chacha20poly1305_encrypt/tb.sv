@@ -51,8 +51,8 @@ module tb;
    logic rst;
 
    // Interfaces
-   dpe_if inp(.clk(clk), .rst(rst));
-   dpe_if outp(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp(.clk(clk), .rst(rst));
 
    // Test data type and constants
    typedef logic [127:0] test_data_t [5];

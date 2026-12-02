@@ -52,11 +52,13 @@
 uint32_t eth_send_packet (eth_raw_packet_t* packet) {
    uint32_t i;
    uint32_t empty;
+   // an empty frame has no beat to send: the FIFO keeps a byte count, 0
+   // standing for a full beat, so a beat with no byte would read back as 16
+   if (packet->len == 0) return 0;
    if (CSR_GET(cpu_fifo.rx.status, CSR__CPU_FIFO__RX__STATUS__TREADY)) {
       i = 0;
 
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_DST, packet->dst);
-      CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC, packet->src);
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_STAGE, packet->bypass_stage);
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_ALL, packet->bypass_all);
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TID, packet->tid);

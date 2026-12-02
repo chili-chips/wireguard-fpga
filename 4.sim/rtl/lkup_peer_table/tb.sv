@@ -238,7 +238,7 @@ module tb;
 
     // 4. the send_cnt write-back
     @(negedge clk);
-    enc_req.idx = 8'd37;
+    enc_req.idx = 6'd37;
     enc_req.new_send_cnt = 64'h0000_0001_8000_0002;
     enc_req.update_send_cnt = 1'b1;
     @(negedge clk);
@@ -249,7 +249,7 @@ module tb;
     csr_read(37, int'(CK_SEND_CNT_LO), 32'h8000_0002);
     // a CPU write in the write-back's clock wins (send_cnt low word)
     @(negedge clk);
-    enc_req.idx = 8'd37;
+    enc_req.idx = 6'd37;
     enc_req.new_send_cnt = 64'h0000_0001_8000_0003;
     enc_req.update_send_cnt = 1'b1;
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd37, 5'(CK_SEND_CNT_LO), 2'b00}),
@@ -261,7 +261,7 @@ module tb;
     csr_read(37, int'(CK_SEND_CNT_HI), 32'h0000_0001);  // the write-back's (unchanged)
     // a CPU write to another entry's send_cnt in the write-back's clock: both land
     @(negedge clk);
-    enc_req.idx = 8'd37;
+    enc_req.idx = 6'd37;
     enc_req.new_send_cnt = 64'h0000_0002_8000_0004;
     enc_req.update_send_cnt = 1'b1;
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd5, 5'(CK_SEND_CNT_LO), 2'b00}),
@@ -283,7 +283,7 @@ module tb;
     // a write-back meeting a CPU write to the same word of another entry:
     // the encryptor's next read, a clock later, sees the new count
     @(negedge clk);
-    enc_req.idx = 8'd37;
+    enc_req.idx = 6'd37;
     enc_req.new_send_cnt = 64'h0000_0003_0000_0007;
     enc_req.update_send_cnt = 1'b1;
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd9, 5'(CK_SEND_CNT_LO), 2'b00}),
@@ -304,7 +304,7 @@ module tb;
 
     // 5. the replay window write-back
     @(negedge clk);
-    dec_req = '{idx: 8'd37, new_recv_cnt: 64'h0000_0004_0000_0010,
+    dec_req = '{idx: 6'd37, new_recv_cnt: 64'h0000_0004_0000_0010,
                 new_recv_win: 64'h8000_0000_0000_0003, update_recv: 1'b1};
     @(negedge clk);
     dec_req.update_recv = 1'b0;
@@ -321,7 +321,7 @@ module tb;
     for (int w = int'(CK_RECV_CNT_HI); w <= int'(CK_RECV_WIN_LO); w++) csr_read(37, w, model[37][w]);
     // a CPU write in the write-back's clock wins (recv_win low word)
     @(negedge clk);
-    dec_req = '{idx: 8'd37, new_recv_cnt: 64'h0000_0004_0000_0011,
+    dec_req = '{idx: 6'd37, new_recv_cnt: 64'h0000_0004_0000_0011,
                 new_recv_win: 64'h0000_0000_0000_0007, update_recv: 1'b1};
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd37, 5'(CK_RECV_WIN_LO), 2'b00}),
                 wr_data: 32'h1234_5678, wr_biten: '1};
@@ -334,10 +334,10 @@ module tb;
     // both write-backs in one clock (encryptor entry 5, decryptor entry 6)
     // and a CPU write to entry 9's recv_cnt: all three land
     @(negedge clk);
-    enc_req.idx = 8'd5;
+    enc_req.idx = 6'd5;
     enc_req.new_send_cnt = 64'h0000_0005_0000_0055;
     enc_req.update_send_cnt = 1'b1;
-    dec_req = '{idx: 8'd6, new_recv_cnt: 64'h0000_0006_0000_0066,
+    dec_req = '{idx: 6'd6, new_recv_cnt: 64'h0000_0006_0000_0066,
                 new_recv_win: 64'hFFFF_0000_0000_FFFF, update_recv: 1'b1};
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd9, 5'(CK_RECV_CNT_HI), 2'b00}),
                 wr_data: 32'h9999_0009, wr_biten: '1};
@@ -360,7 +360,7 @@ module tb;
     csr_read(5, int'(CK_LOCAL_PORT), model[5][CK_LOCAL_PORT]);
     check_peer(5, 5);
     check_peer(2, 5);  // the encryptor at another entry: its port
-    if (dec_peer.peer !== 8'd9) begin
+    if (dec_peer.peer !== 6'd9) begin
       $display("ERROR: peer tag %0d, want 9", dec_peer.peer);
       errors++;
     end
@@ -376,8 +376,8 @@ module tb;
     // set: the disassembler sees it a clock after the write's request, the
     // encryptor and the decryptor (their registered read) a clock later
     @(negedge clk);
-    enc_req.idx = 8'd11;
-    dec_req.idx = 8'd11;
+    enc_req.idx = 6'd11;
+    dec_req.idx = 6'd11;
     rcv = model[11][CK_LOCAL_ID];
     csr_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 13'({6'd11, 5'(CK_LOCAL_MAC_HI), 2'b00}),
                 wr_data: 32'h0100_0000, wr_biten: 32'hFF00_0000};

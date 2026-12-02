@@ -8,54 +8,69 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS; the widths
+// come from the interfaces, so the *KEEP_ENABLE defaults are 1, not DATA_WIDTH > 8)
 
 /*
  * AXI4-Stream bus width adapter
  */
 module axis_adapter #(
-    // Width of input AXI stream interface in bits
-    parameter int S_DATA_WIDTH  = 8,
+    // Chili.CHIPS: the widths (data, keep, user) are the interfaces' (axis_if)
     // Propagate tkeep signal on input interface
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit S_KEEP_ENABLE = (S_DATA_WIDTH > 8),
-    // tkeep signal width (words per cycle) on input interface
-    parameter int S_KEEP_WIDTH  = ((S_DATA_WIDTH + 7) / 8),
-    // Width of output AXI stream interface in bits
-    parameter int M_DATA_WIDTH  = 8,
+    // (Chili.CHIPS: was S_DATA_WIDTH > 8 by default, which a parameter
+    // cannot take from an interface port: set it)
+    parameter bit S_KEEP_ENABLE = 1,
     // Propagate tkeep signal on output interface
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit M_KEEP_ENABLE = (M_DATA_WIDTH > 8),
-    // tkeep signal width (words per cycle) on output interface
-    parameter int M_KEEP_WIDTH  = ((M_DATA_WIDTH + 7) / 8),
+    // (Chili.CHIPS: was M_DATA_WIDTH > 8 by default: set it)
+    parameter bit M_KEEP_ENABLE = 1,
     // Propagate tuser signal
-    parameter bit USER_ENABLE   = 1,
-    // tuser signal width
-    parameter int USER_WIDTH    = 1
+    parameter bit USER_ENABLE   = 1
 ) (
-    input  logic                    clk,
-    input  logic                    rst,
-
-    /*
-     * AXI input
-     */
-    input  logic [S_DATA_WIDTH-1:0] s_axis_tdata,
-    input  logic [S_KEEP_WIDTH-1:0] s_axis_tkeep,
-    input  logic                    s_axis_tvalid,
-    output logic                    s_axis_tready,
-    input  logic                    s_axis_tlast,
-    input  logic [  USER_WIDTH-1:0] s_axis_tuser,
-
-    /*
-     * AXI output
-     */
-    output logic [M_DATA_WIDTH-1:0] m_axis_tdata,
-    output logic [M_KEEP_WIDTH-1:0] m_axis_tkeep,
-    output logic                    m_axis_tvalid,
-    input  logic                    m_axis_tready,
-    output logic                    m_axis_tlast,
-    output logic [  USER_WIDTH-1:0] m_axis_tuser
+    axis_if.s_axis s_axis,  // AXI input
+    axis_if.m_axis m_axis   // AXI output, in the clock of s_axis
 );
+
+  // Chili.CHIPS: the widths are the interfaces'; the body below keeps its
+  // original port names, bound here to the interface ports
+  localparam int S_DATA_WIDTH = $bits(s_axis.tdata);
+  localparam int S_KEEP_WIDTH = $bits(s_axis.tkeep);
+  localparam int M_DATA_WIDTH = $bits(m_axis.tdata);
+  localparam int M_KEEP_WIDTH = $bits(m_axis.tkeep);
+  localparam int USER_WIDTH   = $bits(s_axis.tuser);
+
+  logic  clk;
+  assign clk = s_axis.clk;
+  logic  rst;
+  assign rst = s_axis.rst;
+
+  logic [S_DATA_WIDTH-1:0] s_axis_tdata;
+  assign                   s_axis_tdata  = s_axis.tdata;
+  logic [S_KEEP_WIDTH-1:0] s_axis_tkeep;
+  assign                   s_axis_tkeep  = s_axis.tkeep;
+  logic                    s_axis_tvalid;
+  assign                   s_axis_tvalid = s_axis.tvalid;
+  logic                    s_axis_tready;
+  assign                   s_axis.tready = s_axis_tready;
+  logic                    s_axis_tlast;
+  assign                   s_axis_tlast  = s_axis.tlast;
+  logic [USER_WIDTH-1:0]   s_axis_tuser;
+  assign                   s_axis_tuser  = s_axis.tuser;
+
+  logic [M_DATA_WIDTH-1:0] m_axis_tdata;
+  logic [M_KEEP_WIDTH-1:0] m_axis_tkeep;
+  logic                    m_axis_tvalid;
+  logic                    m_axis_tready;
+  assign                   m_axis_tready = m_axis.tready;
+  logic                    m_axis_tlast;
+  logic [USER_WIDTH-1:0]   m_axis_tuser;
+  assign                   m_axis.tdata  = m_axis_tdata;
+  assign                   m_axis.tkeep  = m_axis_tkeep;
+  assign                   m_axis.tvalid = m_axis_tvalid;
+  assign                   m_axis.tlast  = m_axis_tlast;
+  assign                   m_axis.tuser  = m_axis_tuser;
+  assign                   m_axis.tid    = '0;  // no tid
 
   // force keep width to 1 when disabled
   localparam int S_BYTE_LANES = S_KEEP_ENABLE ? S_KEEP_WIDTH : 1;

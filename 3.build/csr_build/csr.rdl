@@ -145,12 +145,8 @@ addrmap csr {
                hw = r;
             } tuser_bypass_stage[6:6] = 0;
 
-            field {
-               name = "csr.cpu_fifo.rx.control.tuser_src[2:0]";
-               desc = "Internal source address (0 - CPU, 1 - eth1, 2 - eth2, 3 - eth3, 4 - eth4)";
-               sw = rw;
-               hw = r;
-            } tuser_src[5:3] = 0;
+            // bits 5:3: no tuser_src here, the DPE multiplexer gives a frame from
+            // the CPU src = 0 (CPU) itself
 
             field {
                name = "csr.cpu_fifo.rx.control.tuser_dst[2:0]";

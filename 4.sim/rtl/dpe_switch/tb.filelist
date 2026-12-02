@@ -15,7 +15,7 @@ ${HW_SRC}/external_lib/axis/axis_pipeline_register.sv
 ${HW_SRC}/ip.dpe/net_pkg.sv
 ${HW_SRC}/ip.infra/soc_pkg.sv
 ${HW_SRC}/ip.lkup/lkup_pkg.sv
-${HW_SRC}/ip.dpe/dpe_if.sv
+${HW_SRC}/ip.infra/axis_if.sv
 ${HW_SRC}/ip.dpe/dpe_if_skid_buffer.sv
 ${HW_SRC}/ip.dpe/dpe_if_pipeline.sv
 ${BLD_DIR}/pypeline_build/soc/chacha20poly1305_encrypt_decrypt_shared.v
@@ -27,7 +27,6 @@ ${HW_SRC}/ip.dpe/dpe_wg_decryptor.sv
 ${HW_SRC}/ip.dpe/dpe_wg_encryptor.sv
 ${HW_SRC}/ip.dpe/dpe_switch.sv
 ${SIM_SRC}/rtl/pcap_reader_writer/avalon_if.sv
-${SIM_SRC}/rtl/pcap_reader_writer/axis_if.sv
 ${SIM_SRC}/rtl/pcap_reader_writer/pcapreader.sv
 ${SIM_SRC}/rtl/pcap_reader_writer/pcapwriter.sv
 ${SIM_SRC}/rtl/pcap_reader_writer/dpe_pcapreader.sv

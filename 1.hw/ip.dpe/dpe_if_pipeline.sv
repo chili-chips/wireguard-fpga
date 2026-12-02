@@ -43,8 +43,8 @@
 module dpe_if_pipeline #(
     parameter int LENGTH = 1
 ) (
-    dpe_if.s_axis inp,
-    dpe_if.m_axis outp
+    axis_if.s_axis inp,
+    axis_if.m_axis outp
 );
   axis_pipeline_register #(
       .LENGTH   (LENGTH),

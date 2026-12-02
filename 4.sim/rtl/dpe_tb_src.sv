@@ -16,7 +16,7 @@ module dpe_tb_src
     parameter dpe_addr_t     SRC = DPE_ADDR_CPU,
     parameter dpe_peer_idx_t TID = '0  // the tid of every beat
 ) (
-    dpe_if.m_axis outp
+    axis_if.m_axis outp
 );
   initial begin
     outp.tvalid             = 1'b0;

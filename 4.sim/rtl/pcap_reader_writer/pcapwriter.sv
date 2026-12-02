@@ -24,7 +24,7 @@ module pcapwriter#
     input logic           reset,
 
     avalon_if.in          to_writer_avalon,           //Avalon interface input
-    axis_if.in            to_writer_axis,             //Axis interface input
+    axis_if.s_axis            to_writer_axis,             //Axis interface input
 
     output logic [7:0]    pktcount = 0
 );
@@ -87,34 +87,34 @@ module pcapwriter#
     /* verilator lint_off BLKSEQ */
     always @(posedge clk_in)
     begin
-        if (to_writer_avalon.valid || to_writer_axis.valid) begin
+        if (to_writer_avalon.valid || to_writer_axis.tvalid) begin
             if(!first_sop) begin
-	        if(to_writer_avalon.sop || to_writer_axis.valid) begin   //Axis interface - first occurence of data signal
+	        if(to_writer_avalon.sop || to_writer_axis.tvalid) begin   //Axis interface - first occurence of data signal
                     timestamp = int'(cnt_clk/1000);
                     first_sop <= 1;
                 end
 	    end
 
 	//Packet data
-	    //if (to_writer_avalon.ready || to_writer_axis.ready) begin
+	    //if (to_writer_avalon.ready || to_writer_axis.tready) begin
                 for(i=0; i < bytes_data_out; i=i+1) begin
 	            if(SIGNAL_TYPE == "avalon") begin
 		        packet_buffer[pktSz+bytes_data_out-1-i] = to_writer_avalon.data[i*8+:8];
                     end else begin
-		        packet_buffer[pktSz+bytes_data_out-1-i] = to_writer_axis.data[(bytes_data_out-1-i)*8+:8];
+		        packet_buffer[pktSz+bytes_data_out-1-i] = to_writer_axis.tdata[(bytes_data_out-1-i)*8+:8];
 		    end
 		end
 
 		if(SIGNAL_TYPE == "avalon") begin
                     pktSz = ((to_writer_avalon.eop) ? bytes_data_out - int'(to_writer_avalon.empty) : bytes_data_out) + pktSz;
                 end else begin
-                    pktSz = ((to_writer_axis.last)? bytes_data_out - (KEEP_WIDTH-$countones(to_writer_axis.keep)): bytes_data_out) + pktSz;
+                    pktSz = ((to_writer_axis.tlast)? bytes_data_out - (KEEP_WIDTH-$countones(to_writer_axis.tkeep)): bytes_data_out) + pktSz;
 	        end
             //end
 
 	    // Write the packet in its last beat's clock: a write one clock later
 	    // took the next packet's first beat along when it came at once
-	    if(to_writer_avalon.eop || to_writer_axis.last) begin
+	    if(to_writer_avalon.eop || to_writer_axis.tlast) begin
                 $fwrite(file, "%u%u%u%u", 32'd0, timestamp, pktSz, pktSz);
 	        for(i=0; i < pktSz; i=i+1) begin
                     $fwrite(file, "%c", packet_buffer[i]);
@@ -130,6 +130,6 @@ module pcapwriter#
     /* verilator lint_on BLKSEQ */
 
     assign to_writer_avalon.ready = 1'b1;
-    assign to_writer_axis.ready = 1'b1;
+    assign to_writer_axis.tready = 1'b1;
 endmodule
 /* verilator lint_on PROCASSINIT */

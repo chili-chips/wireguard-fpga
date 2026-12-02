@@ -53,8 +53,8 @@ module tb;
     logic   stall_go;   // starts the stall pattern
     assign out_ready = {5{all_ready}} & ~stall;
 
-    dpe_if from_dpe(.clk(clk), .rst(rst));
-    dpe_if to_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dpe(.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
 
     // One test packet per destination, sent one after the other from the CPU;
     // then multicast and broadcast again while single outputs stall

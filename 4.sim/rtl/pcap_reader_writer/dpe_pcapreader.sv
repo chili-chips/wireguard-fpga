@@ -48,20 +48,20 @@ module dpe_pcapreader
    parameter TUSER_BYPASS_STAGE = 1'b0,
    parameter dpe_addr_t TUSER_SRC = DPE_ADDR_CPU,
    parameter dpe_addr_t TUSER_DST = DPE_ADDR_ETH_1,
-   parameter TID = 8'd0
+   parameter dpe_peer_idx_t TID = '0
 ) (
-   dpe_if.m_axis outp,
+   axis_if.m_axis outp,
    output logic  pcapfinished
 );
 
    avalon_if #(.DATA_WIDTH(128)) avalon_int(.clk(outp.clk),.rst(outp.rst));
-   axis_if #(.DATA_WIDTH(128)) axis_int(.clk(outp.clk),.rst(outp.rst));
+   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(outp.clk),.rst(outp.rst));
 
-   assign outp.tdata = axis_int.data;
-   assign outp.tvalid = axis_int.valid;
-   assign outp.tlast = axis_int.last;
-   assign outp.tkeep = axis_int.keep;
-   assign axis_int.ready = outp.tready;
+   assign outp.tdata = axis_int.tdata;
+   assign outp.tvalid = axis_int.tvalid;
+   assign outp.tlast = axis_int.tlast;
+   assign outp.tkeep = axis_int.tkeep;
+   assign axis_int.tready = outp.tready;
    assign outp.tuser.bypass_all = TUSER_BYPASS_ALL;
    assign outp.tuser.bypass_stage = TUSER_BYPASS_STAGE;
    assign outp.tuser.src = TUSER_SRC;

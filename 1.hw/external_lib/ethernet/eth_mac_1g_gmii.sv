@@ -8,7 +8,7 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 
 /*
  * 1G Ethernet MAC with GMII interface
@@ -25,21 +25,12 @@ module eth_mac_1g_gmii #(
     output logic       tx_rst,
 
     /*
-     * AXI input
+     * AXI input and output (Chili.CHIPS: axis_if, 8 bits; the parent makes
+     * them with the clocks and resets above: tx_axis tx_clk and tx_rst,
+     * rx_axis rx_clk and rx_rst)
      */
-    input  logic [7:0] tx_axis_tdata,
-    input  logic       tx_axis_tvalid,
-    output logic       tx_axis_tready,
-    input  logic       tx_axis_tlast,
-    input  logic       tx_axis_tuser,
-
-    /*
-     * AXI output
-     */
-    output logic [7:0] rx_axis_tdata,
-    output logic       rx_axis_tvalid,
-    output logic       rx_axis_tlast,
-    output logic       rx_axis_tuser,
+    axis_if.s_axis     tx_axis,
+    axis_if.m_axis     rx_axis,
 
     /*
      * GMII interface
@@ -202,30 +193,19 @@ module eth_mac_1g_gmii #(
       .ENABLE_PADDING   (ENABLE_PADDING),
       .MIN_FRAME_LENGTH (MIN_FRAME_LENGTH)
   ) eth_mac_1g_inst (
-      .tx_clk         (tx_clk),
-      .tx_rst         (tx_rst),
-      .rx_clk         (rx_clk),
-      .rx_rst         (rx_rst),
-      .tx_axis_tdata  (tx_axis_tdata),
-      .tx_axis_tvalid (tx_axis_tvalid),
-      .tx_axis_tready (tx_axis_tready),
-      .tx_axis_tlast  (tx_axis_tlast),
-      .tx_axis_tuser  (tx_axis_tuser),
-      .rx_axis_tdata  (rx_axis_tdata),
-      .rx_axis_tvalid (rx_axis_tvalid),
-      .rx_axis_tlast  (rx_axis_tlast),
-      .rx_axis_tuser  (rx_axis_tuser),
-      .gmii_rxd       (mac_gmii_rxd),
-      .gmii_rx_dv     (mac_gmii_rx_dv),
-      .gmii_rx_er     (mac_gmii_rx_er),
-      .gmii_txd       (mac_gmii_txd),
-      .gmii_tx_en     (mac_gmii_tx_en),
-      .gmii_tx_er     (mac_gmii_tx_er),
-      .rx_mii_select  (rx_mii_select_sync[1]),
-      .tx_mii_select  (tx_mii_select_sync[1]),
-      .cfg_ifg        (cfg_ifg),
-      .cfg_tx_enable  (cfg_tx_enable),
-      .cfg_rx_enable  (cfg_rx_enable)
+      .tx_axis       (tx_axis),
+      .rx_axis       (rx_axis),
+      .gmii_rxd      (mac_gmii_rxd),
+      .gmii_rx_dv    (mac_gmii_rx_dv),
+      .gmii_rx_er    (mac_gmii_rx_er),
+      .gmii_txd      (mac_gmii_txd),
+      .gmii_tx_en    (mac_gmii_tx_en),
+      .gmii_tx_er    (mac_gmii_tx_er),
+      .rx_mii_select (rx_mii_select_sync[1]),
+      .tx_mii_select (tx_mii_select_sync[1]),
+      .cfg_ifg       (cfg_ifg),
+      .cfg_tx_enable (cfg_tx_enable),
+      .cfg_rx_enable (cfg_rx_enable)
   );
 
 endmodule

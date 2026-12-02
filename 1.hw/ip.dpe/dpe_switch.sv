@@ -77,8 +77,8 @@ module dpe_switch
   import net_pkg::*;
   import lkup_pkg::*;
 (
-    dpe_if.s_axis        inp,
-    dpe_if.m_axis        outp,
+    axis_if.s_axis       inp,
+    axis_if.m_axis       outp,
     output logic         idle,
     input  ipv4_addr_t   wg_ip,     // this device's WireGuard address (csr.dpe.wg_ip)
     input  udp_port_t    wg_port,   // the WireGuard listen port (csr.dpe.wg_port)
@@ -96,50 +96,94 @@ module dpe_switch
     output switch_drop_t drop       // a frame dropped, and why (csr.dpe_drops)
 );
 
-  dpe_if disassembled (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) disassembled (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if decrypted (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) decrypted (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if routed (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) routed (
       .clk (inp.clk),
       .rst (inp.rst)
   );
 
   // the shared core's two sides
-  dpe_if to_decrypt (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) to_decrypt (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if from_decrypt (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) from_decrypt (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if to_encrypt (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) to_encrypt (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if from_encrypt (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) from_encrypt (
       .clk (inp.clk),
       .rst (inp.rst)
   );
   // the same four streams at the core's ports, behind the register slices
-  dpe_if core_dec_in (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) core_dec_in (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if core_dec_out (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) core_dec_out (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if core_enc_in (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) core_enc_in (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if core_enc_out (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) core_enc_out (
       .clk (inp.clk),
       .rst (inp.rst)
   );

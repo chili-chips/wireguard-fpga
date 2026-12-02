@@ -488,10 +488,6 @@ package csr_pkg;
     } csr__cpu_fifo__rx__control__tuser_dst__out_t;
 
     typedef struct {
-        logic [2:0] value;
-    } csr__cpu_fifo__rx__control__tuser_src__out_t;
-
-    typedef struct {
         logic value;
     } csr__cpu_fifo__rx__control__tuser_bypass_stage__out_t;
 
@@ -513,7 +509,6 @@ package csr_pkg;
 
     typedef struct {
         csr__cpu_fifo__rx__control__tuser_dst__out_t tuser_dst;
-        csr__cpu_fifo__rx__control__tuser_src__out_t tuser_src;
         csr__cpu_fifo__rx__control__tuser_bypass_stage__out_t tuser_bypass_stage;
         csr__cpu_fifo__rx__control__tuser_bypass_all__out_t tuser_bypass_all;
         csr__cpu_fifo__rx__control__tid__out_t tid;

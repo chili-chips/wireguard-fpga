@@ -76,8 +76,8 @@ module dpe_switch
   import dpe_pkg::*;
   import lkup_pkg::*;
 (
-    dpe_if.s_axis               inp,
-    dpe_if.m_axis               outp,
+    axis_if.s_axis              inp,
+    axis_if.m_axis              outp,
     output logic                idle,      // nothing to wait for: the crossbar decides at once
     // verilator lint_off UNUSEDSIGNAL
     input  logic         [31:0] wg_ip,     // not used: the crossbar knows no WireGuard
@@ -99,7 +99,11 @@ module dpe_switch
     output switch_drop_t        drop       // none: the crossbar drops nothing
 );
 
-  dpe_if outp_sbuff (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) outp_sbuff (
       .clk (inp.clk),
       .rst (inp.rst)
   );

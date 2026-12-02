@@ -78,11 +78,11 @@ module tb
   logic pcapfinished, idle;
   logic perf_go;  // PERF: the frames go
 
-  dpe_if from_pcap (.clk(clk), .rst(rst_src));
-  dpe_if to_thr    (.clk(clk), .rst(rst));
-  dpe_if to_dut    (.clk(clk), .rst(rst));
-  dpe_if from_dut  (.clk(clk), .rst(rst));
-  dpe_if to_pcap   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst(rst_src));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_thr    (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut    (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut  (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst(rst));
 
   rt_cfg_t rt_cfg;
   rt_sta_t rt_sta;
@@ -117,7 +117,7 @@ module tb
 
   // PERF: the frames wait here (the reader leaves gaps between them)
   if (PERF) begin : g_perf_fifo
-    dpe_if fifo_out (.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) fifo_out (.clk(clk), .rst(rst));
     axis_fifo #(.DEPTH(1 << 20), .ID_ENABLE(0)) u_fifo (.s_axis(from_pcap), .m_axis(fifo_out));
     assign to_thr.tvalid   = fifo_out.tvalid & perf_go;
     assign fifo_out.tready = to_thr.tready & perf_go;
@@ -173,7 +173,7 @@ module tb
     end
   end
 
-  dpe_if throttled (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) throttled (.clk(clk), .rst(rst));
   dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'h1D2C)) stall_out (.inp(from_dut), .outp(throttled));
 
   // A long outp stall for the largest frames: from the second beat in of a

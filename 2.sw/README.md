@@ -459,7 +459,7 @@ It is important to note that triggering a data transfer cycle on the AXIS interf
 
 Here is the process of sending a packet from the CPU to the ETH interface (`eth_send_packet()` in `ethernet.c`). Once per packet, the CPU:
 1. Reads `csr.cpu_fifo.rx.status.tready`; if it equals 1, it proceeds (since the FIFO is set to _drop-on-full_ mode, tready will always be 1).
-2. Writes `csr.cpu_fifo.rx.control.tuser_dst` (1 - _eth1_, 2 - _eth2_, 3 - _eth3_, 4 - _eth4_, 7 - _broadcast_), `tuser_src`, `tuser_bypass_stage`, `tuser_bypass_all` and `tid` (0, or the peer an echo reply may leave by only, encrypted: [Pings through the tunnel](#pings-through-the-tunnel)).
+2. Writes `csr.cpu_fifo.rx.control.tuser_dst` (1 - _eth1_, 2 - _eth2_, 3 - _eth3_, 4 - _eth4_, 7 - _broadcast_), `tuser_bypass_stage`, `tuser_bypass_all` and `tid` (0, or the peer an echo reply may leave by only, encrypted: [Pings through the tunnel](#pings-through-the-tunnel)). There is no `tuser_src`: the DPE gives a frame from the CPU the CPU's address.
 
 Then it divides the packet into 16-byte segments, and for each segment:
 1. The CPU writes `csr.cpu_fifo.rx.data_31_0.tdata`.

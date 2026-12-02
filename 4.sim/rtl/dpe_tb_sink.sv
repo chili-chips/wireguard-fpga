@@ -20,7 +20,7 @@ module dpe_tb_sink
     parameter int    MAX_RX = 8
 ) (
     input logic   ready,
-    dpe_if.s_axis inp
+    axis_if.s_axis inp
 );
   test_pkt_t        rx_pkt  [MAX_RX];
   logic      [ 2:0] rx_src  [MAX_RX];

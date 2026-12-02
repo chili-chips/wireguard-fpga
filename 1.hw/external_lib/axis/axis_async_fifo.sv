@@ -8,7 +8,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS; the widths
+// come from the interfaces, so the *KEEP_ENABLE defaults are 1, not DATA_WIDTH > 8)
 
 /*
  * AXI4-Stream asynchronous FIFO
@@ -17,76 +18,100 @@ module axis_async_fifo #(
     // FIFO depth in words
     // KEEP_WIDTH words per cycle if KEEP_ENABLE set
     // Rounded up to nearest power of 2 cycles
-    parameter int                    DEPTH                = 4096,
-    // Width of AXI stream interfaces in bits
-    parameter int                    DATA_WIDTH           = 8,
+    parameter int          DEPTH                = 4096,
     // Propagate tkeep signal
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit                    KEEP_ENABLE          = (DATA_WIDTH > 8),
-    // tkeep signal width (words per cycle)
-    parameter int                    KEEP_WIDTH           = ((DATA_WIDTH + 7) / 8),
-    // Chili.CHIPS: store tkeep as a byte count, $clog2(KEEP_WIDTH+1) bits
-    // instead of KEEP_WIDTH (5, not 16: a 128-bit FIFO fits 4 RAMB18, not 5).
-    // tkeep must be contiguous from byte 0 (only a last beat partial), as on
+    // (Chili.CHIPS: was DATA_WIDTH > 8 by default, which a parameter cannot
+    // take from an interface port: set it)
+    parameter bit          KEEP_ENABLE          = 1,
+    // Chili.CHIPS: store tkeep as a byte count, $clog2(KEEP_WIDTH) bits
+    // instead of KEEP_WIDTH (4, not 16; see KEEP_CNT_W). tkeep must be
+    // contiguous from byte 0 and not empty (only a last beat partial), as on
     // our Ethernet and DPE streams; SIM_ONLY asserts it
-    parameter bit                    KEEP_AS_COUNT        = 0,
+    parameter bit          KEEP_AS_COUNT        = 0,
     // Propagate tlast signal
-    parameter bit                    LAST_ENABLE          = 1,
+    parameter bit          LAST_ENABLE          = 1,
     // Propagate tuser signal
-    parameter bit                    USER_ENABLE          = 1,
-    // tuser signal width
-    parameter int                    USER_WIDTH           = 1,
+    parameter bit          USER_ENABLE          = 1,
     // number of RAM pipeline registers
-    parameter int                    RAM_PIPELINE         = 1,
+    parameter int          RAM_PIPELINE         = 1,
     // Frame FIFO mode - operate on frames instead of cycles
     // When set, m_axis_tvalid will not be deasserted within a frame
     // Requires LAST_ENABLE set
-    parameter bit                    FRAME_FIFO           = 0,
+    parameter bit          FRAME_FIFO           = 0,
     // tuser value for bad frame marker
-    parameter logic [USER_WIDTH-1:0] USER_BAD_FRAME_VALUE = 1'b1,
+    // (Chili.CHIPS: 32 bits, cut to the width of tuser)
+    parameter logic [31:0] USER_BAD_FRAME_VALUE = 32'd1,
     // tuser mask for bad frame marker
-    parameter logic [USER_WIDTH-1:0] USER_BAD_FRAME_MASK  = 1'b1,
+    parameter logic [31:0] USER_BAD_FRAME_MASK  = 32'd1,
     // Drop frames larger than FIFO
     // Requires FRAME_FIFO set
-    parameter bit                    DROP_OVERSIZE_FRAME  = FRAME_FIFO,
+    parameter bit          DROP_OVERSIZE_FRAME  = FRAME_FIFO,
     // Drop frames marked bad
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit                    DROP_BAD_FRAME       = 0,
+    parameter bit          DROP_BAD_FRAME       = 0,
     // Drop incoming frames when full
     // When set, s_axis_tready is always asserted
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit                    DROP_WHEN_FULL       = 0
+    parameter bit          DROP_WHEN_FULL       = 0
 ) (
-    /*
-     * AXI input
-     */
-    input  logic                  s_clk,
-    input  logic                  s_rst,
-    input  logic [DATA_WIDTH-1:0] s_axis_tdata,
-    input  logic [KEEP_WIDTH-1:0] s_axis_tkeep,
-    input  logic                  s_axis_tvalid,
-    output logic                  s_axis_tready,
-    input  logic                  s_axis_tlast,
-    input  logic [USER_WIDTH-1:0] s_axis_tuser,
-
-    /*
-     * AXI output
-     */
-    input  logic                  m_clk,
-    input  logic                  m_rst,
-    output logic [DATA_WIDTH-1:0] m_axis_tdata,
-    output logic [KEEP_WIDTH-1:0] m_axis_tkeep,
-    output logic                  m_axis_tvalid,
-    input  logic                  m_axis_tready,
-    output logic                  m_axis_tlast,
-    output logic [USER_WIDTH-1:0] m_axis_tuser
+    // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
+    // reset are the interfaces' (axis_if)
+    axis_if.s_axis s_axis,  // AXI input
+    axis_if.m_axis m_axis   // AXI output
 );
+
+  // Chili.CHIPS: the body below keeps its original port names, bound here to
+  // the interface ports
+  localparam int DATA_WIDTH = $bits(s_axis.tdata);
+  localparam int KEEP_WIDTH = $bits(s_axis.tkeep);
+  localparam int USER_WIDTH = $bits(s_axis.tuser);
+
+  logic  s_clk;
+  assign s_clk = s_axis.clk;
+  logic  s_rst;
+  assign s_rst = s_axis.rst;
+  logic  m_clk;
+  assign m_clk = m_axis.clk;
+  logic  m_rst;
+  assign m_rst = m_axis.rst;
+
+  logic [DATA_WIDTH-1:0] s_axis_tdata;
+  assign                 s_axis_tdata  = s_axis.tdata;
+  logic [KEEP_WIDTH-1:0] s_axis_tkeep;
+  assign                 s_axis_tkeep  = s_axis.tkeep;
+  logic                  s_axis_tvalid;
+  assign                 s_axis_tvalid = s_axis.tvalid;
+  logic                  s_axis_tready;
+  assign                 s_axis.tready = s_axis_tready;
+  logic                  s_axis_tlast;
+  assign                 s_axis_tlast  = s_axis.tlast;
+  logic [USER_WIDTH-1:0] s_axis_tuser;
+  assign                 s_axis_tuser  = s_axis.tuser;
+
+  logic [DATA_WIDTH-1:0] m_axis_tdata;
+  logic [KEEP_WIDTH-1:0] m_axis_tkeep;
+  logic                  m_axis_tvalid;
+  logic                  m_axis_tready;
+  assign                 m_axis_tready = m_axis.tready;
+  logic                  m_axis_tlast;
+  logic [USER_WIDTH-1:0] m_axis_tuser;
+  assign                 m_axis.tdata  = m_axis_tdata;
+  assign                 m_axis.tkeep  = m_axis_tkeep;
+  assign                 m_axis.tvalid = m_axis_tvalid;
+  assign                 m_axis.tlast  = m_axis_tlast;
+  assign                 m_axis.tuser  = m_axis_tuser;
+  assign                 m_axis.tid    = '0;  // no tid
 
   localparam int ADDR_WIDTH = ((KEEP_ENABLE != 0) & (KEEP_WIDTH > 1)) ? $clog2(
       DEPTH / KEEP_WIDTH
   ) : $clog2(
       DEPTH
   );
+
+  // Chili.CHIPS: the bad-frame value and mask cut to the width of tuser
+  localparam logic [USER_WIDTH-1:0] USER_BAD_VALUE = USER_WIDTH'(USER_BAD_FRAME_VALUE);
+  localparam logic [USER_WIDTH-1:0] USER_BAD_MASK = USER_WIDTH'(USER_BAD_FRAME_MASK);
 
   // check configuration
   initial begin
@@ -110,30 +135,41 @@ module axis_async_fifo #(
       $finish;
     end
 
-    if (DROP_BAD_FRAME && (USER_BAD_FRAME_MASK & {USER_WIDTH{1'b1}}) == 0) begin
+    if (DROP_BAD_FRAME && USER_BAD_MASK == '0) begin
       $error("Error: Invalid USER_BAD_FRAME_MASK value (instance %m)");
+      $finish;
+    end
+
+    if (USER_WIDTH > 32) begin  // Chili.CHIPS: USER_BAD_FRAME_VALUE and _MASK hold 32
+      $error("Error: tuser over 32 bits (instance %m)");
       $finish;
     end
 
   end
 
-  // KEEP_AS_COUNT: tkeep as a byte count in the FIFO word, and back
-  localparam int KEEP_CNT_W = $clog2(KEEP_WIDTH + 1);
-  localparam int KEEP_MEM_W = KEEP_AS_COUNT ? KEEP_CNT_W : KEEP_WIDTH;  // tkeep's bits in a word
+  // KEEP_AS_COUNT (Chili.CHIPS): tkeep as a byte count in the FIFO word, and
+  // back. A beat carries 1 to KEEP_WIDTH bytes, never 0, so the count needs
+  // no extra bit for a full beat: $clog2(KEEP_WIDTH) bits, 0 standing for
+  // KEEP_WIDTH. At 16 bytes that is 4 bits, not 5 ($clog2(KEEP_WIDTH + 1)):
+  // the bit that keeps a 128-bit word and its sideband within 4 RAMB18 of 36
+  // bits (cpu_fifo's axis_fifo; the same here, one meaning per parameter). An
+  // improvement over storing tkeep whole, as Alex's IP does
+  localparam int KEEP_CNT_W = (KEEP_WIDTH > 1) ? $clog2(KEEP_WIDTH) : 1;
+  localparam int KEEP_MEM_W = KEEP_AS_COUNT ? KEEP_CNT_W : KEEP_WIDTH;    // tkeep's bits in a word
 
   function automatic logic [KEEP_CNT_W-1:0] keep2cnt(logic [KEEP_WIDTH-1:0] keep);
-    logic [KEEP_CNT_W-1:0] cnt;
-    cnt = '0;
+    int cnt;
+    cnt = 0;
     for (int i = 0; i < KEEP_WIDTH; i++) begin
-      cnt = cnt + KEEP_CNT_W'(keep[i]);
+      cnt = cnt + int'(keep[i]);
     end
-    return cnt;
+    return KEEP_CNT_W'(cnt);  // a full beat wraps to 0 (KEEP_WIDTH a power of 2)
   endfunction
 
   function automatic logic [KEEP_WIDTH-1:0] cnt2keep(logic [KEEP_CNT_W-1:0] cnt);
     logic [KEEP_WIDTH-1:0] keep;
     for (int i = 0; i < KEEP_WIDTH; i++) begin
-      keep[i] = KEEP_CNT_W'(i) < cnt;
+      keep[i] = (cnt == '0) | (KEEP_CNT_W'(i) < cnt);  // 0: a full beat
     end
     return keep;
   endfunction
@@ -244,53 +280,53 @@ module axis_async_fifo #(
                          : ~full;
   assign s_axis_tready = s_axis_ready_fifo & ~s_rst_sync3_reg;
 
-  logic [WIDTH-1:0] s_axis;
+  logic [WIDTH-1:0] s_axis_word;
 
   generate
-    assign s_axis[DATA_WIDTH-1:0] = s_axis_tdata;
+    assign s_axis_word[DATA_WIDTH-1:0] = s_axis_tdata;
     if (KEEP_ENABLE) begin : g_keep
       if (KEEP_AS_COUNT) begin : g_count
-        assign s_axis[KEEP_OFFSET+:KEEP_CNT_W] = keep2cnt(s_axis_tkeep);
+        assign s_axis_word[KEEP_OFFSET+:KEEP_CNT_W] = keep2cnt(s_axis_tkeep);
       end
       else begin : g_mask
-        assign s_axis[KEEP_OFFSET+:KEEP_WIDTH] = s_axis_tkeep;
+        assign s_axis_word[KEEP_OFFSET+:KEEP_WIDTH] = s_axis_tkeep;
       end
     end
     if (LAST_ENABLE) begin : g_last
-      assign s_axis[LAST_OFFSET] = s_axis_tlast;
+      assign s_axis_word[LAST_OFFSET] = s_axis_tlast;
     end
     if (USER_ENABLE) begin : g_user
-      assign s_axis[USER_OFFSET+:USER_WIDTH] = s_axis_tuser;
+      assign s_axis_word[USER_OFFSET+:USER_WIDTH] = s_axis_tuser;
     end
   endgenerate
 
-  logic [WIDTH-1:0] m_axis;
-  assign            m_axis = m_axis_pipe_reg[RAM_PIPELINE+1-1];
+  logic [WIDTH-1:0] m_axis_word;
+  assign            m_axis_word = m_axis_pipe_reg[RAM_PIPELINE+1-1];
 
   logic  m_axis_tready_pipe;
   logic  m_axis_tvalid_pipe;
   assign m_axis_tvalid_pipe = m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1];
 
   logic [DATA_WIDTH-1:0] m_axis_tdata_pipe;
-  assign                 m_axis_tdata_pipe = m_axis[DATA_WIDTH-1:0];
+  assign                 m_axis_tdata_pipe = m_axis_word[DATA_WIDTH-1:0];
   logic [KEEP_WIDTH-1:0] m_axis_tkeep_pipe;
   generate
     if (!KEEP_ENABLE) begin : g_rd_keep_none
       assign m_axis_tkeep_pipe = {KEEP_WIDTH{1'b1}};
     end
     else if (KEEP_AS_COUNT) begin : g_rd_keep_count
-      assign m_axis_tkeep_pipe = cnt2keep(m_axis[KEEP_OFFSET+:KEEP_CNT_W]);
+      assign m_axis_tkeep_pipe = cnt2keep(m_axis_word[KEEP_OFFSET+:KEEP_CNT_W]);
     end
     else begin : g_rd_keep_mask
-      assign m_axis_tkeep_pipe = m_axis[KEEP_OFFSET+:KEEP_WIDTH];
+      assign m_axis_tkeep_pipe = m_axis_word[KEEP_OFFSET+:KEEP_WIDTH];
     end
   endgenerate
   logic m_axis_tlast_pipe;
-  assign m_axis_tlast_pipe = LAST_ENABLE ? m_axis[LAST_OFFSET] | m_terminate_frame_reg : 1'b1;
+  assign m_axis_tlast_pipe = LAST_ENABLE ? m_axis_word[LAST_OFFSET] | m_terminate_frame_reg : 1'b1;
   logic [USER_WIDTH-1:0] m_axis_tuser_fifo;  // tuser from the FIFO, or the bad-frame value
   assign m_axis_tuser_fifo = m_terminate_frame_reg
-                           ? USER_BAD_FRAME_VALUE
-                           : m_axis[USER_OFFSET +: USER_WIDTH];
+                           ? USER_BAD_VALUE
+                           : m_axis_word[USER_OFFSET +: USER_WIDTH];
 
   logic [USER_WIDTH-1:0] m_axis_tuser_pipe;
   assign                 m_axis_tuser_pipe = USER_ENABLE ? m_axis_tuser_fifo : {USER_WIDTH{1'b0}};
@@ -339,7 +375,7 @@ module axis_async_fifo #(
   // the tuser of a beat marks a bad frame
   logic s_axis_tuser_bad;
   assign s_axis_tuser_bad =
-      (DROP_BAD_FRAME != 0) & |(USER_BAD_FRAME_MASK & ~(s_axis_tuser ^ USER_BAD_FRAME_VALUE));
+      (DROP_BAD_FRAME != 0) & |(USER_BAD_MASK & ~(s_axis_tuser ^ USER_BAD_VALUE));
 
   // Write logic
   always_ff @(posedge s_clk) begin
@@ -384,7 +420,7 @@ module axis_async_fifo #(
           end
         end
         else begin
-          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis;
+          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
           wr_ptr_reg                      <= wr_ptr_inc;
           wr_ptr_gray_reg                 <= bin2gray(wr_ptr_inc);
           if (s_axis_tlast || (!DROP_OVERSIZE_FRAME && (full_wr || send_frame_reg))) begin
@@ -447,7 +483,7 @@ module axis_async_fifo #(
         end
         else begin
           // transfer in
-          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis;
+          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
           wr_ptr_reg                      <= wr_ptr_inc;
           wr_ptr_commit_reg               <= wr_ptr_inc;
           wr_ptr_gray_reg                 <= bin2gray(wr_ptr_inc);
@@ -626,13 +662,14 @@ module axis_async_fifo #(
   assign m_axis_tuser       = m_axis_tuser_pipe;
 
 `ifdef SIM_ONLY
-  // KEEP_AS_COUNT keeps only a byte count: tkeep must be contiguous from byte 0
+  // KEEP_AS_COUNT keeps only a byte count: tkeep must be contiguous from byte
+  // 0, and not empty (a count of 0 reads back as a full beat)
   // verilog_format: off
   a_keep_contiguous :
   assert property (@(posedge s_clk) disable iff (s_rst)
       ((KEEP_AS_COUNT != 0) & (KEEP_ENABLE != 0) & s_axis_tvalid & s_axis_tready)
-      |-> ((s_axis_tkeep & (s_axis_tkeep + 1'b1)) == '0))
-  else begin $error("tkeep %b not contiguous from byte 0 (%m)", s_axis_tkeep); end
+      |-> (((s_axis_tkeep & (s_axis_tkeep + 1'b1)) == '0) & (s_axis_tkeep != '0)))
+  else begin $error("tkeep %b empty or not contiguous from byte 0 (%m)", s_axis_tkeep); end
   // verilog_format: on
 `endif
 

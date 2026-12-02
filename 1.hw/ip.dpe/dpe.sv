@@ -51,15 +51,23 @@ module dpe
     output nb_sta_t             to_csr_neighbor_table,
     output csr__dpe_drops__in_t to_csr_dpe_drops,                   // the drop counters' increments
     output ck_sta_t             to_csr_cryptokey_table,
-    dpe_if.s_axis               from_port             [DPE_PORTS],  // CPU, Ethernet 1 to 4
-    dpe_if.m_axis               to_port               [DPE_PORTS]   // CPU, Ethernet 1 to 4
+    axis_if.s_axis              from_port             [DPE_PORTS],  // CPU, Ethernet 1 to 4
+    axis_if.m_axis              to_port               [DPE_PORTS]   // CPU, Ethernet 1 to 4
 );
 
-  dpe_if muxed_1 (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) muxed_1 (
       .clk (from_port[0].clk),
       .rst (from_port[0].rst)
   );
-  dpe_if muxed_2 (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) muxed_2 (
       .clk (from_port[0].clk),
       .rst (from_port[0].rst)
   );

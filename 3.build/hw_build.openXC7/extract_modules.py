@@ -57,7 +57,7 @@ EXPECTED_MODULES = {
     'csr_pkg': 'package',
     
     # Interfaces (will be eliminated/inlined by sv2v)
-    'dpe_if': 'interface',
+    'axis_if': 'interface',
     'soc_if': 'interface',
     'gmii_if': 'interface',
     

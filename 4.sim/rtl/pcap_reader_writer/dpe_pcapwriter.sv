@@ -40,20 +40,21 @@
 //   DPE wrapper for PCAP packet writer
 //==========================================================================
 
-module dpe_pcapwriter#
-(
+module dpe_pcapwriter
+   import dpe_pkg::*;
+#(
    parameter PCAP_FILENAME = "none"
 ) (
-   dpe_if.s_axis inp
+   axis_if.s_axis inp
 );
    avalon_if #(.DATA_WIDTH(128)) avalon_int(.clk(inp.clk),.rst(inp.rst));
-   axis_if #(.DATA_WIDTH(128)) axis_int(.clk(inp.clk),.rst(inp.rst));
+   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(inp.clk),.rst(inp.rst));
 
-   assign axis_int.data = inp.tdata;
-   assign axis_int.valid = inp.tvalid;
-   assign axis_int.last = inp.tlast;
-   assign axis_int.keep = inp.tkeep;
-   assign inp.tready = axis_int.ready;
+   assign axis_int.tdata = inp.tdata;
+   assign axis_int.tvalid = inp.tvalid;
+   assign axis_int.tlast = inp.tlast;
+   assign axis_int.tkeep = inp.tkeep;
+   assign inp.tready = axis_int.tready;
 
    pcapwriter #(
       .PCAP_FILENAME(PCAP_FILENAME),

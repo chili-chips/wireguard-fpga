@@ -5,8 +5,8 @@
 #
 # Lint of the RTL of top (1.hw/top.filelist, via sources.sh) and of the DPE
 # blocks inside dpe_switch (BLOCK_TOPS in sources.sh, each also a top of
-# its own, interface ports and all): syntax and limited semantic
-# checks with a set of opensource tools, run in this order:
+# its own, through its wrapper when it has axis_if ports): syntax and
+# limited semantic checks with a set of opensource tools, run in this order:
 #
 #   tags       every /*LINT:OK*/ sits on an output port, every unique and
 #              priority case of our RTL has a default, and our RTL has no

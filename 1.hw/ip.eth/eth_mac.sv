@@ -45,8 +45,8 @@ module eth_mac (
     input  logic       gtx_rst,
     gmii_if.MST        gmii,
     output logic [1:0] speed,
-    dpe_if.s_axis      tx_fifo,
-    dpe_if.m_axis      rx_fifo
+    axis_if.s_axis     tx_fifo,
+    axis_if.m_axis     rx_fifo
 );
   // FIFOs of 8 KB: 512 words of 16 bytes, all the depth of the RAMB18s their
   // width takes (4 Kb would leave half of each empty). A frame needs under

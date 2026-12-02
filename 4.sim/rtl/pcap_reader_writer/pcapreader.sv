@@ -24,7 +24,7 @@ module pcapreader#
     output logic          available = 0,
 
     avalon_if.out         from_reader_avalon,              //Avalon interface output
-    axis_if.out           from_reader_axis,                //Axis interface output
+    axis_if.m_axis           from_reader_axis,                //Axis interface output
 
     output logic [7:0]    pktcount = 0,
     output logic          newpkt = 0,
@@ -110,7 +110,7 @@ module pcapreader#
     /* verilator lint_off BLKSEQ */
     always @(posedge clk_out)
     begin
-    if(from_reader_avalon.ready==1 || from_reader_axis.ready==1) begin
+    if(from_reader_avalon.ready==1 || from_reader_axis.tready==1) begin
         if (eof != 0 || pcapfinished == 1) begin
             pcapfinished <= 1;
 	    if(SIGNAL_TYPE == "avalon") begin
@@ -120,9 +120,9 @@ module pcapreader#
                 from_reader_avalon.data <= {DATA_WIDTH{1'b0}};
 		from_reader_avalon.empty <= {EMPTY_WIDTH{1'b0}};
 	    end else begin
-		from_reader_axis.last <= 0;
-                from_reader_axis.valid <= 0;
-	        from_reader_axis.data <= {DATA_WIDTH{1'b0}};
+		from_reader_axis.tlast <= 0;
+                from_reader_axis.tvalid <= 0;
+	        from_reader_axis.tdata <= {DATA_WIDTH{1'b0}};
 	    end
 
         end else if (eof == 0 && actLen == 0 && reset == 0) begin
@@ -166,10 +166,10 @@ module pcapreader#
                     from_reader_avalon.data <= {DATA_WIDTH{1'b0}};
                     from_reader_avalon.empty <= {EMPTY_WIDTH{1'b0}};
                 end else begin
-		    from_reader_axis.last <= 0;
-	            from_reader_axis.valid <= 0;
-                    from_reader_axis.data <= {DATA_WIDTH{1'b0}};
-                    from_reader_axis.keep <= {KEEP_WIDTH{1'b0}};
+		    from_reader_axis.tlast <= 0;
+	            from_reader_axis.tvalid <= 0;
+                    from_reader_axis.tdata <= {DATA_WIDTH{1'b0}};
+                    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b0}};
                 end
 	    end else begin
                 pcapfinished <= 1;
@@ -180,10 +180,10 @@ module pcapreader#
                     from_reader_avalon.data <= {DATA_WIDTH{1'b0}};
                     from_reader_avalon.empty <= {EMPTY_WIDTH{1'b0}};
                 end else begin
-		    from_reader_axis.last <= 0;
-	            from_reader_axis.valid <= 0;
-                    from_reader_axis.data <= {DATA_WIDTH{1'b0}};
-                    from_reader_axis.keep <= {KEEP_WIDTH{1'b0}};
+		    from_reader_axis.tlast <= 0;
+	            from_reader_axis.tvalid <= 0;
+                    from_reader_axis.tdata <= {DATA_WIDTH{1'b0}};
+                    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b0}};
                 end
             end
 
@@ -197,15 +197,15 @@ module pcapreader#
                     from_reader_avalon.data <= {DATA_WIDTH{1'b0}};
                     from_reader_avalon.empty <= {EMPTY_WIDTH{1'b0}};
                 end else begin
-	            from_reader_axis.last <= 0;
-	            from_reader_axis.valid <= 0;
-                    from_reader_axis.data <= {DATA_WIDTH{1'b0}};
-                    from_reader_axis.keep <= {KEEP_WIDTH{1'b0}};
+	            from_reader_axis.tlast <= 0;
+	            from_reader_axis.tvalid <= 0;
+                    from_reader_axis.tdata <= {DATA_WIDTH{1'b0}};
+                    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b0}};
                 end
 
 	    end else if (cnt_clk>=timestamp_new_ps) begin  //start with new packet after clock counter became larger than the precalculated timestamp
 
-	        if(from_reader_avalon.ready==1 || from_reader_axis.ready==1) begin   //check if ready signal is active; if ready is not active, there is backpressure
+	        if(from_reader_avalon.ready==1 || from_reader_axis.tready==1) begin   //check if ready signal is active; if ready is not active, there is backpressure
 	            newpkt <= 0;
 	            capLen <= (capLen > bytes_data_out-1) ? capLen - bytes_data_out : 0;
                     actLen <= (actLen > bytes_data_out-1) ? actLen - bytes_data_out : 0;
@@ -214,7 +214,7 @@ module pcapreader#
 	                from_reader_avalon.sop <= newpkt;
 			from_reader_avalon.eop <= actLen <= bytes_data_out;
                     end else begin
-			from_reader_axis.last <= actLen <= bytes_data_out;
+			from_reader_axis.tlast <= actLen <= bytes_data_out;
                     end
 
                     if(capLen == actLen) begin                                   //case 1: captured and actual length (on wire) are equal; assign values for data and empty/keep signals
@@ -222,7 +222,7 @@ module pcapreader#
 		            if(SIGNAL_TYPE == "avalon") begin
                                 from_reader_avalon.data[(bytes_data_out-1-i)*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
                             end else begin
-				from_reader_axis.data[i*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
+				from_reader_axis.tdata[i*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
                             end
                         end
 
@@ -230,13 +230,13 @@ module pcapreader#
                             from_reader_avalon.empty <= EMPTY_WIDTH'((capLen > bytes_data_out) ? 0 : bytes_data_out - capLen);
 	                end else begin
                             if(capLen>bytes_data_out) begin
-			        from_reader_axis.keep <= {KEEP_WIDTH{1'b1}};
+			        from_reader_axis.tkeep <= {KEEP_WIDTH{1'b1}};
                             end else begin
                                 for (i=0; i<KEEP_WIDTH; i=i+1) begin
 				    if(i<KEEP_WIDTH-(bytes_data_out-capLen)) begin
-			                from_reader_axis.keep[i]<=1;
+			                from_reader_axis.tkeep[i]<=1;
                                     end else begin
-					from_reader_axis.keep[i]<=0;
+					from_reader_axis.tkeep[i]<=0;
                                     end
                                 end
                             end
@@ -248,7 +248,7 @@ module pcapreader#
                                 if(SIGNAL_TYPE == "avalon") begin
                                     from_reader_avalon.data[(bytes_data_out-1-i)*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
                                 end else begin
-				    from_reader_axis.data[i*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
+				    from_reader_axis.tdata[i*8+:8] <= capLen > i ? $fgetc(file) : 8'b0;
                                 end
                             end
 
@@ -256,13 +256,13 @@ module pcapreader#
 		                from_reader_avalon.empty <= EMPTY_WIDTH'((actLen > bytes_data_out) ? 0 : bytes_data_out - actLen);
                             end else begin
 				if(actLen>bytes_data_out) begin
-				    from_reader_axis.keep <= {KEEP_WIDTH{1'b1}};
+				    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b1}};
                                 end else begin
                                     for (i=0; i<KEEP_WIDTH; i=i+1) begin
 				        if(i<KEEP_WIDTH-(bytes_data_out-actLen)) begin
-				            from_reader_axis.keep[i]<=1;
+				            from_reader_axis.tkeep[i]<=1;
                                         end else begin
-					    from_reader_axis.keep[i]<=0;
+					    from_reader_axis.tkeep[i]<=0;
                                         end
                                     end
                                 end
@@ -273,7 +273,7 @@ module pcapreader#
                                 if(SIGNAL_TYPE == "avalon") begin
                                     from_reader_avalon.data[(bytes_data_out-1-i)*8+:8] <= 8'b0;
                                 end else begin
-				    from_reader_axis.data[i*8+:8] <= 8'b0;
+				    from_reader_axis.tdata[i*8+:8] <= 8'b0;
                                 end
                             end
 
@@ -281,13 +281,13 @@ module pcapreader#
 		                from_reader_avalon.empty <= EMPTY_WIDTH'((actLen > bytes_data_out) ? 0 : bytes_data_out - actLen);
 		            end else begin
                                 if(actLen>bytes_data_out) begin
-				    from_reader_axis.keep <= {KEEP_WIDTH{1'b1}};
+				    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b1}};
                                 end else begin
                                     for (i=0; i<KEEP_WIDTH; i=i+1) begin
 				        if(i<KEEP_WIDTH-(bytes_data_out-actLen)) begin
-				            from_reader_axis.keep[i]<=1;
+				            from_reader_axis.tkeep[i]<=1;
                                         end else begin
-					    from_reader_axis.keep[i]<=0;
+					    from_reader_axis.tkeep[i]<=0;
                                         end
                                     end
                                 end
@@ -302,7 +302,7 @@ module pcapreader#
                     if(SIGNAL_TYPE == "avalon") begin
 		        from_reader_avalon.valid <= 1;
 		    end else begin
-                        from_reader_axis.valid <= 1;
+                        from_reader_axis.tvalid <= 1;
 		    end
 		end
 	    end else begin
@@ -313,10 +313,10 @@ module pcapreader#
                     from_reader_avalon.data <= {DATA_WIDTH{1'b0}};
                     from_reader_avalon.empty <= {EMPTY_WIDTH{1'b0}};
                 end else begin
-                    from_reader_axis.last <= 0;
-		    from_reader_axis.valid <= 0;
-                    from_reader_axis.data <= {DATA_WIDTH{1'b0}};
-                    from_reader_axis.keep <= {KEEP_WIDTH{1'b0}};
+                    from_reader_axis.tlast <= 0;
+		    from_reader_axis.tvalid <= 0;
+                    from_reader_axis.tdata <= {DATA_WIDTH{1'b0}};
+                    from_reader_axis.tkeep <= {KEEP_WIDTH{1'b0}};
 		end
 	    end
         end

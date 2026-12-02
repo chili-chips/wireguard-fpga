@@ -16,9 +16,9 @@ See the root `README.md` for the full architecture writeup (HW/SW partitioning d
 ## Repository Layout
 
 ```
-1.hw/          SystemVerilog RTL: DPE cores and their dpe_if/packages (ip.dpe/), IP lookup engine
+1.hw/          SystemVerilog RTL: DPE cores and their packages (ip.dpe/), IP lookup engine
                (ip.lkup/: route table + lookup), Ethernet port glue
-               (ip.eth/: MAC/PHY wrappers, GMII), infra (ip.infra/: CSR, FIFOs, UART, clocking),
+               (ip.eth/: MAC/PHY wrappers, GMII), infra (ip.infra/: axis_if, CSR, FIFOs, UART, clocking),
                soft CPU (ip.cpu/: eduBOS5 default, or PicoRV32), top.sv + top.filelist
 2.sw/          Bare-metal C/C++ firmware for the RISC-V control plane (app/), CSR register tests (tests/)
 3.build/       Build orchestration — see "Build Commands" below
@@ -72,7 +72,7 @@ make -f MakefileVProc.mk clean
 ```
 `soc_cpu` is auto-selected between RTL (eduBOS5/PicoRV32; IBEX exists only as an ISS timing model) and the VProc virtual-processor model depending on which files are in `top.filelist`; see `4.sim/README.md` for the full picture (co-sim HAL usage, ISS timing models, PCAP replay, gdb debugging). `4.sim/Makefile` runs `MakefileVProc.mk CPU=rtl`: the RTL `soc_cpu` that `1.hw/top.filelist` lists (eduBOS5 by default) runs the firmware, and VProc still drives the UDP BFMs.
 
-**Lint, format, LEQ** (`3.build/hw_build.openXC7/`, as on openPCIE; sources from `1.hw/top.filelist`, plus the DPE blocks inside `dpe_switch`, each also linted as a top of its own (`BLOCK_TOPS` in `sources.sh`: `read_slang --allow-toplevel-iface-ports`); CI: `.github/workflows/lint.yml`, `verible.yml` run the same scripts):
+**Lint, format, LEQ** (`3.build/hw_build.openXC7/`, as on openPCIE; sources from `1.hw/top.filelist`, plus the DPE blocks inside `dpe_switch`, each also linted as a top of its own (`BLOCK_TOPS` in `sources.sh`: a block with `axis_if` ports through its wrapper `<block>_top.sv`, which makes the interfaces with the DPE's parameters); CI: `.github/workflows/lint.yml`, `verible.yml` run the same scripts):
 ```bash
 S=3.build/hw_build.openXC7
 bash $S/run-lint.sh                       # tags, verilator, yosys, reset, ram, iob, slang, verible, ghdl, ghdl-verilator, cdc, check-timing, methodology; waivers in run-lint-waivers.txt
@@ -95,7 +95,7 @@ RTL conventions: [`1.hw/README.md#rtl-coding-rules`](1.hw/README.md#rtl-coding-r
 
 **CSR as the sole control/data-plane bridge.** Everything crossing between the RISC-V CPU and the DPE — including the Rx/Tx FIFO packet data itself — goes through 32-bit CSR registers (`csr.cpu_fifo.rx.*`/`tx.*`), not DMA. This is deliberate: control traffic (handshakes) is infrequent, so a CSR-mapped FIFO interface (~210-240 Mbps ceiling per `2.sw/README.md`'s estimate) is acceptable for it, but it must never carry bulk user data — that stays entirely in the DPE's AXI4-Stream pipeline.
 
-**AXI4-Stream `TUSER` carries internal routing metadata**, not protocol data: `TUSER[7]=bypass_all` (skip the DPE entirely), `TUSER[6]=bypass_stage` (skip next DPE stage), `TUSER[5:3]=src`/`TUSER[2:0]=dst` (0=CPU, 1-4=eth ports, 7=broadcast). `TID[7:0]` carries the peer index from the routing-table lookup. Endianness is mixed by design: `TDATA` is little-endian, but Ethernet/IP/UDP header fields inside it are big-endian (network order) while WireGuard protocol fields are little-endian — get this backwards and header parsing silently corrupts.
+**AXI4-Stream `TUSER` carries internal routing metadata**, not protocol data: `TUSER[7]=bypass_all` (skip the DPE entirely), `TUSER[6]=bypass_stage` (skip next DPE stage), `TUSER[5:3]=src`/`TUSER[2:0]=dst` (0=CPU, 1-4=eth ports, 7=broadcast). `TID[5:0]` carries the peer index (a cryptokey entry, `DPE_ID_W` = 6) from the routing-table lookup. Endianness is mixed by design: `TDATA` is little-endian, but Ethernet/IP/UDP header fields inside it are big-endian (network order) while WireGuard protocol fields are little-endian — get this backwards and header parsing silently corrupts.
 
 **Atomic CSR updates use a pause/drain handshake, not double-buffering.** Because the cryptokey routing table lives in plain registers (not write-buffered — 1-bit WBR costs 3 flip-flops), updating it safely means: CPU sets `csr.dpe.fcr.pause`, the round-robin input mux stops accepting new packets after its current queue, every DPE stage drains in flight and goes IDLE, CPU polls `csr.dpe.fcr.idle`, only then writes the table, then clears `pause`. Never assume a register write to routing/key tables is safe while the DPE is running.
 

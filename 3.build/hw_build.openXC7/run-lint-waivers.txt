@@ -98,7 +98,7 @@ reset 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.rx_ssio_sdr_ins
 #   DPE input pipeline: tdata (header fields), as a block top and in the
 #   switch; and the DPE input skid buffer's tdata the disassembler parses.
 #   Each is read only with its tvalid, which is reset
-reset '(u_dpe\.u_dpe_switch\.u_(en|de)cryptor\.)?u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst\.g_skid\.m_axis_tdata_reg'
+reset '(u_dpe\.u_dpe_switch\.u_(en|de)cryptor\.|u_blk\.)u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst\.g_skid\.m_axis_tdata_reg'
 reset 'u_dpe\.u_dpe_mux\.u_dpe_if_skid_buffer_to_dpe\.sbuff\.g_skid\.m_axis_tdata_reg'
 #   The register slice on the shared core's decrypt output: tdata (the
 #   plaintext's first beat, its IPv4 length), read only with its tvalid
@@ -107,10 +107,6 @@ reset 'u_dpe\.u_dpe_switch\.u_dec_out_reg\.g_skid\.m_axis_tdata_reg'
 # external_lib: a reset synchronizer's output resets the async FIFO reset
 # synchronizers (async) and the logic of its clock domain (sync), by design
 verilator ^%Warning-SYNCASYNCNET: 1\.hw/external_lib/(axis/sync_reset|ethernet/gmii_phy_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg)'$
-# external_lib: an axis_fifo built with ID_ENABLE = 0 (the MAC FIFOs) reads no tid
-verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/axis/axis_fifo\.sv:[0-9]+:[0-9]+: Signal is not used: 's_axis_tid'$
-# external_lib: the receive tuser (bad frame) of the MAC FIFO is not used
-verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+:[0-9]+: Signal is not used: 'rx_axis_tuser'$
 # CPU=picorv32: read data (PicoRV32's mem_rdata_q, the data bus, the
 # routing, neighbor and cryptokey table RAMs) reaches the instruction decode,
 # a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table;

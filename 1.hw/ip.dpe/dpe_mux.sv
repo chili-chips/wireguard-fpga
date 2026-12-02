@@ -49,11 +49,11 @@
 module dpe_mux
   import dpe_pkg::*;
 (
-    input  logic  pause,
-    output logic  idle,
+    input  logic   pause,
+    output logic   idle,
 
-    dpe_if.s_axis from_port[DPE_PORTS],
-    dpe_if.m_axis to_dpe
+    axis_if.s_axis from_port[DPE_PORTS],
+    axis_if.m_axis to_dpe
 );
 
   typedef logic [$clog2(DPE_PORTS)-1:0] port_t;
@@ -90,7 +90,11 @@ module dpe_mux
   phase_t phase, phase_next;
   port_t port, port_next;
 
-  dpe_if to_dpe_sbuff (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) to_dpe_sbuff (
       .clk (to_dpe.clk),
       .rst (to_dpe.rst)
   );

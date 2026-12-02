@@ -7,10 +7,11 @@
 # interfaces, DPE, SOC, CPU, CSR) between two versions of the RTL, with Yosys
 # (read_slang), chip view (SYNTHESIS defined). Use it to prove that a cleanup
 # does not change behaviour. The DPE blocks inside dpe_switch are also
-# tops of their own, interface ports and all: dpe_wg_encryptor, dpe_wg_decryptor,
-# lkup_egress, dpe_wg_disassembler; dpe_switch's shared generated
+# tops of their own (BLOCK_TOPS in sources.sh): dpe_wg_encryptor,
+# dpe_wg_decryptor, lkup_egress, dpe_wg_disassembler through their wrappers
+# <block>_top, and lkup_peer_table; dpe_switch's shared generated
 # ChaCha20-Poly1305 core is a black box (gen_core_bb.py).
-# LEQ_TOPS="top dpe_wg_encryptor ..." picks the tops (default: all).
+# LEQ_TOPS="top dpe_wg_encryptor_top ..." picks the tops (default: all).
 #
 # usage:  bash run-leq.sh <gold 1.hw> <gate 1.hw> [sed script]
 #         LEQ_EXTRA=<file> bash run-leq.sh ... Yosys commands run after equiv_make,
@@ -39,9 +40,11 @@
 # too many to prove as flops. A small one (64 words at most, a buffer of a
 # few beats) is mapped to flops (memory_map), so it can be compared with the
 # same buffer written as registers. equiv_struct merges the memories whose inputs
-# match; a memory whose inputs differ ends the run with "No SAT model
-# available for cell ... ($mem_v2)". Only "Equivalence successfully proven"
-# is a pass.
+# match. equiv_induct leaves the memories out of its model: a merged one is
+# then a free input shared by gold and gate (sound: an unmerged one gives each
+# side its own free input, and the proof fails), so a register that needs
+# induction downstream of a FIFO is still proven. Only "Equivalence
+# successfully proven" is a pass.
 #
 # LEQ_MODE (default auto):
 #   flat  the whole design flattened, as above: one proof, end to end
@@ -58,6 +61,10 @@
 # change that moves or renames files (default: this one, for both), e.g.
 #   git show HEAD:3.build/hw_build.openXC7/sources.sh > /tmp/gold-sources.sh
 #
+# A gold tree from before axis_if (with dpe_if.sv, no <block>_top.sv) is used as
+# a copy with the gate's block-top wrappers, their axis_if made dpe_if: e.g.
+#   git archive f02ad85 1.hw | tar -x -C /tmp/gold; bash run-leq.sh /tmp/gold/1.hw ../../1.hw
+#
 # Needs Yosys with read_slang: built into the openXC7 Yosys, a plugin in the
 # OSS CAD Suite. When YOSYS_ARGS is not set, it is "" if the Yosys has
 # read_slang, else "-m slang". YOSYS, YOSYS_CONFIG and PYTHON override the
@@ -66,6 +73,20 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/sources.sh"
 GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd); MAP=${3:-}
+# A gold tree from before axis_if (dpe_if, 2026-12) has no block-top wrappers
+# (<block>_top.sv): the gate's are copied into a copy of the gold tree, their
+# axis_if instances made dpe_if, so both sides have the same tops and names
+if [ ! -f "$GOLD/ip.dpe/dpe_wg_encryptor_top.sv" ] && [ -f "$GOLD/ip.dpe/dpe_if.sv" ]; then
+  GOLD_COPY=$(mktemp -d)
+  cp -r "$GOLD" "$GOLD_COPY/1.hw"
+  GOLD=$GOLD_COPY/1.hw
+  for f in ip.dpe/dpe_wg_encryptor_top.sv ip.dpe/dpe_wg_decryptor_top.sv \
+           ip.dpe/dpe_wg_disassembler_top.sv ip.lkup/lkup_egress_top.sv; do
+    perl -0pe 's/axis_if\s*#\(\s*\.DATA_W\s*\(DPE_DATA_W\),\s*\.ID_W\s*\(DPE_ID_W\),\s*\.user_t\s*\(dpe_tuser_t\)\s*\)/dpe_if/g' \
+      "$GATE/$f" > "$GOLD/$f"
+  done
+  echo "gold: block-top wrappers on dpe_if in $GOLD"
+fi
 BLD=$(cd "$HERE/.." && pwd)
 YOSYS=${YOSYS:-yosys}
 YOSYS_CONFIG=${YOSYS_CONFIG:-yosys-config}
@@ -82,10 +103,11 @@ PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
 # both sides; its proof against the Python source is PipelineC#398)
 GEN=$BLD/pypeline_build/soc  # the core the DPE uses, gzip'd
 CORES="chacha20poly1305_encrypt_decrypt_shared"
-# The tops: the design, and the DPE blocks inside dpe_switch, whose
-# dpe_if ports read_slang turns into top ports (--allow-toplevel-iface-ports).
-# Each interface brings its own clock input (inp.clk, outp.clk): the proof
-# does not see a flop moved from one to the other (one clock in the DPE)
+# The tops: the design, and the DPE blocks inside dpe_switch through their
+# wrappers (<block>_top.sv), whose ports are the signals of the
+# blocks' interfaces, with one clock and reset for all of them, as in the DPE.
+# --allow-toplevel-iface-ports stays for a gold tree whose blocks are tops
+# with interface ports themselves
 TOPS=${LEQ_TOPS:-top $BLOCK_TOPS}
 W=$(mktemp -d); cd "$W"
 
@@ -142,7 +164,7 @@ hierarchy -top eq
 $EXTRA
 equiv_struct
 equiv_simple -seq 3
-equiv_induct -seq 3
+equiv_induct -seq 3 * t:\$mem_v2 %d
 equiv_status
 EOF
   rc=0
@@ -183,7 +205,7 @@ hier() {
       echo "hierarchy -top eq"
       echo "equiv_struct"
       echo "equiv_simple -seq 3"
-      echo "equiv_induct -seq 3"
+      echo "equiv_induct -seq 3 * t:\$mem_v2 %d"
       echo "equiv_status"
     done
   } > hier.ys

@@ -24,7 +24,7 @@ package lkup_pkg;
   // what a route does with a packet: to dst, for peer, through the tunnel
   // when encrypt is set
   typedef struct packed {
-    dpe_peer_idx_t peer_idx;  // [11:4]
+    dpe_peer_idx_t peer_idx;  // [9:4]
     logic          encrypt;   // [3]
     dpe_addr_t     dst;       // [2:0]
   } route_act_t;
@@ -35,11 +35,11 @@ package lkup_pkg;
   // packet's IPv4 destination). A free entry (valid clear, as after reset)
   // matches nothing
   typedef struct packed {
-    logic        valid;    // [108]
-    logic [31:0] prefix;   // [107:76]
-    logic [31:0] mask;     // [75:44]
-    ipv4_addr_t  gateway;  // [43:12]
-    route_act_t  act;      // [11:0]
+    logic        valid;    // [106]
+    logic [31:0] prefix;   // [105:74]
+    logic [31:0] mask;     // [73:42]
+    ipv4_addr_t  gateway;  // [41:10]
+    route_act_t  act;      // [9:0]
   } route_t;
 
   // a write enable per field: the CPU writes one register per access (valid
@@ -123,7 +123,7 @@ package lkup_pkg;
 
   // the cryptokey table: 64 entries of 32 words (csr.rdl, stride 0x80), so
   // a CSR address is {entry, word, 2'b00}
-  localparam int CK_ENTRIES = 64;
+  localparam int CK_ENTRIES = DPE_PEERS;           // one per peer (dpe_pkg), 64
   localparam int CK_ENTRY_W = $clog2(CK_ENTRIES);  // 6: addr[12:7]
   localparam int CK_WORDS   = 32;
   localparam int CK_WORD_W  = 5;                   // addr[6:2]

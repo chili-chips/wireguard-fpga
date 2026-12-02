@@ -32,13 +32,13 @@ module tb
   logic clk, rst;
   logic pcapfinished, enc_idle, dec_idle;
 
-  dpe_if from_pcap (.clk(clk), .rst(rst));
-  dpe_if to_enc    (.clk(clk), .rst(rst));
-  dpe_if from_enc  (.clk(clk), .rst(rst));
-  dpe_if wire_in   (.clk(clk), .rst(rst));  // the WireGuard frames, stalled
-  dpe_if to_dec    (.clk(clk), .rst(rst));  // the same, one frame corrupted
-  dpe_if from_dec  (.clk(clk), .rst(rst));
-  dpe_if to_pcap   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc    (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc  (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) wire_in   (.clk(clk), .rst(rst));  // the WireGuard frames, stalled
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dec    (.clk(clk), .rst(rst));  // the same, one frame corrupted
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dec  (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst(rst));
 
   // The peer's routing-table entry; MAC, IP and port in bus byte order
   localparam wg_peer_cfg_t PEER = '{
@@ -70,7 +70,7 @@ module tb
       .PCAP_FILENAME     (LOOPBACK ? "../../dpe_wg_encryptor/plaintext_mix.pcap" :
                                      "../wg_mix.pcap"),
       .TUSER_BYPASS_STAGE(1'b0),
-      .TID               (8'd1)  // entry 1: entry 0 is never a peer (#97)
+      .TID               (6'd1)  // entry 1: entry 0 is never a peer (#97)
   ) pcaprd (
       .outp        (from_pcap),
       .pcapfinished(pcapfinished)
@@ -80,8 +80,8 @@ module tb
     dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in (.inp(from_pcap), .outp(to_enc));
 
     // its core: standalone encrypt (in the SoC, dpe_switch's shared one)
-    dpe_if to_enc_core   (.clk(clk), .rst(rst));
-    dpe_if from_enc_core (.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc_core   (.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc_core (.clk(clk), .rst(rst));
     logic [255:0] enc_key;
     logic [ 95:0] enc_nonce;
 
@@ -176,8 +176,8 @@ module tb
   assign to_dec.tid     = wire_in.tid;
 
   // the core: standalone decrypt (in the SoC, dpe_switch's shared one)
-  dpe_if to_core   (.clk(clk), .rst(rst));
-  dpe_if from_core (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst(rst));
   logic [255:0] core_key;
   logic [ 95:0] core_nonce;
   logic         core_verified;

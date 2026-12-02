@@ -46,11 +46,15 @@
 module dpe_demux
   import dpe_pkg::*;
 (
-    dpe_if.s_axis from_dpe,
-    dpe_if.m_axis to_port [DPE_PORTS]
+    axis_if.s_axis from_dpe,
+    axis_if.m_axis to_port [DPE_PORTS]
 );
 
-  dpe_if from_dpe_sbuff (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) from_dpe_sbuff (
       .clk (from_dpe.clk),
       .rst (from_dpe.rst)
   );
@@ -91,7 +95,11 @@ module dpe_demux
 
   // each output: the beat when selected, through its skid buffer
   for (genvar p = 0; p < DPE_PORTS; p++) begin : g_out
-    dpe_if to_sbuff (
+    axis_if #(
+        .DATA_W (DPE_DATA_W),
+        .ID_W   (DPE_ID_W),
+        .user_t (dpe_tuser_t)
+    ) to_sbuff (
         .clk (from_dpe.clk),
         .rst (from_dpe.rst)
     );

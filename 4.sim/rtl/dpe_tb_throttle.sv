@@ -6,7 +6,7 @@
 // Wireguard-1GE FPGA * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   Bench stage between two dpe_if: a beat passes only in a clock where a
+//   Bench stage between two DPE axis_if: a beat passes only in a clock where a
 //   free-running LFSR lets it, so the upstream sees backpressure and the
 //   downstream sees bubbles. PASS_PCT of the clocks pass (0 to 100);
 //   SEED picks the pattern.
@@ -16,8 +16,8 @@ module dpe_tb_throttle #(
     parameter int          PASS_PCT = 50,
     parameter logic [15:0] SEED     = 16'hACE1
 ) (
-    dpe_if.s_axis inp,
-    dpe_if.m_axis outp
+    axis_if.s_axis inp,
+    axis_if.m_axis outp
 );
   logic [15:0] lfsr;
   logic        go;  // this clock, a beat may pass

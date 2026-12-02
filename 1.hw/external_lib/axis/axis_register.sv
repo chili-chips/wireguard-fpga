@@ -8,20 +8,18 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001 (ports: SystemVerilog dpe_if, by Chili.CHIPS)
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 
 /*
  * AXI4-Stream register
  */
-module axis_register
-  import dpe_pkg::*;
-#(
+module axis_register #(
     // Propagate tkeep signal
     parameter bit KEEP_ENABLE = 1,
     // Propagate tlast signal
     parameter bit LAST_ENABLE = 1,
     // Propagate tid signal
-    // (Chili.CHIPS: on by default, dpe_if carries the peer index in tid)
+    // (Chili.CHIPS: on by default, the DPE carries the peer index in tid)
     parameter bit ID_ENABLE   = 1,
     // Propagate tuser signal
     parameter bit USER_ENABLE = 1,
@@ -29,16 +27,16 @@ module axis_register
     // 0 to bypass, 1 for simple buffer, 2 for skid buffer
     parameter int REG_TYPE    = 2
 ) (
-    dpe_if.s_axis s_axis,
-    dpe_if.m_axis m_axis
+    axis_if.s_axis s_axis,
+    axis_if.m_axis m_axis
 );
 
-  // Chili.CHIPS: the widths are dpe_if's, from dpe_pkg; the body below keeps
-  // its original port names, bound here to the interface ports
-  localparam int DATA_WIDTH = DPE_DATA_W;
-  localparam int KEEP_WIDTH = DPE_KEEP_W;
-  localparam int ID_WIDTH   = DPE_ID_W;
-  localparam int USER_WIDTH = DPE_USER_W;
+  // Chili.CHIPS: the widths are the interface's (axis_if); the body below
+  // keeps its original port names, bound here to the interface ports
+  localparam int DATA_WIDTH = $bits(s_axis.tdata);
+  localparam int KEEP_WIDTH = $bits(s_axis.tkeep);
+  localparam int ID_WIDTH   = $bits(s_axis.tid);
+  localparam int USER_WIDTH = $bits(s_axis.tuser);
 
   logic  clk;
   assign clk = s_axis.clk;

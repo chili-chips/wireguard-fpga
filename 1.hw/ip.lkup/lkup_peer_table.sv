@@ -83,14 +83,11 @@ module lkup_peer_table
   assign                csr_wr    = csr_cfg.req & csr_cfg.req_is_wr;
   assign                csr_rd    = csr_cfg.req & ~csr_cfg.req_is_wr;
 
-  // the data-plane readers' entries (a peer index, tid, has 8 bits: the
-  // table holds 64 peers)
+  // the data-plane readers' entries (a peer index, tid, is an entry)
   entry_t enc_e, dec_e, rcv_e;
-  logic [3:0] NC_idx_hi;
-  assign      enc_e     = enc_req.idx[CK_ENTRY_W-1:0];
-  assign      dec_e     = dec_req.idx[CK_ENTRY_W-1:0];
-  assign      rcv_e     = rcv[CK_ENTRY_W-1:0];
-  assign      NC_idx_hi = {enc_req.idx[7:CK_ENTRY_W], dec_req.idx[7:CK_ENTRY_W]};
+  assign enc_e = enc_req.idx;
+  assign dec_e = dec_req.idx;
+  assign rcv_e = rcv[CK_ENTRY_W-1:0];
 
   word_t dp_rd [CK_WORDS];  // each word at its reader's entry
   word_t cpu_rd[CK_WORDS];  // each word at the CPU's entry

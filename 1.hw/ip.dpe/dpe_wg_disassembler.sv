@@ -79,8 +79,8 @@ module dpe_wg_disassembler
     input  rcv_rsp_t     rcv_rsp,  // its peer (lookup, combinational on wg_rcv)
     input  ipv4_addr_t   wg_ip,    // this device's WireGuard address (CSR)
     input  udp_port_t    wg_port,  // the WireGuard UDP listen port (CSR)
-    dpe_if.s_axis        inp,
-    dpe_if.m_axis        outp
+    axis_if.s_axis       inp,
+    axis_if.m_axis       outp
 );
   // The parser looks at beats 0 to HDR_LAST_BEAT: the last one holds the end
   // of the receiver index (the counter is not needed here)
@@ -231,12 +231,12 @@ module dpe_wg_disassembler
   //------------------------------------------------------------------
   // Decision FIFO: one entry per packet, in packet order
   typedef struct packed {
-    logic          decrypt;     // [12]   tid = peer, bypass_stage clear
-    logic          to_cpu;      // [11]   a handshake or a keepalive: bypass_all, to the CPU
-    logic          keepalive;   // [10]   ... a keepalive: tid = its entry
-    logic          drop;        // [9]    WireGuard data of an unknown receiver index, or bad
-    logic          keep_tuser;  // [8]    unchanged
-    dpe_peer_idx_t peer_idx;    // [7:0]
+    logic          decrypt;     // [10]   tid = peer, bypass_stage clear
+    logic          to_cpu;      // [9]    a handshake or a keepalive: bypass_all, to the CPU
+    logic          keepalive;   // [8]    ... a keepalive: tid = its entry
+    logic          drop;        // [7]    WireGuard data of an unknown receiver index, or bad
+    logic          keep_tuser;  // [6]    unchanged
+    dpe_peer_idx_t peer_idx;    // [5:0]
   } dcsn_t;
 
   dcsn_t dcsn_mem[DCSN_DEPTH];
@@ -285,7 +285,11 @@ module dpe_wg_disassembler
 
   //------------------------------------------------------------------
   // Data FIFO: the packet waits for its decision
-  dpe_if buffered (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) buffered (
       .clk (inp.clk),
       .rst (inp.rst)
   );

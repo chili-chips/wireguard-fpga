@@ -49,6 +49,7 @@
 `define NULL 0
 
 module tb;
+   import dpe_pkg::*;
    import net_pkg::*;
    // Inputs
    logic clk;
@@ -56,15 +57,15 @@ module tb;
    logic pcapfinished;
    logic idle;
 
-   dpe_if from_pcap(.clk(clk), .rst(rst));
-   dpe_if to_encryptor(.clk(clk), .rst(rst));
-   dpe_if from_encryptor(.clk(clk), .rst(rst));
-   dpe_if to_pcap(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_encryptor(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_encryptor(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap(.clk(clk), .rst(rst));
 
    dpe_pcapreader #(
       .PCAP_FILENAME("../plaintext_mix.pcap"),
       .TUSER_BYPASS_STAGE(1'b0),
-      .TID(8'd1)  // entry 1: entry 0 is never a peer (#97)
+      .TID(6'd1)  // entry 1: entry 0 is never a peer (#97)
    ) pcaprd (
 	   .outp(from_pcap),
       .pcapfinished(pcapfinished)
@@ -86,7 +87,7 @@ module tb;
 
    // Stalls on both sides: bubbles into the encryptor, backpressure out of
    // it. ../wg_check.py checks the output (see the Makefile)
-   dpe_if from_stall(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_stall(.clk(clk), .rst(rst));
    dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in (
       .inp (from_pcap),
       .outp(from_stall)
@@ -137,8 +138,8 @@ module tb;
    );
 
    // the core: standalone encrypt (in the SoC, dpe_switch's shared one)
-   dpe_if to_core   (.clk(clk), .rst(rst));
-   dpe_if from_core (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst(rst));
    logic [255:0] core_key;
    logic [ 95:0] core_nonce;
 

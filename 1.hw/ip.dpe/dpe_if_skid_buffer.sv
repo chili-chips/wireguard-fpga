@@ -41,8 +41,8 @@
 //==========================================================================
 
 module dpe_if_skid_buffer (
-    dpe_if.s_axis inp,
-    dpe_if.m_axis outp
+    axis_if.s_axis inp,
+    axis_if.m_axis outp
 );
   axis_register sbuff (
       .s_axis (inp),

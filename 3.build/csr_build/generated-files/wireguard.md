@@ -179,7 +179,6 @@ No supported members.
 | Bits|    Identifier    |Access|Reset|                   Name                   |
 |-----|------------------|------|-----|------------------------------------------|
 | 2:0 |     tuser_dst    |  rw  | 0x0 |  csr.cpu_fifo.rx.control.tuser_dst[2:0]  |
-| 5:3 |     tuser_src    |  rw  | 0x0 |  csr.cpu_fifo.rx.control.tuser_src[2:0]  |
 |  6  |tuser_bypass_stage|  rw  | 0x0 |csr.cpu_fifo.rx.control.tuser_bypass_stage|
 |  7  | tuser_bypass_all |  rw  | 0x0 | csr.cpu_fifo.rx.control.tuser_bypass_all |
 | 13:8|        tid       |  rw  | 0x0 |     csr.cpu_fifo.rx.control.tid[5:0]     |
@@ -189,10 +188,6 @@ No supported members.
 #### tuser_dst field
 
 <p>Internal destination address (0 - CPU, 1 - eth1, 2 - eth2, 3 - eth3, 4 - eth4, 7 - broadcast)</p>
-
-#### tuser_src field
-
-<p>Internal source address (0 - CPU, 1 - eth1, 2 - eth2, 3 - eth3, 4 - eth4)</p>
 
 #### tuser_bypass_stage field
 

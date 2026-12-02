@@ -41,7 +41,9 @@
 //==========================================================================
 
 
-module tb;
+module tb
+   import dpe_pkg::*;
+;
    glbl glbl ();  // the GSR the Xilinx primitive models read
 
    // Constants
@@ -52,8 +54,8 @@ module tb;
    logic rst;
 
    // Interfaces
-   dpe_if inp  (.clk(clk), .rst(rst));
-   dpe_if outp (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp  (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp (.clk(clk), .rst(rst));
    logic       gmii_rx_clk;
    logic [7:0] gmii_rxd;
    logic       gmii_rx_dv;

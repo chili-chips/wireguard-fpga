@@ -6,7 +6,7 @@
 ${HW_SRC}/ip.dpe/dpe_pkg.sv
 ${HW_SRC}/external_lib/axis/axis_fifo.sv
 ${HW_SRC}/ip.dpe/net_pkg.sv
-${HW_SRC}/ip.dpe/dpe_if.sv
+${HW_SRC}/ip.infra/axis_if.sv
 ${HW_SRC}/ip.dpe/dpe_wg_disassembler.sv
 
 # -----------------------------------------------------------------------------

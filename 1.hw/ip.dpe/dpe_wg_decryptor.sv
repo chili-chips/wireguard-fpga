@@ -110,8 +110,8 @@ module dpe_wg_decryptor
   import dpe_pkg::*;
   import net_pkg::*;
 (
-    dpe_if.s_axis inp,
-    dpe_if.m_axis outp,
+    axis_if.s_axis inp,
+    axis_if.m_axis outp,
 
     output logic idle,
     output logic drop_nosession, // a frame dropped: no session (a pulse)
@@ -124,8 +124,8 @@ module dpe_wg_decryptor
     // the nonce is 4 zero bytes, then the counter (little-endian; byte 0 in [7:0])
     output logic [255:0] core_key,
     output logic [95:0] core_nonce,
-    dpe_if.m_axis to_decrypt,  // ciphertext, then the tag (decrypt_s_axis)
-    dpe_if.s_axis from_decrypt,  // plaintext (decrypt_m_axis)
+    axis_if.m_axis to_decrypt,  // ciphertext, then the tag (decrypt_s_axis)
+    axis_if.s_axis from_decrypt,  // plaintext (decrypt_m_axis)
     input logic core_verified  // decrypt_m_verified: from_decrypt's tag checked out
 );
 
@@ -173,15 +173,15 @@ module dpe_wg_decryptor
 
   // the registers: r, and r_next, what they hold in the next clock
   typedef struct packed {
-    logic               no_sess;     // [958]   a frame dropped: no session (a pulse)
-    logic               no_key;      // [957]   no session: not valid, or no decrypt key
-    state_t             state;       // [956:954]
-    feed_t              feed;        // [953:951]
-    emit_t              emit;        // [950:948]
-    dpe_addr_t          tuser_dst;   // [947:945]
-    dpe_addr_t          tuser_src;   // [944:942]
-    dpe_peer_idx_t      peer_idx;    // [941:934] the entry: its window write-back
-    wg_dec_peer_t       peer_cfg;    // [933:541] the packet's peer, from the peer table
+    logic               no_sess;     // [954]   a frame dropped: no session (a pulse)
+    logic               no_key;      // [953]   no session: not valid, or no decrypt key
+    state_t             state;       // [952:950]
+    feed_t              feed;        // [949:947]
+    emit_t              emit;        // [946:944]
+    dpe_addr_t          tuser_dst;   // [943:941]
+    dpe_addr_t          tuser_src;   // [940:938]
+    dpe_peer_idx_t      peer_idx;    // [937:932] the entry: its window write-back
+    wg_dec_peer_t       peer_cfg;    // [931:541] the packet's peer, from the peer table
     logic [1:0]         hdr_k;       // [540:539] header beats in so far
     logic [ETH_W-1:0]   eth_hdr;     // [538:427] the outer Ethernet header
     wg_counter_t        counter;     // [426:363] the packet's counter: the nonce
@@ -209,11 +209,19 @@ module dpe_wg_decryptor
       };
 
   // Internal signals
-  dpe_if piped (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) piped (
       .clk (inp.clk),
       .rst (inp.rst)
   );
-  dpe_if muxed (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) muxed (
       .clk (inp.clk),
       .rst (inp.rst)
   );

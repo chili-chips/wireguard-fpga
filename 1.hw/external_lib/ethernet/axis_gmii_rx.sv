@@ -8,17 +8,14 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 
 /*
  * AXI4-Stream GMII frame receiver (GMII in, AXI out)
  */
 module axis_gmii_rx #(
-    parameter int DATA_WIDTH = 8
+    parameter int DATA_WIDTH = 8  // GMII, and the tdata of m_axis
 ) (
-    input  logic                  clk,
-    input  logic                  rst,
-
     /*
      * GMII input
      */
@@ -27,12 +24,10 @@ module axis_gmii_rx #(
     input  logic                  gmii_rx_er,
 
     /*
-     * AXI output
+     * AXI output (Chili.CHIPS: axis_if, its clk and rst the receiver's;
+     * tuser is 1 bit, a bad frame; no tready, the receiver cannot wait)
      */
-    output logic [DATA_WIDTH-1:0] m_axis_tdata,
-    output logic                  m_axis_tvalid,
-    output logic                  m_axis_tlast,
-    output logic                  m_axis_tuser,
+    axis_if.m_axis                m_axis,
 
     /*
      * Control
@@ -45,10 +40,32 @@ module axis_gmii_rx #(
     input  logic                  cfg_rx_enable
 );
 
+  // Chili.CHIPS: the body below keeps its original port names, bound here
+  // to the interface port
+  logic  clk;
+  assign clk = m_axis.clk;
+  logic  rst;
+  assign rst = m_axis.rst;
+
+  logic [DATA_WIDTH-1:0] m_axis_tdata;
+  logic                  m_axis_tvalid;
+  logic                  m_axis_tlast;
+  logic                  m_axis_tuser;
+  assign                 m_axis.tdata  = m_axis_tdata;
+  assign                 m_axis.tkeep  = '1;  // a byte a beat
+  assign                 m_axis.tvalid = m_axis_tvalid;
+  assign                 m_axis.tlast  = m_axis_tlast;
+  assign                 m_axis.tuser  = m_axis_tuser;
+  assign                 m_axis.tid    = '0;  // no tid
+
   // bus width assertions
   initial begin
     if (DATA_WIDTH != 8) begin
       $error("Error: Interface width must be 8");
+      $finish;
+    end
+    if ($bits(m_axis.tdata) != DATA_WIDTH) begin
+      $error("Error: m_axis tdata must be DATA_WIDTH wide (Chili.CHIPS)");
       $finish;
     end
   end

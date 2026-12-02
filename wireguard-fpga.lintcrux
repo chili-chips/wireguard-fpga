@@ -9,6 +9,7 @@
     "1.hw/fpgatech_lib/XILINX/fpga_pll_80M.sv",
     "1.hw/fpgatech_lib/XILINX/fpga_pll_125M.sv",
     "1.hw/fpgatech_lib/XILINX/fpga_startup.sv",
+    "1.hw/ip.infra/axis_if.sv",
     "1.hw/ip.dpe/dpe_pkg.sv",
     "1.hw/external_lib/axis/axis_register.sv",
     "1.hw/external_lib/axis/axis_pipeline_register.sv",
@@ -28,7 +29,6 @@
     "1.hw/external_lib/ethernet/lfsr.sv",
     "1.hw/ip.infra/soc_pkg.sv",
     "1.hw/ip.infra/soc_if.sv",
-    "1.hw/ip.dpe/dpe_if.sv",
     "1.hw/ip.eth/gmii_if.sv",
     "3.build/csr_build/generated-files/csr_pkg.sv",
     "1.hw/ip.dpe/net_pkg.sv",
@@ -71,6 +71,10 @@
     "1.hw/ip.dpe/dpe_wg_disassembler.sv",
     "1.hw/ip.dpe/dpe_wg_decryptor.sv",
     "1.hw/ip.dpe/dpe_wg_encryptor.sv",
+    "1.hw/ip.dpe/dpe_wg_encryptor_top.sv",
+    "1.hw/ip.dpe/dpe_wg_decryptor_top.sv",
+    "1.hw/ip.lkup/lkup_egress_top.sv",
+    "1.hw/ip.dpe/dpe_wg_disassembler_top.sv",
     "3.build/lintcrux_build/generated/pypeline.vhd"
   ],
   "includePaths": [

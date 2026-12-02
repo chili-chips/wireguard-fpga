@@ -21,8 +21,10 @@
 #   block_rtl <top> <1.hw>        what a block top adds to the design's files
 #
 # BLOCK_TOPS: the DPE blocks inside dpe_switch, each also a top of its
-# own, interface ports and all (read_slang --allow-toplevel-iface-ports), so
-# that run-leq.sh proves them and run-lint.sh lints them
+# own, so that run-leq.sh proves them and run-lint.sh lints them. A block with
+# axis_if ports is a top through its wrapper <block>_top (<block>_top.sv
+# beside it), which makes the interfaces with the DPE's parameters: a top's
+# own interface port would get axis_if's defaults (8 bits)
 
 design_rtl() {
   local hw=$1 bld=$2
@@ -40,10 +42,12 @@ own_rtl() {
     ls "$1"/ip.lkup/lkup_peer_table.sv
     ls "$1"/ip.dpe/dpe_switch.sv "$1"/ip.dpe/dpe_switch.DUMMY.sv
     ls "$1"/ip.dpe/dpe_if_pipeline.sv "$1"/ip.dpe/net_pkg.sv
+    ls "$1"/ip.dpe/dpe_wg_*_top.sv "$1"/ip.lkup/lkup_egress_top.sv  # the block tops
   } | awk '!seen[$0]++'
 }
 
-BLOCK_TOPS="dpe_wg_encryptor dpe_wg_decryptor lkup_egress lkup_peer_table dpe_wg_disassembler"
+BLOCK_TOPS="dpe_wg_encryptor_top dpe_wg_decryptor_top lkup_egress_top lkup_peer_table
+  dpe_wg_disassembler_top"
 
 # where a file is in a 1.hw tree: its path now, or where an older tree has it
 # (a LEQ gold from before a move or a rename); $1 = 1.hw, then the candidates
@@ -66,16 +70,17 @@ block_rtl() {
   pkg=$(in_tree "$d" ip.dpe/net_pkg.sv ip.infra/net_pkg.sv)
   dpe() { in_tree "$d" "ip.dpe/$1" "ip.infra/$1"; }
   case $1 in
-    dpe_wg_encryptor) x="$pkg $(dpe dpe_wg_encryptor.sv) $(dpe dpe_if_pipeline.sv)" ;;
-    dpe_wg_decryptor) x="$pkg $(dpe dpe_wg_decryptor.sv) $(dpe dpe_if_pipeline.sv)" ;;
-    lkup_egress)
+    dpe_wg_encryptor_top) x="$pkg $(dpe dpe_wg_encryptor.sv) $(dpe dpe_if_pipeline.sv) $(dpe $1.sv)" ;;
+    dpe_wg_decryptor_top) x="$pkg $(dpe dpe_wg_decryptor.sv) $(dpe dpe_if_pipeline.sv) $(dpe $1.sv)" ;;
+    lkup_egress_top)
       x="$pkg $(in_tree_opt "$d" ip.lkup/lkup_pkg.sv)"
       x="$x $(in_tree "$d" ip.lkup/lkup_egress.sv ip.lkup/egress_ip_lookup.sv \
         ip.lkup/dpe_egress_ip_lookup.sv ip.dpe/dpe_egress_ip_lookup.sv)"
       x="$x $(in_tree "$d" ip.lkup/lkup_route_mem.sv ip.lkup/route_mem.sv \
-        ip.lkup/dpe_route_mem.sv ip.dpe/dpe_route_mem.sv ip.infra/dpe_route_mem.sv)" ;;
+        ip.lkup/dpe_route_mem.sv ip.dpe/dpe_route_mem.sv ip.infra/dpe_route_mem.sv)"
+      x="$x $(in_tree "$d" ip.lkup/$1.sv)" ;;
     lkup_peer_table) x="$pkg $(in_tree_opt "$d" ip.lkup/lkup_pkg.sv) $(in_tree_opt "$d" ip.lkup/lkup_peer_table.sv)" ;;
-    dpe_wg_disassembler) x="$pkg $(dpe dpe_wg_disassembler.sv)" ;;
+    dpe_wg_disassembler_top) x="$pkg $(dpe dpe_wg_disassembler.sv) $(dpe $1.sv)" ;;
     *) echo "block_rtl: no files for top $1" >&2; return 1 ;;
   esac
   # a file the design already lists would be read twice (MODDUP)

@@ -8,27 +8,21 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 
 /*
  * AXI4-Stream GMII frame transmitter (AXI in, GMII out)
  */
 module axis_gmii_tx #(
-    parameter int DATA_WIDTH       = 8,
+    parameter int DATA_WIDTH       = 8,  // GMII, and the tdata of s_axis
     parameter bit ENABLE_PADDING   = 1,
     parameter int MIN_FRAME_LENGTH = 64
 ) (
-    input  logic                  clk,
-    input  logic                  rst,
-
     /*
-     * AXI input
+     * AXI input (Chili.CHIPS: axis_if, its clk and rst the transmitter's;
+     * tuser is 1 bit, a bad frame; a byte a beat, tkeep and tid unused)
      */
-    input  logic [DATA_WIDTH-1:0] s_axis_tdata,
-    input  logic                  s_axis_tvalid,
-    output logic                  s_axis_tready,
-    input  logic                  s_axis_tlast,
-    input  logic                  s_axis_tuser,
+    axis_if.s_axis                s_axis,
 
     /*
      * GMII output
@@ -49,12 +43,34 @@ module axis_gmii_tx #(
     input  logic                  cfg_tx_enable
 );
 
+  // Chili.CHIPS: the body below keeps its original port names, bound here
+  // to the interface port
+  logic  clk;
+  assign clk = s_axis.clk;
+  logic  rst;
+  assign rst = s_axis.rst;
+
+  logic [DATA_WIDTH-1:0] s_axis_tdata;
+  assign                 s_axis_tdata  = s_axis.tdata;
+  logic                  s_axis_tvalid;
+  assign                 s_axis_tvalid = s_axis.tvalid;
+  logic                  s_axis_tready;
+  assign                 s_axis.tready = s_axis_tready;
+  logic                  s_axis_tlast;
+  assign                 s_axis_tlast  = s_axis.tlast;
+  logic                  s_axis_tuser;
+  assign                 s_axis_tuser  = s_axis.tuser;
+
   localparam int MIN_LEN_WIDTH = $clog2(MIN_FRAME_LENGTH - 4 - 1 + 1);
 
   // bus width assertions
   initial begin
     if (DATA_WIDTH != 8) begin
       $error("Error: Interface width must be 8");
+      $finish;
+    end
+    if ($bits(s_axis.tdata) != DATA_WIDTH) begin
+      $error("Error: s_axis tdata must be DATA_WIDTH wide (Chili.CHIPS)");
       $finish;
     end
   end

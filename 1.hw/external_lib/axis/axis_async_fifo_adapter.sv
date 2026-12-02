@@ -8,7 +8,8 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS; the widths
+// come from the interfaces, so the *KEEP_ENABLE defaults are 1, not DATA_WIDTH > 8)
 
 /*
  * AXI4-Stream asynchronous FIFO with width converter
@@ -17,73 +18,54 @@ module axis_async_fifo_adapter #(
     // FIFO depth in words
     // KEEP_WIDTH words per cycle if KEEP_ENABLE set
     // Rounded up to nearest power of 2 cycles
-    parameter int                    DEPTH                = 4096,
-    // Width of input AXI stream interface in bits
-    parameter int                    S_DATA_WIDTH         = 8,
+    parameter int          DEPTH                = 4096,
+    // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
+    // reset are the interfaces' (axis_if)
     // Propagate tkeep signal on input interface
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit                    S_KEEP_ENABLE        = (S_DATA_WIDTH > 8),
-    // tkeep signal width (words per cycle) on input interface
-    parameter int                    S_KEEP_WIDTH         = ((S_DATA_WIDTH + 7) / 8),
-    // Width of output AXI stream interface in bits
-    parameter int                    M_DATA_WIDTH         = 8,
+    // (Chili.CHIPS: was S_DATA_WIDTH > 8 by default, which a parameter
+    // cannot take from an interface port: set it)
+    parameter bit          S_KEEP_ENABLE        = 1,
     // Propagate tkeep signal on output interface
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit                    M_KEEP_ENABLE        = (M_DATA_WIDTH > 8),
-    // tkeep signal width (words per cycle) on output interface
-    parameter int                    M_KEEP_WIDTH         = ((M_DATA_WIDTH + 7) / 8),
+    // (Chili.CHIPS: was M_DATA_WIDTH > 8 by default: set it)
+    parameter bit          M_KEEP_ENABLE        = 1,
     // Propagate tuser signal
-    parameter bit                    USER_ENABLE          = 1,
-    // tuser signal width
-    parameter int                    USER_WIDTH           = 1,
+    parameter bit          USER_ENABLE          = 1,
     // number of RAM pipeline registers in FIFO
-    parameter int                    RAM_PIPELINE         = 1,
+    parameter int          RAM_PIPELINE         = 1,
     // Frame FIFO mode - operate on frames instead of cycles
     // When set, m_axis_tvalid will not be deasserted within a frame
     // Requires LAST_ENABLE set
-    parameter bit                    FRAME_FIFO           = 0,
+    parameter bit          FRAME_FIFO           = 0,
     // tuser value for bad frame marker
-    parameter logic [USER_WIDTH-1:0] USER_BAD_FRAME_VALUE = 1'b1,
+    // (Chili.CHIPS: 32 bits, cut to the width of tuser)
+    parameter logic [31:0] USER_BAD_FRAME_VALUE = 32'd1,
     // tuser mask for bad frame marker
-    parameter logic [USER_WIDTH-1:0] USER_BAD_FRAME_MASK  = 1'b1,
+    parameter logic [31:0] USER_BAD_FRAME_MASK  = 32'd1,
     // Drop frames larger than FIFO
     // Requires FRAME_FIFO set
-    parameter bit                    DROP_OVERSIZE_FRAME  = FRAME_FIFO,
+    parameter bit          DROP_OVERSIZE_FRAME  = FRAME_FIFO,
     // Drop frames marked bad
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit                    DROP_BAD_FRAME       = 0,
+    parameter bit          DROP_BAD_FRAME       = 0,
     // Drop incoming frames when full
     // When set, s_axis_tready is always asserted
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit                    DROP_WHEN_FULL       = 0,
+    parameter bit          DROP_WHEN_FULL       = 0,
     // Chili.CHIPS: the FIFO stores tkeep as a byte count (see axis_async_fifo)
-    parameter bit                    KEEP_AS_COUNT        = 0
+    parameter bit          KEEP_AS_COUNT        = 0
 ) (
-    /*
-     * AXI input
-     */
-    input  logic                    s_clk,
-    input  logic                    s_rst,
-    input  logic [S_DATA_WIDTH-1:0] s_axis_tdata,
-    input  logic [S_KEEP_WIDTH-1:0] s_axis_tkeep,
-    input  logic                    s_axis_tvalid,
-    output logic                    s_axis_tready,
-    input  logic                    s_axis_tlast,
-    input  logic [  USER_WIDTH-1:0] s_axis_tuser,
-
-    /*
-     * AXI output
-     */
-    input  logic                    m_clk,
-    input  logic                    m_rst,
-    output logic [M_DATA_WIDTH-1:0] m_axis_tdata,
-    output logic [M_KEEP_WIDTH-1:0] m_axis_tkeep,
-    output logic                    m_axis_tvalid,
-    input  logic                    m_axis_tready,
-    output logic                    m_axis_tlast,
-    output logic [  USER_WIDTH-1:0] m_axis_tuser
-
+    axis_if.s_axis s_axis,  // AXI input
+    axis_if.m_axis m_axis   // AXI output
 );
+
+  // Chili.CHIPS: the widths are the interfaces'
+  localparam int S_DATA_WIDTH     = $bits(s_axis.tdata);
+  localparam int S_KEEP_WIDTH     = $bits(s_axis.tkeep);
+  localparam int M_DATA_WIDTH     = $bits(m_axis.tdata);
+  localparam int M_KEEP_WIDTH     = $bits(m_axis.tkeep);
+  localparam int USER_WIDTH       = $bits(s_axis.tuser);
 
   // force keep width to 1 when disabled
   localparam int S_BYTE_LANES     = S_KEEP_ENABLE ? S_KEEP_WIDTH : 1;
@@ -118,19 +100,27 @@ module axis_async_fifo_adapter #(
     end
   end
 
-  logic [DATA_WIDTH-1:0] pre_fifo_axis_tdata;
-  logic [KEEP_WIDTH-1:0] pre_fifo_axis_tkeep;
-  logic                  pre_fifo_axis_tvalid;
-  logic                  pre_fifo_axis_tready;
-  logic                  pre_fifo_axis_tlast;
-  logic [USER_WIDTH-1:0] pre_fifo_axis_tuser;
+  // Chili.CHIPS: the FIFO's two sides, in the clock of s_axis (pre_fifo)
+  // and of m_axis (post_fifo)
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .KEEP_W (KEEP_WIDTH),
+      .ID_W   (1),
+      .user_t (logic [USER_WIDTH-1:0])
+  ) pre_fifo_axis (
+      .clk (s_axis.clk),
+      .rst (s_axis.rst)
+  );
 
-  logic [DATA_WIDTH-1:0] post_fifo_axis_tdata;
-  logic [KEEP_WIDTH-1:0] post_fifo_axis_tkeep;
-  logic                  post_fifo_axis_tvalid;
-  logic                  post_fifo_axis_tready;
-  logic                  post_fifo_axis_tlast;
-  logic [USER_WIDTH-1:0] post_fifo_axis_tuser;
+  axis_if #(
+      .DATA_W (DATA_WIDTH),
+      .KEEP_W (KEEP_WIDTH),
+      .ID_W   (1),
+      .user_t (logic [USER_WIDTH-1:0])
+  ) post_fifo_axis (
+      .clk (m_axis.clk),
+      .rst (m_axis.rst)
+  );
 
   generate
 
@@ -139,54 +129,33 @@ module axis_async_fifo_adapter #(
       // output wider, adapt width before FIFO
 
       axis_adapter #(
-          .S_DATA_WIDTH  (S_DATA_WIDTH),
           .S_KEEP_ENABLE (S_KEEP_ENABLE),
-          .S_KEEP_WIDTH  (S_KEEP_WIDTH),
-          .M_DATA_WIDTH  (M_DATA_WIDTH),
           .M_KEEP_ENABLE (M_KEEP_ENABLE),
-          .M_KEEP_WIDTH  (M_KEEP_WIDTH),
-          .USER_ENABLE   (USER_ENABLE),
-          .USER_WIDTH    (USER_WIDTH)
+          .USER_ENABLE   (USER_ENABLE)
       ) adapter_inst (
-          .clk           (s_clk),
-          .rst           (s_rst),
-          // AXI input
-          .s_axis_tdata  (s_axis_tdata),
-          .s_axis_tkeep  (s_axis_tkeep),
-          .s_axis_tvalid (s_axis_tvalid),
-          .s_axis_tready (s_axis_tready),
-          .s_axis_tlast  (s_axis_tlast),
-          .s_axis_tuser  (s_axis_tuser),
-          // AXI output
-          .m_axis_tdata  (pre_fifo_axis_tdata),
-          .m_axis_tkeep  (pre_fifo_axis_tkeep),
-          .m_axis_tvalid (pre_fifo_axis_tvalid),
-          .m_axis_tready (pre_fifo_axis_tready),
-          .m_axis_tlast  (pre_fifo_axis_tlast),
-          .m_axis_tuser  (pre_fifo_axis_tuser)
+          .s_axis (s_axis),
+          .m_axis (pre_fifo_axis)
       );
 
     end
     else begin : g_bypass_pre
 
-      assign pre_fifo_axis_tdata  = s_axis_tdata;
-      assign pre_fifo_axis_tkeep  = s_axis_tkeep;
-      assign pre_fifo_axis_tvalid = s_axis_tvalid;
-      assign s_axis_tready        = pre_fifo_axis_tready;
-      assign pre_fifo_axis_tlast  = s_axis_tlast;
-      assign pre_fifo_axis_tuser  = s_axis_tuser;
+      assign pre_fifo_axis.tdata  = s_axis.tdata;
+      assign pre_fifo_axis.tkeep  = s_axis.tkeep;
+      assign pre_fifo_axis.tvalid = s_axis.tvalid;
+      assign s_axis.tready        = pre_fifo_axis.tready;
+      assign pre_fifo_axis.tlast  = s_axis.tlast;
+      assign pre_fifo_axis.tuser  = s_axis.tuser;
+      assign pre_fifo_axis.tid    = '0;  // no tid
 
     end
 
     axis_async_fifo #(
         .DEPTH                (DEPTH),
-        .DATA_WIDTH           (DATA_WIDTH),
         .KEEP_ENABLE          (FIFO_KEEP_ENABLE),
-        .KEEP_WIDTH           (KEEP_WIDTH),
         .KEEP_AS_COUNT        (KEEP_AS_COUNT),
         .LAST_ENABLE          (1),
         .USER_ENABLE          (USER_ENABLE),
-        .USER_WIDTH           (USER_WIDTH),
         .RAM_PIPELINE         (RAM_PIPELINE),
         .FRAME_FIFO           (FRAME_FIFO),
         .USER_BAD_FRAME_VALUE (USER_BAD_FRAME_VALUE),
@@ -195,24 +164,8 @@ module axis_async_fifo_adapter #(
         .DROP_BAD_FRAME       (DROP_BAD_FRAME),
         .DROP_WHEN_FULL       (DROP_WHEN_FULL)
     ) fifo_inst (
-        // AXI input
-        .s_clk         (s_clk),
-        .s_rst         (s_rst),
-        .s_axis_tdata  (pre_fifo_axis_tdata),
-        .s_axis_tkeep  (pre_fifo_axis_tkeep),
-        .s_axis_tvalid (pre_fifo_axis_tvalid),
-        .s_axis_tready (pre_fifo_axis_tready),
-        .s_axis_tlast  (pre_fifo_axis_tlast),
-        .s_axis_tuser  (pre_fifo_axis_tuser),
-        // AXI output
-        .m_clk         (m_clk),
-        .m_rst         (m_rst),
-        .m_axis_tdata  (post_fifo_axis_tdata),
-        .m_axis_tkeep  (post_fifo_axis_tkeep),
-        .m_axis_tvalid (post_fifo_axis_tvalid),
-        .m_axis_tready (post_fifo_axis_tready),
-        .m_axis_tlast  (post_fifo_axis_tlast),
-        .m_axis_tuser  (post_fifo_axis_tuser)
+        .s_axis (pre_fifo_axis),
+        .m_axis (post_fifo_axis)
     );
 
     if (M_BYTE_LANES < S_BYTE_LANES) begin : g_downsize_post
@@ -220,46 +173,27 @@ module axis_async_fifo_adapter #(
       // input wider, adapt width after FIFO
 
       axis_adapter #(
-          .S_DATA_WIDTH  (S_DATA_WIDTH),
           .S_KEEP_ENABLE (S_KEEP_ENABLE),
-          .S_KEEP_WIDTH  (S_KEEP_WIDTH),
-          .M_DATA_WIDTH  (M_DATA_WIDTH),
           .M_KEEP_ENABLE (M_KEEP_ENABLE),
-          .M_KEEP_WIDTH  (M_KEEP_WIDTH),
-          .USER_ENABLE   (USER_ENABLE),
-          .USER_WIDTH    (USER_WIDTH)
+          .USER_ENABLE   (USER_ENABLE)
       ) adapter_inst (
-          .clk           (m_clk),
-          .rst           (m_rst),
-          // AXI input
-          .s_axis_tdata  (post_fifo_axis_tdata),
-          .s_axis_tkeep  (post_fifo_axis_tkeep),
-          .s_axis_tvalid (post_fifo_axis_tvalid),
-          .s_axis_tready (post_fifo_axis_tready),
-          .s_axis_tlast  (post_fifo_axis_tlast),
-          .s_axis_tuser  (post_fifo_axis_tuser),
-          // AXI output
-          .m_axis_tdata  (m_axis_tdata),
-          .m_axis_tkeep  (m_axis_tkeep),
-          .m_axis_tvalid (m_axis_tvalid),
-          .m_axis_tready (m_axis_tready),
-          .m_axis_tlast  (m_axis_tlast),
-          .m_axis_tuser  (m_axis_tuser)
+          .s_axis (post_fifo_axis),
+          .m_axis (m_axis)
       );
 
     end
     else begin : g_bypass_post
 
-      assign m_axis_tdata          = post_fifo_axis_tdata;
-      assign m_axis_tkeep          = post_fifo_axis_tkeep;
-      assign m_axis_tvalid         = post_fifo_axis_tvalid;
-      assign post_fifo_axis_tready = m_axis_tready;
-      assign m_axis_tlast          = post_fifo_axis_tlast;
-      assign m_axis_tuser          = post_fifo_axis_tuser;
+      assign m_axis.tdata          = post_fifo_axis.tdata;
+      assign m_axis.tkeep          = post_fifo_axis.tkeep;
+      assign m_axis.tvalid         = post_fifo_axis.tvalid;
+      assign post_fifo_axis.tready = m_axis.tready;
+      assign m_axis.tlast          = post_fifo_axis.tlast;
+      assign m_axis.tuser          = post_fifo_axis.tuser;
+      assign m_axis.tid            = '0;  // no tid
 
     end
 
   endgenerate
 
 endmodule
-

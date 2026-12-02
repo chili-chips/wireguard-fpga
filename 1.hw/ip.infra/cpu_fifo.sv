@@ -39,27 +39,62 @@
 // Description:
 //   CPU FIFOs
 //==========================================================================
-
 module cpu_fifo
   import csr_pkg::*;
   import dpe_pkg::*;
 (
     input  csr__out_t          from_csr,
     output csr__cpu_fifo__in_t to_csr,
-    dpe_if.s_axis              to_cpu,
-    dpe_if.m_axis              from_cpu
+    axis_if.s_axis             to_cpu,
+    axis_if.m_axis             from_cpu
 );
-  // The CSR side of the two FIFOs, as dpe_if: to_cpu -> tx_fifo -> csr_tx -> CSR,
-  // CSR -> csr_rx -> rx_fifo -> from_cpu
-  dpe_if csr_tx (
+  // The FIFOs keep only what varies: their words are 512 x 36 bits in
+  // RAMB18s, so each bit over a multiple of 36 costs a RAMB18.
+  //
+  // tid (#97) is a peer index, a cryptokey entry: DPE_ID_W = 6 bits, as the
+  // CSR fields.
+  //
+  // tuser out of the CPU: the multiplexer makes src the port's address
+  // (dpe_mux: DPE_ADDR_CPU for the CPU), so rx_fifo keeps bypass_all,
+  // bypass_stage and dst (cpu_rx_user_t, 5 bits) and its output sets src to
+  // the CPU. tuser into the CPU stays whole: src is the port the frame came
+  // from, and dst is the CPU or a broadcast (dpe_demux sends a DPE_ADDR_BCAST
+  // frame to the CPU too), so neither is constant.
+  typedef struct packed {
+    logic      bypass_all;    // [4]
+    logic      bypass_stage;  // [3]
+    dpe_addr_t dst;           // [2:0]
+  } cpu_rx_user_t;
+
+  // to_cpu -> tx_fifo -> csr_tx -> CSR, CSR -> csr_rx -> rx_fifo -> rx_out
+  // -> from_cpu
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (dpe_tuser_t)
+  ) csr_tx (
       .clk (to_cpu.clk),
       .rst (to_cpu.rst)
   );
-  dpe_if csr_rx (
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (cpu_rx_user_t)
+  ) csr_rx (
+      .clk (to_cpu.clk),
+      .rst (to_cpu.rst)
+  );
+  axis_if #(
+      .DATA_W (DPE_DATA_W),
+      .ID_W   (DPE_ID_W),
+      .user_t (cpu_rx_user_t)
+  ) rx_out (
       .clk (to_cpu.clk),
       .rst (to_cpu.rst)
   );
 
+  //------------------------------------------------------------------
+  // Into the CPU
   assign {
     to_csr.tx.data_127_96.tdata.next,
     to_csr.tx.data_95_64.tdata.next,
@@ -75,12 +110,11 @@ module cpu_fifo
   assign to_csr.tx.control.tuser_src.next = csr_tx.tuser.src;
   assign to_csr.tx.control.tuser_dst.next = csr_tx.tuser.dst;
   // tid (#97): the peer of a frame decrypted for the CPU (an echo request
-  // through the tunnel, a next hop without a MAC), else 0. A peer tag is a cryptokey entry: the CSR
-  // field's 6 bits, the bits above it 0
-  localparam int TID_W = $bits(csr__cpu_fifo__tx__control__tid__in_t);
-  logic [DPE_ID_W-TID_W-1:0] NC_tx_tid;
-  assign                     {NC_tx_tid, to_csr.tx.control.tid.next} = csr_tx.tid;
+  // through the tunnel, a next hop without a MAC), else 0
+  assign to_csr.tx.control.tid.next = csr_tx.tid;
 
+  //------------------------------------------------------------------
+  // Out of the CPU: src restored
   assign csr_rx.tdata = {
     from_csr.cpu_fifo.rx.data_127_96.tdata.value,
     from_csr.cpu_fifo.rx.data_95_64.tdata.value,
@@ -91,22 +125,40 @@ module cpu_fifo
   assign csr_rx.tvalid = from_csr.cpu_fifo.rx.trigger.tvalid.value;
   assign to_csr.rx.status.tready.next = csr_rx.tready;
   assign csr_rx.tlast = from_csr.cpu_fifo.rx.control.tlast.value;
+  // no tuser_src from the CSR: the multiplexer sets src
   assign csr_rx.tuser = '{
           bypass_all: from_csr.cpu_fifo.rx.control.tuser_bypass_all.value,
           bypass_stage: from_csr.cpu_fifo.rx.control.tuser_bypass_stage.value,
-          src: dpe_addr_t'(from_csr.cpu_fifo.rx.control.tuser_src.value),
           dst: dpe_addr_t'(from_csr.cpu_fifo.rx.control.tuser_dst.value)
       };
   // tid (#97): 0, or the peer the CPU's frame may leave by only (an echo
   // reply into the tunnel: the egress lookup checks its route)
-  assign csr_rx.tid = DPE_ID_W'(from_csr.cpu_fifo.rx.control.tid.value);
+  assign csr_rx.tid = from_csr.cpu_fifo.rx.control.tid.value;
 
+  assign from_cpu.tdata = rx_out.tdata;
+  assign from_cpu.tkeep = rx_out.tkeep;
+  assign from_cpu.tvalid = rx_out.tvalid;
+  assign rx_out.tready = from_cpu.tready;
+  assign from_cpu.tlast = rx_out.tlast;
+  assign from_cpu.tuser = '{
+          bypass_all: rx_out.tuser.bypass_all,
+          bypass_stage: rx_out.tuser.bypass_stage,
+          src: DPE_ADDR_CPU,
+          dst: rx_out.tuser.dst
+      };
+  assign from_cpu.tid = rx_out.tid;
+
+  //------------------------------------------------------------------
   // FIFOs of 8 KB: 512 words of 16 bytes, all the depth of the RAMB18s their
   // width takes (4 Kb would leave half of each empty). A frame needs under
   // 2 KB, so we don't need it now, but it costs nothing and rides out longer
-  // pauses (tready low) without dropping frames. A word: tdata, the tkeep
-  // count, tlast, tuser and tid (#97): 150 bits, 5 RAMB18 of 36 (4 held the
-  // 142 without tid)
+  // pauses (tready low) without dropping frames. A word, bit by bit:
+  //   tdata                       128
+  //   tkeep, as a byte count        4  (KEEP_AS_COUNT; 0 is a full beat)
+  //   tlast                         1
+  //   tuser: rx_fifo 5, tx_fifo 8      (cpu_rx_user_t; dpe_tuser_t)
+  //   tid, a cryptokey entry        6
+  // rx_fifo: 144 bits, 4 RAMB18 of 36; tx_fifo: 147 bits, 5 RAMB18
   axis_fifo #(
       .DEPTH          (8192),
       .FRAME_FIFO     (1),
@@ -126,8 +178,9 @@ module cpu_fifo
       .ID_ENABLE      (1)      // tid: the peer an echo reply is for (#97)
   ) rx_fifo (
       .s_axis (csr_rx),
-      .m_axis (from_cpu)
+      .m_axis (rx_out)
   );
+
 endmodule
 
 // -----------------------------------------------------------------------------

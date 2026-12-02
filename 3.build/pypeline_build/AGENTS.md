@@ -239,7 +239,7 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   the swap was an instance change. Keep the port names and their meaning
   stable; tell us (issue or note here) before changing them.
 - **What the wrappers give the core** (rewritten 2026-11-17, `cedffc4`,
-  `cc96f5d`): 128-bit beats at 80 MHz (`dpe_if`: `tdata[127:0]`,
+  `cc96f5d`): 128-bit beats at 80 MHz (the DPE's `axis_if`: `tdata[127:0]`,
   `tkeep[15:0]`, byte 0 in `[7:0]`); whole 16-byte blocks, the IPv4 packet
   zero-padded, `tkeep` all ones; `key` byte 0 in `[7:0]`; nonce
   `{counter, 32'd0}` (4 zero bytes, then the little-endian counter); no AAD.

@@ -82,10 +82,10 @@ module tb;
 
   logic clk, rst;
 
-  dpe_if from_src (.clk(clk), .rst(rst));
-  dpe_if to_dut   (.clk(clk), .rst(rst));
-  dpe_if from_dut (.clk(clk), .rst(rst));
-  dpe_if to_snk   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_src (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_snk   (.clk(clk), .rst(rst));
 
   rt_cfg_t csr_cfg;
   rt_sta_t csr_sta;
@@ -155,20 +155,20 @@ module tb;
   initial begin
     for (int i = 0; i < ENTRIES; i++)
       table_m[i] = '{valid: 1, prefix: ip4(172, 31, 255, i), mask: '1,
-                     peer_idx: dpe_peer_idx_t'(8'h40 + i), encrypt: i[0], dst: DPE_ADDR_CPU,
+                     peer_idx: dpe_peer_idx_t'(63 - i), encrypt: i[0], dst: DPE_ADDR_CPU,
                      gateway: ip4(172, 31, 0, i)};
     // 62: free, 0/0: were it taken, it would match every address left
-    table_m[62] = '{valid: 0, prefix: '0, mask: '0, peer_idx: 8'h22, encrypt: 0, dst: DPE_ADDR_ETH_1,
+    table_m[62] = '{valid: 0, prefix: '0, mask: '0, peer_idx: 6'h22, encrypt: 0, dst: DPE_ADDR_ETH_1,
                     gateway: '0};
-    table_m[0]  = '{valid: 1, prefix: ip4(10, 1, 2, 0),    mask: ip4(255, 255, 255, 0), peer_idx: 8'd9, encrypt: 1,
+    table_m[0]  = '{valid: 1, prefix: ip4(10, 1, 2, 0),    mask: ip4(255, 255, 255, 0), peer_idx: 6'd9, encrypt: 1,
                     dst: DPE_ADDR_ETH_3, gateway: ip4(10, 1, 2, 1)};
     // through a gateway, 10.1.0.1 (neighbor entry 1)
-    table_m[1]  = '{valid: 1, prefix: ip4(10, 1, 0, 0),    mask: ip4(255, 255, 0, 0),   peer_idx: 8'd5, encrypt: 0,
+    table_m[1]  = '{valid: 1, prefix: ip4(10, 1, 0, 0),    mask: ip4(255, 255, 0, 0),   peer_idx: 6'd5, encrypt: 0,
                     dst: DPE_ADDR_ETH_2, gateway: ip4(10, 1, 0, 1)};
-    table_m[2]  = '{valid: 1, prefix: ip4(10, 0, 0, 0),    mask: ip4(255, 0, 0, 0),     peer_idx: 8'd3, encrypt: 1,
+    table_m[2]  = '{valid: 1, prefix: ip4(10, 0, 0, 0),    mask: ip4(255, 0, 0, 0),     peer_idx: 6'd3, encrypt: 1,
                     dst: DPE_ADDR_ETH_1, gateway: '0};
     // directly connected: the next hop is the destination
-    table_m[3]  = '{valid: 1, prefix: ip4(192, 168, 1, 0), mask: ip4(255, 255, 255, 0), peer_idx: 8'd7, encrypt: 0,
+    table_m[3]  = '{valid: 1, prefix: ip4(192, 168, 1, 0), mask: ip4(255, 255, 255, 0), peer_idx: 6'd7, encrypt: 0,
                     dst: DPE_ADDR_ETH_4, gateway: '0};
     // 4: 172.31.255.4/32 encrypted to peer 0 (#97: no peer; a frame
     // decrypted with tag 0 from it is dropped all the same)
@@ -176,7 +176,7 @@ module tb;
     table_m[4].encrypt  = 1'b1;
     // 0.0.0.0/16, unlike the defaults: a short frame (its address read as 0.0.x.x)
     // must not get it; other addresses can miss the table
-    table_m[63] = '{valid: 1, prefix: '0, mask: ip4(255, 255, 0, 0), peer_idx: 8'h3F, encrypt: 1, dst: DPE_ADDR_ETH_4,
+    table_m[63] = '{valid: 1, prefix: '0, mask: ip4(255, 255, 0, 0), peer_idx: 6'h3F, encrypt: 1, dst: DPE_ADDR_ETH_4,
                     gateway: '0};
   end
 
@@ -228,7 +228,7 @@ module tb;
 
   // the peer_idx register: peer_idx in [7:0], encrypt in bit 8
   function automatic logic [31:0] peer_word(route_t e);
-    return {23'd0, e.encrypt, e.peer_idx};
+    return 32'({e.encrypt, 2'b00, e.peer_idx});
   endfunction
 
   // the dst register: dst in [2:0], valid in bit 8
@@ -780,7 +780,7 @@ module tb;
                   bypass_stage: 1, tid: 0};
     // (in from eth3: the CPU's bypass_all frames carry no tid, #97)
     frames[5] = '{len: 100,  ip_dst: ip4(10, 1, 2, 200),   bypass_all: 1, dst: DPE_ADDR_ETH_2,
-                  bypass_stage: 1, tid: 8'h42};
+                  bypass_stage: 1, tid: 6'h2A};
     frames[6] = '{len: 1514, ip_dst: ip4(192, 168, 1, 1),  bypass_all: 0, dst: DPE_ADDR_CPU,
                   bypass_stage: 1, tid: 0};
     frames[7] = '{len: 34,   ip_dst: ip4(10, 1, 2, 4),     bypass_all: 0, dst: DPE_ADDR_CPU,
@@ -816,20 +816,20 @@ module tb;
       f_icode[f]  = 8'd0;
     end
     // decrypted from peer 9, whose route (entry 0) has its source
-    frames[0].tid = 8'd9;
+    frames[0].tid = 6'd9;
     f_src[5] = DPE_ADDR_ETH_3;
     ip_src[0]     = ip4(10, 1, 2, 77);
     // 13: decrypted from peer 9, its source; to 192.168.1.5 (ETH_4, plain)
     frames[13] = '{len: 80,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[13] = ip4(10, 1, 2, 50);
     // 14: decrypted from peer 9, a source of peer 3's (entry 2): dropped
     frames[14] = '{len: 80,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[14] = ip4(10, 200, 0, 9);
     // 15: decrypted from peer 5, its route (entry 1) not encrypted: dropped
     frames[15] = '{len: 80,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd5};
+                   bypass_stage: 0, tid: 6'd5};
     ip_src[15] = ip4(10, 1, 9, 1);
     // 16: ARP, its bytes 30 to 33 like entry 0's: the defaults (to the CPU)
     frames[16] = '{len: 60,  ip_dst: ip4(10, 1, 2, 3),     bypass_all: 0, dst: DPE_ADDR_CPU,
@@ -837,12 +837,12 @@ module tb;
     eth_type[16] = 16'h0806;
     // 17: decrypted, no source route: dropped; 18: a plain frame after it
     frames[17] = '{len: 64,  ip_dst: ip4(10, 1, 9, 9),     bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     frames[18] = '{len: 64,  ip_dst: ip4(10, 1, 9, 9),     bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
     // 19: decrypted, 40 bytes (all in the buffer), a source of peer 3's: dropped
     frames[19] = '{len: 40,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[19] = ip4(10, 200, 0, 9);
     // 20: a plain frame right after it
     frames[20] = '{len: 60,  ip_dst: ip4(10, 1, 2, 3),     bypass_all: 0, dst: DPE_ADDR_CPU,
@@ -857,7 +857,7 @@ module tb;
     // 23: decrypted from peer 9, its source, to 10.1.5.5: through the
     // gateway of entry 1 (ETH_2)
     frames[23] = '{len: 96,  ip_dst: ip4(10, 1, 5, 5),     bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[23] = ip4(10, 1, 2, 60);
 
     // Ingress (in from a port): 24 to eth1's MAC, to 192.168.1.5: routed and
@@ -880,10 +880,10 @@ module tb;
     frames[28] = '{len: 64,  ip_dst: ip4(192, 168, 1, 33), bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
     frames[29] = '{len: 80,  ip_dst: ip4(192, 168, 1, 33), bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[29] = ip4(10, 1, 2, 51);
     frames[30] = '{len: 80,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
-                   bypass_stage: 0, tid: 8'd9};
+                   bypass_stage: 0, tid: 6'd9};
     ip_src[30] = ip4(10, 1, 2, 52);
     f_src[30]  = DPE_ADDR_ETH_3;
     f_dmac[30] = 48'h02_00_5E_00_00_04;  // eth4's, not eth3's
@@ -893,7 +893,7 @@ module tb;
     // (32 broadcast, 33 multicast): dropped, not to the CPU (review of #82)
     for (int f = 32; f < 34; f++) begin
       frames[f] = '{len: 80, ip_dst: ip4(192, 168, 1, 5), bypass_all: 0, dst: DPE_ADDR_CPU,
-                    bypass_stage: 0, tid: 8'd9};
+                    bypass_stage: 0, tid: 6'd9};
       ip_src[f] = ip4(10, 1, 2, 53 + f);
       f_src[f]  = DPE_ADDR_ETH_1;
     end
@@ -906,7 +906,7 @@ module tb;
     // check first (src); 37 to 0.0.0.0 (eth3 has no address): routed (63)
     for (int f = 34; f < 37; f++) begin
       frames[f] = '{len: 72, ip_dst: ip4(10, 1, 0, 254), bypass_all: 0, dst: DPE_ADDR_CPU,
-                    bypass_stage: 0, tid: 8'd9};
+                    bypass_stage: 0, tid: 6'd9};
     end
     frames[34].bypass_stage = 1;
     frames[34].tid = 0;
@@ -943,7 +943,7 @@ module tb;
     f_ttl[41] = 8'd0;
     for (int f = 42; f < 45; f++) begin
       frames[f].bypass_stage = 0;
-      frames[f].tid = 8'd9;
+      frames[f].tid = 6'd9;
       frames[f].ip_dst = ip4(192, 168, 1, 5);
       ip_src[f] = ip4(10, 1, 2, 70 + f);
     end
@@ -954,7 +954,7 @@ module tb;
     f_dmac[45] = '0;
     frames[46].bypass_all = 1'b1;
     frames[46].dst = DPE_ADDR_ETH_3;
-    frames[46].tid = 8'h46;
+    frames[46].tid = 6'h26;
     frames[47].ip_dst = ip4(10, 1, 0, 254);
     f_src[48] = DPE_ADDR_ETH_2;
     f_dmac[48] = '1;
@@ -965,7 +965,7 @@ module tb;
     f_verihl[51] = 8'h44;
     f_ttl[51] = 8'd64;
     frames[52].bypass_stage = 0;
-    frames[52].tid = 8'd9;
+    frames[52].tid = 6'd9;
     ip_src[52] = ip4(10, 1, 2, 99);
     f_verihl[52] = 8'h65;
     f_ttl[52] = 8'd64;
@@ -992,7 +992,7 @@ module tb;
     // echo request in from eth2 to its address: to the CPU, tid 0
     for (int f = 61; f < 76; f++) begin
       frames[f] = '{len: 80, ip_dst: ip4(10, 1, 0, 254), bypass_all: 0, dst: DPE_ADDR_CPU,
-                    bypass_stage: 0, tid: 8'd9};
+                    bypass_stage: 0, tid: 6'd9};
       f_ttl[f]  = 8'd64;
       f_icmp[f] = 1'b1;
       ip_src[f] = ip4(10, 1, 2, 100 + f);
@@ -1024,7 +1024,7 @@ module tb;
     // (src)
     for (int f = 76; f < 80; f++) begin
       frames[f] = '{len: 80, ip_dst: ip4(192, 168, 1, 9), bypass_all: 0, dst: DPE_ADDR_CPU,
-                    bypass_stage: 0, tid: 8'd9};
+                    bypass_stage: 0, tid: 6'd9};
       f_ttl[f]  = 8'd64;
       ip_src[f] = ip4(10, 1, 2, 120 + f);
     end
@@ -1032,7 +1032,7 @@ module tb;
     frames[77].tid = 0;
     ip_src[77] = ip4(172, 31, 255, 4);
     frames[78] = '{len: 80, ip_dst: ip4(10, 1, 2, 3), bypass_all: 1, dst: DPE_ADDR_ETH_3,
-                   bypass_stage: 1, tid: 8'd5};
+                   bypass_stage: 1, tid: 6'd5};
     f_src[78]  = DPE_ADDR_CPU;
     f_dmac[78] = '0;
     // 3. (#94) set 5's two neighbors and a third: in from eth1 to its MAC,
@@ -1044,7 +1044,7 @@ module tb;
       f_ttl[f] = 8'd64;
     end
     frames[81].bypass_stage = 0;
-    frames[81].tid = 8'd9;
+    frames[81].tid = 6'd9;
     ip_src[81] = ip4(10, 1, 2, 181);
     frames[82].ip_dst = ip4(192, 168, 1, 133);
     plan_tokens();
@@ -1091,7 +1091,7 @@ module tb;
     csr_read(60, 2, peer_word(table_m[60]));
     // and peer_idx alone (byte 0): encrypt stays
     csr_write(61, 2, 32'h0000_0055, 32'h0000_00FF);
-    table_m[61].peer_idx = 8'h55;
+    table_m[61].peer_idx = 6'h15;  // bits 7:6 of the write are not peer_idx
     csr_read(61, 2, peer_word(table_m[61]));
 
     // the checksum update against the full checksum (6.): random headers,
