@@ -319,7 +319,8 @@ module tb
   endtask
 
   // neighbor_table: entry[addr[9:4]], field addr[3:2]: 0 ip, 1 MAC 47:32,
-  // 2 MAC 31:0, 3 valid; neighbor a in entry a[5:0] (sys_check.py: NBRS)
+  // 2 MAC 31:0, 3 valid; 2-way set associative (#94): neighbor a in set
+  // a[4:0], way w: entry 2 * a[4:0] + w (sys_check.py: NBRS)
   task automatic nb_write(int e, int field, logic [31:0] data);
     @(negedge clk);
     nb_cfg = '{req: 1'b1, req_is_wr: 1'b1, addr: 10'({6'(e), 2'(field), 2'b00}),
@@ -333,11 +334,12 @@ module tb
     nb_cfg.req = 1'b0;
   endtask
 
-  task automatic neighbor(logic [31:0] ip, logic [47:0] mac);
-    nb_write(int'(ip[5:0]), 0, ip);
-    nb_write(int'(ip[5:0]), 1, 32'(mac[47:32]));
-    nb_write(int'(ip[5:0]), 2, mac[31:0]);
-    nb_write(int'(ip[5:0]), 3, 32'd1);
+  task automatic neighbor(logic [31:0] ip, logic [47:0] mac, int way = 0);
+    automatic int e = NB_WAYS * int'(ip[NB_SET_W-1:0]) + way;
+    nb_write(e, 0, ip);
+    nb_write(e, 1, 32'(mac[47:32]));
+    nb_write(e, 2, mac[31:0]);
+    nb_write(e, 3, 32'd1);
   endtask
 
   // cryptokey_table: entry[addr[12:7]], word addr[6:2] (lkup_pkg ck_word_t)
@@ -463,9 +465,11 @@ module tb
     route(7, 32'h0A05_0000, 32'hFFFF_0000, RACE_E, 1'b1, DPE_ADDR_ETH_2);  // 10.5/16
     route(8, 32'h0A06_0000, 32'hFFFF_0000, 0, 1'b1, DPE_ADDR_ETH_2);  // 10.6/16: entry 0
     for (int e = 9; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
-    // the next hops' MACs (sys_check.py: NBRS); 172.16.0.74 shares entry 10
-    // with 172.16.0.10, 192.168.1.98 (this device) has none
-    neighbor(32'hAC10_000A, 48'h02AA_0000_100A);  // 172.16.0.10, the LAN host
+    // the next hops' MACs (sys_check.py: NBRS); set 10 (#94) holds 172.16.0.42
+    // (way 0) and 172.16.0.10 (way 1), 172.16.0.74 (set 10 too) has none,
+    // nor has 192.168.1.98 (this device)
+    neighbor(32'hAC10_002A, 48'h02AA_0000_102A, 0);  // 172.16.0.42, a LAN host
+    neighbor(32'hAC10_000A, 48'h02AA_0000_100A, 1);  // 172.16.0.10, the LAN host
     neighbor(32'hAC10_0505, 48'h02AA_0000_0505);  // 172.16.5.5
     neighbor(32'hC0A8_014D, 48'h02AA_0000_014D);  // 192.168.1.77
     neighbor(32'hAC10_0001, 48'h02AA_0000_0001);  // 172.16.0.1, the LAN router

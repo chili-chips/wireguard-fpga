@@ -538,8 +538,9 @@ static uint32_t fmask(uint32_t hi) {
    return hi;
 }
 
-// the neighbor table entry: ip, mac (2 words), valid (1: valid, 2: pending,
-// asked for); then the firmware's port and age (s; of a valid one)
+// a neighbor table entry (a way of a set, #94): ip, mac (2 words), valid
+// (1: valid, 2: pending, asked for); then the firmware's port and age (s; of
+// a valid one)
 static const cli_field_t nb_fields[] = {
    {"IP",      NULL, 0, F_IP,  0, 0, 0, 0},
    {"MAC",     NULL, 1, F_MAC, 0, 0, 0, 0},
@@ -576,7 +577,12 @@ static_assert(offsetof(csr__cryptokey_table__entry_t, decrypt_key_255_224) == 4 
 static_assert(offsetof(csr__cryptokey_table__entry_t, send_cnt_63_32) == 4 * CK_KEYED, "csr.rdl");
 static_assert(sizeof(csr__cryptokey_table__entry_t) == 4 * CK_WORDS, "csr.rdl");
 static_assert(offsetof(csr__routing_table__entry__stride20_t, gateway) == 4 * 4, "csr.rdl");
-static_assert(offsetof(csr__neighbor_table__entry_t, valid) == 4 * 3, "csr.rdl");
+static_assert(offsetof(csr__neighbor_table__set__way_t, valid) == 4 * 3, "csr.rdl");
+// and the neighbor table's sets and ways as network.h has them (#94)
+static_assert(sizeof(((csr__neighbor_table_t *)0)->set) / sizeof(csr__neighbor_table__set_t) ==
+              NET_NBR_SETS, "csr.rdl");
+static_assert(sizeof(csr__neighbor_table__set_t) == NET_NBR_WAYS * sizeof(csr__neighbor_table__set__way_t),
+              "csr.rdl");
 
 // a CSR word by its byte address
 #ifdef VPROC
@@ -625,14 +631,10 @@ static void send_field(const cli_field_t *f, const uint32_t *v, int entry, bool 
    }
 }
 
-// entry >= 0: "  (entry) A: a, B: b", an F_NL field on a new line;
-// entry < 0: one "  A:   a" line each, the values aligned
-static void show_fields(const cli_field_t *f, int n, const uint32_t *v, int entry) {
-   if (entry >= 0) {
-      uart_send("  (");
-      uart_send_dec((uint32_t)entry);
-      uart_send_char(')');
-   }
+// entry >= 0: " A: a, B: b" after the entry's label (show_fields), an F_NL
+// field on a new line; entry < 0: one "  A:   a" line each, the values
+// aligned
+static void show_fields_after(const cli_field_t *f, int n, const uint32_t *v, int entry) {
    for (int k = 0; k < n; k++, f++) {
       if (entry < 0) {
          uart_send("  ");
@@ -646,6 +648,16 @@ static void show_fields(const cli_field_t *f, int n, const uint32_t *v, int entr
       if (entry < 0) uart_send("\r\n");
    }
    if (entry >= 0) uart_send("\r\n");
+}
+
+// entry >= 0: "  (entry) A: a, B: b"; entry < 0: as show_fields_after
+static void show_fields(const cli_field_t *f, int n, const uint32_t *v, int entry) {
+   if (entry >= 0) {
+      uart_send("  (");
+      uart_send_dec((uint32_t)entry);
+      uart_send_char(')');
+   }
+   show_fields_after(f, n, v, entry);
 }
 
 static void edit_fields(const cli_field_t *f, int n, uint32_t *v, char *buf) {
@@ -773,16 +785,20 @@ static void garp_ports(unsigned ports) {
 // not scaled, unlike the WireGuard timers in the end-to-end co-simulation)
 static uint32_t net_ms(void) { return (uint32_t)rtc_mono_ms(); }
 
+// neighbor table entry e (network.h): set e / NET_NBR_WAYS, way
+// e % NET_NBR_WAYS (#94)
+#define NB_ENTRY(e)  neighbor_table.set[(e) / NET_NBR_WAYS].way[(e) % NET_NBR_WAYS]
+
 extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
    uint32_t hi, lo;
    mac_words(mac, &hi, &lo);
    if (!dpe_pause()) return -1;
    if (valid != NET_NBR_INVALID) {
-      CSR_REG32(neighbor_table.entry[e].ip)        = ip;
-      CSR_REG32(neighbor_table.entry[e].mac_47_32) = hi;
-      CSR_REG32(neighbor_table.entry[e].mac_31_0)  = lo;
+      CSR_REG32(NB_ENTRY(e).ip)        = ip;
+      CSR_REG32(NB_ENTRY(e).mac_47_32) = hi;
+      CSR_REG32(NB_ENTRY(e).mac_31_0)  = lo;
    }
-   CSR_REG32(neighbor_table.entry[e].valid) = (uint32_t)valid;
+   CSR_REG32(NB_ENTRY(e).valid) = (uint32_t)valid;
    dpe_resume();
    return 0;
 }
@@ -792,7 +808,7 @@ extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int va
 // False: the DPE did not drain
 static bool nbr_reset(void) {
    if (!dpe_pause()) return false;
-   for (int e = 0; e < NET_NBR_ENTRIES; e++) CSR_REG32(neighbor_table.entry[e].valid) = 0;
+   for (int e = 0; e < NET_NBR_ENTRIES; e++) CSR_REG32(NB_ENTRY(e).valid) = 0;
    dpe_resume();
    return true;
 }
@@ -1091,23 +1107,29 @@ extern "C" void cfg_hw_routes_end(void) { dpe_resume(); }
 // The drops (below, csr.dpe_drops and the firmware's counts) as at the last
 // "clear drops": each shown as the count since
 #define N_DROPS 11
-#define D_HELD  8  // the misses held by another neighbor in use (#98)
+#define D_HELD  8  // the misses held by neighbors in use, both ways (#98, #94)
 static uint32_t drops_base[N_DROPS];
 
-// the valid entries: the data plane's words, the firmware's port and age;
-// then the misses (since "clear drops") whose entry another neighbor in use
-// held, so their frames kept coming to the CPU (#98, #94)
+// the valid and pending entries, by set and way (#94): the data plane's
+// words, the firmware's port and age; then the misses (since "clear drops")
+// whose set other neighbors in use held, both ways, so their frames kept
+// coming to the CPU (#98)
 void show_neighbors(void) {
    uint32_t v[6], now = net_ms();
    uart_send("Neighbor table:\r\n");
    for (int e = 0; e < NET_NBR_ENTRIES; e++) {
-      csr_read_words(CSR_ADDR(neighbor_table.entry[e]), v, 4);
+      csr_read_words(CSR_ADDR(NB_ENTRY(e)), v, 4);
       if (!(v[3] & 3u)) continue;  // valid or pending
       v[4] = net_arp_cache.e[e].port;
       v[5] = (v[3] & NET_NBR_VALID) ? (now - net_arp_cache.e[e].seen) / 1000u : 0;
-      show_fields(nb_fields, N_FIELDS(nb_fields), v, e);
+      uart_send("  (set ");
+      uart_send_dec((uint32_t)(e / NET_NBR_WAYS));
+      uart_send(", way ");
+      uart_send_dec((uint32_t)(e % NET_NBR_WAYS));
+      uart_send_char(')');
+      show_fields_after(nb_fields, N_FIELDS(nb_fields), v, e);
    }
-   uart_send("  Misses held by a neighbor in use (since clear drops): ");
+   uart_send("  Misses held by neighbors in use (since clear drops): ");
    send_dec_s(net_arp_cache.held - drops_base[D_HELD], "\r\n");
 }
 
@@ -1116,8 +1138,8 @@ void show_neighbors(void) {
 // the counters are free-running (they wrap at 2^32): shown as the frames
 // dropped since the last "clear drops" (or the data plane's reset)
 // Then the firmware's own counts: the frames it dropped for a next hop off
-// its port's subnet (no ARP: nobody to ask) or whose entry another neighbor
-// in use held (#98), and the ICMP Time Exceeded it sent and did not send
+// its port's subnet (no ARP: nobody to ask) or whose set neighbors in use
+// held, both ways (#98, #94), and the ICMP Time Exceeded it sent and did not send
 // (over its budget, #93)
 static void drops_read(uint32_t d[N_DROPS]) {
    d[0] = CSR_REG32(dpe_drops.l2);
@@ -1139,7 +1161,7 @@ static void cmd_show_drops(const char *) {
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
       "  TTL expired:                  ", "  To a peer without session:    ",
       "  From a peer without session:  ", "  CPU: next hop off its subnet: ",
-      "  CPU: next hop's entry held:   ",
+      "  CPU: next hop's set held:     ",
       "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];
    drops_read(d);
@@ -1153,13 +1175,22 @@ static void cmd_show_drops(const char *) {
 
 static void cmd_clear_drops(const char *) { drops_read(drops_base); }
 
-// "neighbor clear <entry>": forget one (the next packet to it asks again)
+// "neighbor clear <ip>": forget neighbor ip, the way of its set that holds
+// it in the data plane, valid or pending (#94; also one the firmware did not
+// write); the next packet to it asks again
 static void neighbor_clear(const char *arg) {
-   uint32_t e = 0;
-   if (*arg != ' ' || !str_parse_uint32(arg + 1, &e, 0, NET_NBR_ENTRIES - 1)) {
-      uart_send("  Usage: neighbor clear <entry 0-63>\r\n");
+   ip_t ip;
+   if (*arg != ' ' || !net_str_parse_ip(arg + 1, &ip)) {
+      uart_send("  Usage: neighbor clear <IPv4 address>\r\n");
+      return;
+   }
+   uint32_t a = ip_word(ip);
+   int      e = (int)(a % NET_NBR_SETS) * NET_NBR_WAYS, end = e + NET_NBR_WAYS;
+   while (e < end && !(CSR_REG32(NB_ENTRY(e).ip) == a && (CSR_REG32(NB_ENTRY(e).valid) & 3u))) e++;
+   if (e == end) {
+      uart_send("  Not in the table.\r\n");
    } else {
-      uart_send(net_nbr_clear(&net_arp_cache, (int)e) == 0 ? "  Cleared.\r\n" : "  Not cleared.\r\n");
+      uart_send(net_nbr_clear(&net_arp_cache, e) == 0 ? "  Cleared.\r\n" : "  Not cleared.\r\n");
    }
 }
 
@@ -1991,7 +2022,7 @@ static const struct {
    {"show routes",           "Show routing table",                              cmd_show_routes},
    {"config routes",         "Configure routing table entry",                   cmd_config_routes},
    {"show neighbors",        "Show neighbor table (ARP cache)",                 cmd_show_nb},
-   {"neighbor clear <e>",    "Forget a neighbor (its next packet: an ARP)",     neighbor_clear},
+   {"neighbor clear <ip>",   "Forget a neighbor (its next packet: an ARP)",     neighbor_clear},
    {"show drops",            "Frames the data plane dropped, by reason",        cmd_show_drops},
    {"clear drops",           "Count the drops from 0 again",                    cmd_clear_drops},
    {"show cryptokeys",       "Show cryptokey table",                            cmd_show_ck},

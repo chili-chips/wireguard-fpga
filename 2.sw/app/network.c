@@ -143,21 +143,68 @@ static int nbr_fresh(const net_nbr_t* n, uint32_t now) {
    return n->valid == NET_NBR_VALID && (uint32_t)(now - n->seen) < NET_NBR_REFRESH_MS;
 }
 
-// neighbor ip at mac, heard on port: into its entry (ip[5:0]), the data
-// plane's only when something changed (a pause each, within the write
-// budget). Another neighbor in that entry, heard from recently, gives way
-// only to the answer to our own request (solicited), and a route's gateway
-// only to another gateway: a host cannot evict the entries in use
+// the first entry of ip's set (#94): set ip[4:0], its ways after it
+static int nbr_set(uint32_t ip) { return (int)(ip % NET_NBR_SETS) * NET_NBR_WAYS; }
+
+int net_nbr_find(const net_arp_cache_t* c, uint32_t ip) {
+   for (int e = nbr_set(ip); e < nbr_set(ip) + NET_NBR_WAYS; e++) {
+      if (c->e[e].valid != NET_NBR_INVALID && c->e[e].ip == ip) return e;
+   }
+   return -1;
+}
+
+// How readily entry n gives way to another neighbor (#94), the lowest first:
+// free, stale (valid, not heard from in NET_NBR_REFRESH_MS), pending
+// (another next hop's request in flight), in use, in use and a route's
+// gateway
+enum { NBR_FREE, NBR_STALE, NBR_PEND, NBR_IN_USE, NBR_GATEWAY };
+static int nbr_rank(const net_nbr_t* n, uint32_t now) {
+   if (n->valid == NET_NBR_INVALID) return NBR_FREE;
+   if (n->valid == NET_NBR_PENDING) return NBR_PEND;
+   if (!nbr_fresh(n, now)) return NBR_STALE;
+   return net_hw_gateway(n->ip) ? NBR_GATEWAY : NBR_IN_USE;
+}
+
+// the way of ip's set that a neighbor not in it takes: the one that gives
+// way most readily (nbr_rank, in *rank), of two alike the older (heard from,
+// or gone pending, longer ago; free: the lower way)
+static int nbr_victim(const net_arp_cache_t* c, uint32_t ip, uint32_t now, int* rank) {
+   int best = -1, best_rank = 0;
+   for (int e = nbr_set(ip); e < nbr_set(ip) + NET_NBR_WAYS; e++) {
+      const net_nbr_t* n = &c->e[e];
+      int r = nbr_rank(n, now);
+      if (best >= 0 && r == best_rank && r != NBR_FREE) {
+         const net_nbr_t* b = &c->e[best];
+         uint32_t tn = n->valid == NET_NBR_PENDING ? n->pend_t : n->seen;
+         uint32_t tb = b->valid == NET_NBR_PENDING ? b->pend_t : b->seen;
+         if ((uint32_t)(now - tn) > (uint32_t)(now - tb)) best = e;
+      } else if (best < 0 || r < best_rank) {
+         best      = e;
+         best_rank = r;
+      }
+   }
+   *rank = best_rank;
+   return best;
+}
+
+// neighbor ip at mac, heard on port: into the way of its set that holds it,
+// else the one nbr_victim picks; the data plane's only when something
+// changed (a pause each, within the write budget). Neighbors in use (heard
+// from recently) in both ways give way only to the answer to our own request
+// (solicited), a route's gateway only to another gateway: a host cannot
+// evict the entries in use
 static void nbr_learn(net_arp_cache_t* c, uint32_t ip, const uint8_t mac[6], uint8_t port,
                       uint32_t now, int solicited) {
-   int        e = (int)(ip & (NET_NBR_ENTRIES - 1));
+   int e = net_nbr_find(c, ip), rank = NBR_FREE;
+   if (e < 0) {
+      e = nbr_victim(c, ip, now, &rank);
+      if (rank >= NBR_IN_USE && (!solicited || (rank == NBR_GATEWAY && !net_hw_gateway(ip)))) {
+         return;
+      }
+   }
    net_nbr_t *n = &c->e[e];
    if (!(n->valid == NET_NBR_VALID && n->ip == ip && n->port == port &&
          memcmp(n->mac, mac, 6) == 0)) {
-      if (n->ip != ip && nbr_fresh(n, now) &&
-          (!solicited || (net_hw_gateway(n->ip) && !net_hw_gateway(ip)))) {
-         return;
-      }
       if (!bucket_take(&c->wr, now, NET_NBR_WR_MS, NET_NBR_WR_BURST) ||
           net_hw_nbr_write(e, ip, mac, NET_NBR_VALID) != 0) {
          return;
@@ -195,12 +242,15 @@ static void arp_request(const net_config_t* config, eth_raw_packet_t* tx, uint32
 
 // an ARP request from entry n for ip, at most one an interval (ms) and
 // within the request budget: 1 when it is in tx. None for an address not on
-// port's subnet (nor out of a port without an address)
+// port's subnet (nor out of a port without an address). The interval counts
+// for ip's own requests; any: for the way's requests whatever their address
+// (a way in use that misses ask through, #94: next hops taking turns on it
+// share one interval)
 static uint8_t nbr_ask(const net_config_t* config, net_arp_cache_t* c, net_nbr_t* n,
                        eth_raw_packet_t* tx, uint32_t ip, uint8_t port, uint32_t now,
-                       uint32_t interval) {
+                       uint32_t interval, int any) {
    if (!net_on_link(config, port, ip)) return 0;
-   if (n->req_ip == ip && (uint32_t)(now - n->req_t) < interval) return 0;
+   if ((any || n->req_ip == ip) && (uint32_t)(now - n->req_t) < interval) return 0;
    if (!bucket_take(&c->arp, now, NET_ARP_TX_MS, NET_ARP_TX_BURST)) return 0;
    n->req_ip = ip;
    n->req_t  = now;
@@ -233,24 +283,31 @@ uint8_t net_nbr_miss(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t*
    if (!net_hw_route(dst, &nh, &port)) return 0;
    // nobody answers for a group address, 0, or one of ours: dropped, no request
    if (nh == 0 || ip_group(config, nh) || net_our_ip(config, nh)) return 1;
-   int        e = (int)(nh & (NET_NBR_ENTRIES - 1));
+   if (net_nbr_find(c, nh) >= 0) return 1;  // learnt or asked for meanwhile
+   // the way its answer will take (#94): free, stale, pending (another next
+   // hop's), else of two neighbors in use the one not a route's gateway, the
+   // older; the request goes from it (its time, for the request rate)
+   int        rank;
+   int        e = nbr_victim(c, nh, now, &rank);
    net_nbr_t *n = &c->e[e];
-   if (n->valid != NET_NBR_INVALID && n->ip == nh) return 1;  // learnt or asked for meanwhile
    // a request, unless nh is off its port's subnet (or the port has no
-   // address: counted, nobody to ask) or the request budget is spent
+   // address: counted, nobody to ask) or the request budget is spent. None
+   // either when both ways hold route gateways in use and nh is none: its
+   // answer could not take a way (nbr_learn). A way in use: at most one
+   // request an interval, for whichever next hop (nbr_ask any)
    uint8_t asked   = 0;
    int     on_link = net_on_link(config, port, nh);
    if (!on_link) {
       c->no_link++;
-   } else {
-      asked = nbr_ask(config, c, n, tx, nh, port, now, NET_NBR_REQ_MS);
+   } else if (!(rank == NBR_GATEWAY && !net_hw_gateway(nh))) {
+      asked = nbr_ask(config, c, n, tx, nh, port, now, NET_NBR_REQ_MS, rank >= NBR_IN_USE);
    }
-   // asked or not, the entry pending when it holds no neighbor in use: the
+   // asked or not, that way pending when it holds no neighbor in use: the
    // data plane drops the next frames to nh for NET_NBR_PEND_MS instead of
-   // sending them here. Another neighbor in use in the entry: they keep
-   // coming (#94), each counted in held (#98; one off its port's subnet only
-   // in no_link)
-   if (nbr_fresh(n, now)) {
+   // sending them here. Neighbors in use in both ways: they keep coming,
+   // each counted in held (#98, #94; one off its port's subnet only in
+   // no_link)
+   if (rank >= NBR_IN_USE) {
       if (on_link) c->held++;
    } else if (bucket_take(&c->wr, now, NET_NBR_WR_MS, NET_NBR_WR_BURST) &&
               net_hw_nbr_write(e, nh, n->mac, NET_NBR_PENDING) == 0) {
@@ -279,7 +336,7 @@ uint8_t net_nbr_age(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t* 
       if (age >= NET_NBR_AGE_MS) {
          if (net_hw_nbr_write(e, n->ip, n->mac, NET_NBR_INVALID) == 0) n->valid = NET_NBR_INVALID;
       } else if (age >= NET_NBR_REFRESH_MS &&
-                 nbr_ask(config, c, n, tx, n->ip, n->port, now, NET_NBR_RETRY_MS)) {
+                 nbr_ask(config, c, n, tx, n->ip, n->port, now, NET_NBR_RETRY_MS, 0)) {
          c->age_next = (uint8_t)(e + 1);  // the next call goes on from there
          return 1;
       }
@@ -457,16 +514,19 @@ uint8_t net_process_arp (net_config_t*     config,
    }
    // The sender, a neighbor: a unicast MAC, an address on that port's subnet
    // (not 0, a probe; not ours), so a host elsewhere cannot take the entry of
-   // one of ours, nor make the DPE pause for it. It asks us, or its entry
-   // holds it already (a new MAC, a gratuitous ARP)
+   // one of ours, nor make the DPE pause for it. It asks us, or a way of its
+   // set holds it already (a new MAC, a gratuitous ARP)
    uint32_t spa = net_ip_word(rx_hdr_arp->spa);
-   net_nbr_t *n = &arp_cache->e[spa & (NET_NBR_ENTRIES - 1)];
    int to_us = net_ip_word(rx_hdr_arp->tpa) == my;
-   // solicited: the reply to the request this entry sent for spa
-   int solicited = rx_hdr_arp->oper[1] == 0x02 && n->req_ip == spa &&
+   // solicited: the reply to a request a way of its set sent for spa
+   int solicited = 0;
+   for (int e = nbr_set(spa); e < nbr_set(spa) + NET_NBR_WAYS; e++) {
+      const net_nbr_t *n = &arp_cache->e[e];
+      solicited |= rx_hdr_arp->oper[1] == 0x02 && n->req_ip == spa &&
                    (uint32_t)(now_ms - n->req_t) < NET_NBR_PEND_MS;
+   }
    if (!(rx_hdr_arp->sha[0] & 1) && net_on_link(config, port, spa) && !net_our_ip(config, spa) &&
-       (to_us || (n->valid != NET_NBR_INVALID && n->ip == spa))) {
+       (to_us || net_nbr_find(arp_cache, spa) >= 0)) {
       nbr_learn(arp_cache, spa, rx_hdr_arp->sha, port, now_ms, solicited);
    }
    // Check if targeted to this port's IP

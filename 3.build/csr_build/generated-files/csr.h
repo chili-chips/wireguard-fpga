@@ -1064,47 +1064,47 @@ typedef struct __attribute__ ((__packed__)) {
     csr__routing_table__entry__stride20_t entry[64];
 } csr__routing_table_t;
 
-// reg - csr::neighbor_table::entry::ip
-#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bm 0xffffffff
-#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bp 0
-#define CSR__NEIGHBOR_TABLE__ENTRY__IP__IP_bw 32
+// reg - csr::neighbor_table::set::way::ip
+#define CSR__NEIGHBOR_TABLE__SET__WAY__IP__IP_bm 0xffffffff
+#define CSR__NEIGHBOR_TABLE__SET__WAY__IP__IP_bp 0
+#define CSR__NEIGHBOR_TABLE__SET__WAY__IP__IP_bw 32
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t ip :32;
     } f;
     uint32_t w;
-} csr__neighbor_table__entry__ip_t;
+} csr__neighbor_table__set__way__ip_t;
 
-// reg - csr::neighbor_table::entry::mac_47_32
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bm 0xffff
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bp 0
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_47_32__MAC_bw 16
+// reg - csr::neighbor_table::set::way::mac_47_32
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_47_32__MAC_bm 0xffff
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_47_32__MAC_bp 0
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_47_32__MAC_bw 16
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t mac :16;
         uint32_t :16;
     } f;
     uint32_t w;
-} csr__neighbor_table__entry__mac_47_32_t;
+} csr__neighbor_table__set__way__mac_47_32_t;
 
-// reg - csr::neighbor_table::entry::mac_31_0
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bm 0xffffffff
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bp 0
-#define CSR__NEIGHBOR_TABLE__ENTRY__MAC_31_0__MAC_bw 32
+// reg - csr::neighbor_table::set::way::mac_31_0
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_31_0__MAC_bm 0xffffffff
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_31_0__MAC_bp 0
+#define CSR__NEIGHBOR_TABLE__SET__WAY__MAC_31_0__MAC_bw 32
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t mac :32;
     } f;
     uint32_t w;
-} csr__neighbor_table__entry__mac_31_0_t;
+} csr__neighbor_table__set__way__mac_31_0_t;
 
-// reg - csr::neighbor_table::entry::valid
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bm 0x1
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bp 0
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__VALID_bw 1
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bm 0x2
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bp 1
-#define CSR__NEIGHBOR_TABLE__ENTRY__VALID__PENDING_bw 1
+// reg - csr::neighbor_table::set::way::valid
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__VALID_bm 0x1
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__VALID_bp 0
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__VALID_bw 1
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__PENDING_bm 0x2
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__PENDING_bp 1
+#define CSR__NEIGHBOR_TABLE__SET__WAY__VALID__PENDING_bw 1
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t valid :1;
@@ -1112,19 +1112,24 @@ typedef union {
         uint32_t :30;
     } f;
     uint32_t w;
-} csr__neighbor_table__entry__valid_t;
+} csr__neighbor_table__set__way__valid_t;
 
-// regfile - csr::neighbor_table::entry
+// regfile - csr::neighbor_table::set::way
 typedef struct __attribute__ ((__packed__)) {
-    csr__neighbor_table__entry__ip_t ip;
-    csr__neighbor_table__entry__mac_47_32_t mac_47_32;
-    csr__neighbor_table__entry__mac_31_0_t mac_31_0;
-    csr__neighbor_table__entry__valid_t valid;
-} csr__neighbor_table__entry_t;
+    csr__neighbor_table__set__way__ip_t ip;
+    csr__neighbor_table__set__way__mac_47_32_t mac_47_32;
+    csr__neighbor_table__set__way__mac_31_0_t mac_31_0;
+    csr__neighbor_table__set__way__valid_t valid;
+} csr__neighbor_table__set__way_t;
+
+// regfile - csr::neighbor_table::set
+typedef struct __attribute__ ((__packed__)) {
+    csr__neighbor_table__set__way_t way[2];
+} csr__neighbor_table__set_t;
 
 // regfile - csr::neighbor_table
 typedef struct __attribute__ ((__packed__)) {
-    csr__neighbor_table__entry_t entry[64];
+    csr__neighbor_table__set_t set[32];
 } csr__neighbor_table_t;
 
 // reg - csr::cryptokey_table::entry::local_mac_47_32

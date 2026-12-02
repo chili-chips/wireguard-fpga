@@ -1108,67 +1108,72 @@ addrmap csr {
 
    external regfile neighbor_table {
       name = "csr.neighbor_table";
-      desc = "Neighbor Table: the MACs of the next hops (an ARP cache); a neighbor is in entry IPv4 address bits 5:0";
+      desc = "Neighbor Table: the MACs of the next hops (an ARP cache), 2-way set associative (#94): a neighbor is in the set of its IPv4 address bits 4:0, in either way (the CPU picks which)";
 
-      regfile entry {
-         name = "csr.neighbor_table.entry[0..63]";
-         desc = "Neighbor Table Entry";
+      regfile set {
+         name = "csr.neighbor_table.set[0..31]";
+         desc = "Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number";
 
-         reg {
-            name = "csr.neighbor_table.entry[0..63].ip";
-            desc = "IP Address";
+         regfile way {
+            name = "csr.neighbor_table.set[0..31].way[0..1]";
+            desc = "Neighbor Table Entry: a way of its set";
 
-            field {
-               name = "csr.neighbor_table.entry[0..63].ip.ip[31:0]";
-               desc = "IPv4 address of the neighbor; its bits 5:0 are the entry";
-               sw = rw;
-               hw = r;
-            } ip[31:0];
-         } ip;
+            reg {
+               name = "csr.neighbor_table.set[0..31].way[0..1].ip";
+               desc = "IP Address";
 
-         reg {
-            name = "csr.neighbor_table.entry[0..63].mac_47_32";
-            desc = "Neighbor MAC Address";
+               field {
+                  name = "csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]";
+                  desc = "IPv4 address of the neighbor (the tag); its bits 4:0 are the set";
+                  sw = rw;
+                  hw = r;
+               } ip[31:0];
+            } ip;
 
-            field {
-               name = "csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]";
-               desc = "Neighbor MAC Address (upper word)";
-               sw = rw;
-               hw = r;
-            } mac[15:0];
-         } mac_47_32;
+            reg {
+               name = "csr.neighbor_table.set[0..31].way[0..1].mac_47_32";
+               desc = "Neighbor MAC Address";
 
-         reg {
-            name = "csr.neighbor_table.entry[0..63].mac_31_0";
-            desc = "Neighbor MAC Address";
+               field {
+                  name = "csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]";
+                  desc = "Neighbor MAC Address (upper word)";
+                  sw = rw;
+                  hw = r;
+               } mac[15:0];
+            } mac_47_32;
 
-            field {
-               name = "csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]";
-               desc = "Neighbor MAC Address (lower word)";
-               sw = rw;
-               hw = r;
-            } mac[31:0];
-         } mac_31_0;
+            reg {
+               name = "csr.neighbor_table.set[0..31].way[0..1].mac_31_0";
+               desc = "Neighbor MAC Address";
 
-         reg {
-            name = "csr.neighbor_table.entry[0..63].valid";
-            desc = "Entry Valid";
+               field {
+                  name = "csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]";
+                  desc = "Neighbor MAC Address (lower word)";
+                  sw = rw;
+                  hw = r;
+               } mac[31:0];
+            } mac_31_0;
 
-            field {
-               name = "csr.neighbor_table.entry[0..63].valid.valid";
-               desc = "1: the entry holds a neighbor; 0 (after reset): empty";
-               sw = rw;
-               hw = r;
-            } valid[0:0];
+            reg {
+               name = "csr.neighbor_table.set[0..31].way[0..1].valid";
+               desc = "Entry Valid";
 
-            field {
-               name = "csr.neighbor_table.entry[0..63].valid.pending";
-               desc = "1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again";
-               sw = rw;
-               hw = r;
-            } pending[1:1];
-         } valid;
-      } entry[64] += 0x10;  // 4 words: entry = addr[9:4], word = addr[3:2]
+               field {
+                  name = "csr.neighbor_table.set[0..31].way[0..1].valid.valid";
+                  desc = "1: the entry holds a neighbor; 0 (after reset): empty";
+                  sw = rw;
+                  hw = r;
+               } valid[0:0];
+
+               field {
+                  name = "csr.neighbor_table.set[0..31].way[0..1].valid.pending";
+                  desc = "1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again";
+                  sw = rw;
+                  hw = r;
+               } pending[1:1];
+            } valid;
+         } way[2] += 0x10;  // 4 words: way = addr[4], word = addr[3:2]
+      } set[32] += 0x20;  // 2 ways: set = addr[9:5]
    } neighbor_table @ 0x1000;
 
    external regfile cryptokey_table {

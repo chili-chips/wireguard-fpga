@@ -16,8 +16,11 @@
 //   - node 2 (eth2) is a LAN host behind the device, on eth2's subnet: it
 //     finds its gateway (eth2's address) by ARP, pings it, checks what the
 //     data plane decrypts and sends plaintext for the peer's network, and
-//     answers the firmware's ARP requests (the neighbor table, #82);
-//   - node 3 (eth3) sends plain IPv4 to the LAN host, routed by the device;
+//     answers the firmware's ARP requests (the neighbor table, #82), also
+//     for a second address with a MAC of its own (192.168.152.65: the
+//     LAN host's set of the 2-way neighbor table, #94);
+//   - node 3 (eth3) sends plain IPv4 to the LAN host (either address),
+//     routed by the device;
 //   each port is an interface of its own (#82): eth1 192.168.1.98 (WireGuard),
 //   eth2 192.168.152.254, eth3 192.168.153.254 (config network), each with
 //   its own MAC;
@@ -84,6 +87,10 @@ static const uint8_t  PEER_NET[4] = {10, 0, 0, 2};   // its inner address, in 10
 // the LAN host, on eth2, in 192.168.152.0/24
 static const uint8_t  LAN_MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x02, 0x01};
 static const uint8_t  LAN_IP[4]  = {192, 168, 152, 1};
+// and its second address (2c-collide, #94): in the same set of the neighbor
+// table (address bits 4:0; bits 5:0 too, as .1 and .65), its own MAC
+static const uint8_t  LAN_MAC2[6] = {0x02, 0x00, 0x00, 0x00, 0x02, 0x41};
+static const uint8_t  LAN_IP2[4]  = {192, 168, 152, 65};
 static const uint16_t IN_PORT_PEER = 5000, IN_PORT_LAN = 6000;  // the inner UDP ports
 
 // the shared mem_model memory (models/bfm_uart.sv, CLI_MAILBOX)
@@ -277,7 +284,8 @@ static struct {
     wg_peer_t    peer;
     wg_stats_t   stats;
     int          pool_free;
-    uint32_t     nb[4];  // the LAN host's neighbor entry: ip, MAC 47:32, 31:0, valid
+    // the LAN host's neighbor set (#94), each way: ip, MAC 47:32, 31:0, valid
+    uint32_t     nb[NET_NBR_WAYS][4];
     int          clock_ready;  // the clock's boot flash work done, no mark in flight (rtc.c)
     int          ck_also;      // an entry past 9 read too (0: none)
     // the saved configuration (#4), read from the flash with the firmware's
@@ -371,11 +379,13 @@ extern "C" void wg_e2e_hook(void) {
         hal.route_peer_idx[r] = RDL_FIELD((uint32_t)CSR_REG32(routing_table.entry[r].peer_idx),
                                           CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
     }
-    int n = LAN_IP[3] & 63;  // a neighbor in entry address[5:0]
-    hal.nb[0] = (uint32_t)CSR_REG32(neighbor_table.entry[n].ip);
-    hal.nb[1] = (uint32_t)CSR_REG32(neighbor_table.entry[n].mac_47_32);
-    hal.nb[2] = (uint32_t)CSR_REG32(neighbor_table.entry[n].mac_31_0);
-    hal.nb[3] = (uint32_t)CSR_REG32(neighbor_table.entry[n].valid);
+    int s = LAN_IP[3] % NET_NBR_SETS;  // a neighbor in set address[4:0], either way (#94)
+    for (int w = 0; w < NET_NBR_WAYS; w++) {
+        hal.nb[w][0] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].ip);
+        hal.nb[w][1] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].mac_47_32);
+        hal.nb[w][2] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].mac_31_0);
+        hal.nb[w][3] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].valid);
+    }
     hal.peer      = *wg_peer(1);
     hal.stats     = *wg_stats();
     hal.pool_free = wg_pool_free();
@@ -387,6 +397,23 @@ extern "C" void wg_e2e_hook(void) {
 static int tag_of(int e) { return (hal.ck[e].local_port >> 16) & 0x3F; }
 // the valid bit (#105): word 0 bit 24
 static int valid_of(int e) { return (hal.ck[e].local_mac_hi >> 24) & 1; }
+
+// the way of the LAN host's neighbor set (#94) that holds ip, valid, as last
+// read (snap); -1 for none
+static int nb_way(const uint8_t ip[4]) {
+    uint32_t a = ((uint32_t)ip[0] << 24) | (ip[1] << 16) | (ip[2] << 8) | ip[3];
+    for (int w = 0; w < NET_NBR_WAYS; w++) {
+        if ((hal.nb[w][3] & 1) && hal.nb[w][0] == a) return w;
+    }
+    return -1;
+}
+// its MAC, as a number
+static uint64_t nb_mac_of(int w) { return w < 0 ? 0 : ((uint64_t)hal.nb[w][1] << 32) | hal.nb[w][2]; }
+static uint64_t mac_num(const uint8_t m[6]) {
+    uint64_t v = 0;
+    for (int i = 0; i < 6; i++) v = (v << 8) | m[i];
+    return v;
+}
 
 // a key as its eight CSR words (main.cpp key_words): word 0 = bytes 31 .. 28
 static bool key_is(const uint32_t w[8], const uint8_t *key) {
@@ -405,8 +432,8 @@ static std::map<uint32_t, int>  lan_rx;    // what came from the peer: seq -> ti
 static int                      lan_other; // frames that are not one of the peer's
 // the neighbor table (#82): the firmware's ARP requests for the LAN host
 // (answered), and frames routed to it without its MAC as destination and
-// the device's as source
-static int                      lan_arp_req, lan_arp_bad, lan_mac_bad;
+// the device's as source; and the same for its second address (#94)
+static int                      lan_arp_req, lan_arp_bad, lan_mac_bad, lan_arp_req2;
 // the LAN host's own ARP requests (lan_ask: for whom) and pings of its
 // gateway (lan_ping: how many to send); the answers, the gateway's MAC as
 // learnt; the device's gratuitous ARPs on eth2
@@ -423,6 +450,9 @@ static std::deque<uint32_t>     n3_tx;     // sequence numbers to send to the LA
 static const uint32_t           N3_OTHER = 0x1000;  // in a sequence number: to another MAC
 static const uint8_t  N3_OTHER_MAC[6] = {0x02, 0x00, 0x00, 0x00, 0x09, 0x09};
 static int                      n3_rx;     // the LAN host's: how many came
+static int                      n3_rx2;    // and to its second address (#94)
+// a sequence number sent to the LAN host's second address (#94)
+static const uint32_t           N3_TO2 = 0x8000;
 // a sequence number sent with TTL 2 (arrives with 1), or 1 (expired, #93);
 // the LAN host checks the TTL (63, or 1) and the checksum of what comes
 static const uint32_t           N3_TTL2 = 0x2000, N3_TTL1 = 0x4000;
@@ -883,15 +913,15 @@ static void test(void) {
     lan_ping = 1;
     run_until(ms(5000), [] { return lan_ping_ok + lan_ping_bad >= 1; });
     snap();
-    uint64_t lan_mac = 0;
-    for (int i = 0; i < 6; i++) lan_mac = (lan_mac << 8) | LAN_MAC[i];
-    bool learnt = (hal.nb[3] & 1) && hal.nb[0] == 0xC0A89801u &&
-                  (((uint64_t)hal.nb[1] << 32) | hal.nb[2]) == lan_mac;
+    uint64_t lan_mac = mac_num(LAN_MAC);
+    int      lw      = nb_way(LAN_IP);
+    bool     learnt  = lw >= 0 && nb_mac_of(lw) == lan_mac;
     check("2p-port", lan_arp_ans == 1 && lan_arp_ans_bad == 0 && memcmp(lan_gw_mac, FW_MAC2, 6) == 0 &&
           lan_ping_ok == 1 && lan_ping_bad == 0 && learnt,
           "the LAN host asks for its gateway, eth2's address: answered from eth2's MAC, and the "
-          "LAN host learnt from its request (neighbor entry %d); eth1's address asked on eth2: "
-          "no answer; a ping of eth2's address: answered from it and eth2's MAC", LAN_IP[3] & 63);
+          "LAN host learnt from its request (neighbor set %d, way %d); eth1's address asked on "
+          "eth2: no answer; a ping of eth2's address: answered from it and eth2's MAC",
+          LAN_IP[3] % NET_NBR_SETS, lw);
     // ---- 2d: only a default route through a gateway (#82 review): the LAN
     // host pings eth3's address, which only route 2, 0.0.0.0/0 via the LAN
     // host (a known neighbor) out of eth2, covers. It is ours: to the CPU,
@@ -917,8 +947,8 @@ static void test(void) {
           "of it reaches the CPU (csr.eth_ip) and is answered from it, not routed back out");
 
     // forgotten again, so that 2n sees the miss
-    a = cli("neighbor clear 1");
-    if (!has(a, "Cleared.")) check("2p-port", false, "neighbor clear 1: %s", a.c_str());
+    a = cli("neighbor clear 192.168.152.1");
+    if (!has(a, "Cleared.")) check("2p-port", false, "neighbor clear 192.168.152.1: %s", a.c_str());
 
     // the clock's boot flash work (rtc.c) runs in the background, at the
     // flash's real speed: steps of up to 1.3 ms, seconds of the scaled
@@ -963,13 +993,13 @@ static void test(void) {
     n3_tx.push_back(2);
     bool got = run_until(ms(20000), [] { return n3_rx >= 1; });
     snap();
-    uint64_t nb_mac = ((uint64_t)hal.nb[1] << 32) | hal.nb[2];
+    lw = nb_way(LAN_IP);
+    uint64_t nb_mac = nb_mac_of(lw);
     check("2n-neighbor", asked && got && lan_arp_req == 1 && lan_arp_bad == 0 && n3_rx == 1 &&
-          lan_mac_bad == 0 && n3_ttl_bad == 0 && (hal.nb[3] & 1) && hal.nb[0] == 0xC0A89801u &&
-          nb_mac == lan_mac,
+          lan_mac_bad == 0 && n3_ttl_bad == 0 && lw >= 0 && nb_mac == lan_mac,
           "a plain packet to the LAN host, no MAC for it yet: to the CPU, dropped, one ARP request "
-          "(answered); the next one out of eth2 to its MAC (%012llx in neighbor entry %d), from "
-          "ours", (unsigned long long)nb_mac, LAN_IP[3] & 63);
+          "(answered); the next one out of eth2 to its MAC (%012llx in neighbor set %d, way %d), "
+          "from ours", (unsigned long long)nb_mac, LAN_IP[3] % NET_NBR_SETS, lw);
 
     // ---- 2x: ingress: a frame to another host's MAC is neither routed nor bridged ----
     n3_tx.push_back(N3_OTHER | 3);
@@ -980,6 +1010,38 @@ static void test(void) {
     check("2x-ingress", n3_after == 1 && got2 && n3_rx == 2 && lan_mac_bad == 0 && n3_ttl_bad == 0,
           "node 3 to the LAN host, sent to another host's MAC: dropped (the LAN host gets nothing); "
           "the next one, to ours, routed");
+
+    // ---- 2c: two next hops in one set (#94): node 3 to the LAN host's
+    // second address, 192.168.152.65, in the set of the first (.1, in use).
+    // Its first packet goes to the CPU, which asks for its MAC; the answer
+    // takes the set's other way. Then packets to both go out, each to its
+    // own MAC, with no CPU in between: no ARP request more, none lost ----
+    {
+        int n3a = n3_rx, req0 = lan_arp_req;
+        n3_tx.push_back(N3_TO2 | 1);
+        bool asked2 = run_until(ms(20000), [] { return lan_arp_req2 >= 1; });
+        run(ms(2000));  // the answer into the table
+        for (uint32_t i = 0; i < 3; i++) {
+            n3_tx.push_back(0x20 + i);
+            n3_tx.push_back(N3_TO2 | (0x20 + i));
+        }
+        bool both = run_until(ms(20000), [&] { return n3_rx >= n3a + 3 && n3_rx2 >= 3; });
+        run(ms(1000));
+        snap();
+        int w1 = nb_way(LAN_IP), w2 = nb_way(LAN_IP2);
+        std::string sn = cli("show neighbors");
+        char l1[64], l2[64];
+        snprintf(l1, sizeof(l1), "(set %d, way %d) IP: 192.168.152.1,", LAN_IP[3] % NET_NBR_SETS, w1);
+        snprintf(l2, sizeof(l2), "(set %d, way %d) IP: 192.168.152.65,", LAN_IP2[3] % NET_NBR_SETS, w2);
+        check("2c-collide", asked2 && both && lan_arp_req2 == 1 && lan_arp_req == req0 &&
+              lan_arp_bad == 0 && n3_rx == n3a + 3 && n3_rx2 == 3 && lan_mac_bad == 0 &&
+              n3_ttl_bad == 0 && w1 >= 0 && w2 >= 0 && w1 != w2 && nb_mac_of(w1) == lan_mac &&
+              nb_mac_of(w2) == mac_num(LAN_MAC2) && has(sn, l1) && has(sn, l2),
+              "node 3 to the LAN host's second address (.65, the set of .1): to the CPU, one ARP "
+              "request, answered into the set's other way (.1 in way %d, .65 in way %d, show "
+              "neighbors); then 3 packets to each out of eth2 to their own MACs, no request more, "
+              "none lost", w1, w2);
+    }
 
     // ---- 2a: data peer -> LAN ----
     uint32_t p0 = pseq;
@@ -1504,24 +1566,27 @@ extern "C" void VUserMain2(void) {
             std::vector<uint8_t> f = n.rx.front();
             n.rx.pop_front();
             static const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-            if (f.size() >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1 &&
-                memcmp(&f[38], LAN_IP, 4) == 0) {  // an ARP request for us: answered
-                lan_arp_req++;
+            // an ARP request for us, either address: answered with its MAC
+            bool for1 = f.size() >= 42 && memcmp(&f[38], LAN_IP, 4) == 0;
+            bool for2 = f.size() >= 42 && memcmp(&f[38], LAN_IP2, 4) == 0;
+            if (f.size() >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1 && (for1 || for2)) {
+                (for1 ? lan_arp_req : lan_arp_req2)++;
                 // from eth2's MAC and address
                 if (memcmp(&f[0], bcast, 6) != 0 || memcmp(&f[6], FW_MAC2, 6) != 0 ||
                     memcmp(&f[22], FW_MAC2, 6) != 0 || memcmp(&f[28], FW_IP2, 4) != 0) {
                     lan_arp_bad++;
                 }
+                const uint8_t *mac = for1 ? LAN_MAC : LAN_MAC2;
                 uint8_t r[42];
                 memcpy(r, &f[6], 6);
-                memcpy(r + 6, LAN_MAC, 6);
+                memcpy(r + 6, mac, 6);
                 memcpy(r + 12, &f[12], 8);  // EtherType, htype .. plen, oper (set below)
                 r[21] = 2;
-                memcpy(r + 22, LAN_MAC, 6);
-                memcpy(r + 28, LAN_IP, 4);
+                memcpy(r + 22, mac, 6);
+                memcpy(r + 28, for1 ? LAN_IP : LAN_IP2, 4);
                 memcpy(r + 32, &f[22], 10);  // their MAC and IP
                 n.send(r, sizeof(r));
-                VPrint("E2E: LAN: ARP request for us, answered\n");
+                VPrint("E2E: LAN: ARP request for us (%s), answered\n", for1 ? ".1" : ".65");
                 continue;
             }
             if (f.size() >= 42 && f[12] == 0x08 && f[13] == 0x06) {
@@ -1554,9 +1619,15 @@ extern "C" void VUserMain2(void) {
                 continue;
             }
             // a frame routed to us: our MAC its destination, eth2's its source
+            // (to our second address, #94: its own MAC)
             bool mac_ok = memcmp(&f[0], LAN_MAC, 6) == 0 && memcmp(&f[6], FW_MAC2, 6) == 0;
             if (f.size() >= 34 && f[12] == 0x08 && f[13] == 0x00 && memcmp(&f[26], N3_IP, 4) == 0) {
-                n3_rx++;
+                if (memcmp(&f[30], LAN_IP2, 4) == 0) {
+                    n3_rx2++;
+                    mac_ok = memcmp(&f[0], LAN_MAC2, 6) == 0 && memcmp(&f[6], FW_MAC2, 6) == 0;
+                } else {
+                    n3_rx++;
+                }
                 if (!mac_ok) lan_mac_bad++;
                 // routed once: TTL 63 (1 when sent with 2), the checksum right
                 uint32_t seq = f.size() >= 50 ? get32(&f[46]) : 0;
@@ -1625,7 +1696,8 @@ extern "C" void VUserMain2(void) {
 static size_t n3_frame(uint8_t f[64], uint32_t seq) {
     uint8_t data[8] = {'N', '3'};
     put32(data + 4, seq);
-    return udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP, LAN_IP, 7000, 7000,
+    return udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP,
+                     (seq & N3_TO2) ? LAN_IP2 : LAN_IP, 7000, 7000,
                      data, sizeof(data), true, (seq & N3_TTL2) ? 2 : (seq & N3_TTL1) ? 1 : 64);
 }
 

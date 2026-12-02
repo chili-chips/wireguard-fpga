@@ -68,7 +68,9 @@ source (tb.sv writes NBRS and PORT_MAC); no entry for the next hop: to the
 CPU as it came:
   port     to wg_ip, another port: to the CPU (one of this device's own
            addresses, csr.eth_ip: tb.sv PORT_IP)
-  nbmiss   LAN to 172.16.0.74: another neighbor (172.16.0.10) in its entry
+  nbmiss   LAN to 172.16.0.74: other neighbors (172.16.0.42, .10) in both
+           ways of its set (#94)
+  nbway    LAN to 172.16.0.42: set 10, way 0 (the LAN host .10 in way 1)
   gw       LAN to 198.51.100.7: through the gateway 172.16.0.1 (route 5)
   decgw    from peer 1 to 198.51.100.8: decrypted, through the gateway
 Ingress: every frame comes in on eth2 to eth2's MAC (PORT_MAC[2]), except:
@@ -179,8 +181,9 @@ PEERS = {  # the cryptokey table entries (tb.sv)
 LAN = ip(172, 16, 0, 10)  # a host behind this device (172.16.0.0/12, ETH_3)
 GW_NET = ip(198, 51, 100, 7)  # behind the LAN router 172.16.0.1 (route 5, ETH_3)
 GW = ip(172, 16, 0, 1)
-# the neighbor table (tb.sv): next hop -> MAC, in entry address[5:0]
+# the neighbor table (tb.sv): next hop -> MAC, in set address[4:0] (#94)
 NBRS = {LAN: bytes.fromhex('02AA0000100A'), ip(172, 16, 5, 5): bytes.fromhex('02AA00000505'),
+        ip(172, 16, 0, 42): bytes.fromhex('02AA0000102A'),
         ip(192, 168, 1, 77): bytes.fromhex('02AA0000014D'), GW: bytes.fromhex('02AA00000001')}
 PORT_MAC = {k: bytes.fromhex('02005E1000') + bytes([k]) for k in (1, 2, 3, 4)}  # csr.ethernet
 GW_ROUTES = {GW_NET[:3]: GW}  # 198.51.100.0/24 via 172.16.0.1
@@ -430,12 +433,16 @@ def scenario(plain_path):
         else:
             cases.append(dec(1, rcv(1)))
 
-    # The neighbor table (#82): a miss to the CPU as it came, a gateway route
-    for kind in ('nbmiss', 'gw', 'decgw', 'plain'):
+    # The neighbor table (#82): a miss to the CPU as it came, the other way
+    # of the LAN host's set (#94), a gateway route
+    for kind in ('nbmiss', 'nbway', 'gw', 'decgw', 'plain'):
         f = pick()
         if kind == 'nbmiss':
             fi = readdr(f, LAN, ip(172, 16, 0, 74))
             cases.append((fi, fi, CPU, 0, 0))
+        elif kind == 'nbway':
+            fi = readdr(f, LAN, ip(172, 16, 0, 42))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
         elif kind == 'gw':
             fi = readdr(f, LAN, GW_NET)
             cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))

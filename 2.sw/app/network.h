@@ -82,10 +82,17 @@ uint8_t  net_route_unnumbered(const net_config_t* config, uint8_t dst, int encry
 uint8_t  net_garp            (const net_config_t* config, eth_raw_packet_t* tx, uint8_t port);
 
 // The ARP cache is the data plane's neighbor table (csr.neighbor_table,
-// #82): the MAC of each next hop, the neighbor with address a in entry
-// a[5:0] (direct-mapped: two neighbors whose addresses share bits 5:0 take
-// turns, #94). This is the firmware's copy, with what the table does not hold
+// #82): the MAC of each next hop. 2-way set associative (#94): the neighbor
+// with address a is in set a[4:0], in either way; entry e is set
+// e / NET_NBR_WAYS, way e % NET_NBR_WAYS (as in the CSR block), so two
+// neighbors whose addresses share bits 4:0 are both in it and a third takes
+// a way of theirs. The firmware picks the way (net_nbr_miss, the ARP
+// learning): the one that holds the address, else a free one, a stale one,
+// a pending one (another next hop's request), one not a route's gateway, the
+// older. This is the firmware's copy, with what the table does not hold
 #define NET_NBR_ENTRIES     64
+#define NET_NBR_WAYS        2
+#define NET_NBR_SETS        (NET_NBR_ENTRIES / NET_NBR_WAYS)
 #define NET_NBR_REQ_MS      1000u              // ARP requests for one next hop: 1 a second
 #define NET_NBR_PEND_MS     3000u              // no answer in 3 s: pending ends
 #define NET_NBR_REFRESH_MS  (4u * 60u * 1000u)  // not heard from in 4 min: stale, asked again,
@@ -100,7 +107,7 @@ uint8_t  net_garp            (const net_config_t* config, eth_raw_packet_t* tx, 
 #define NET_ARP_TX_BURST    8u
 #define NET_NBR_AGE_ASKS    4                   // refresh requests per aging pass (a second)
 
-// the data plane's valid word (csr.neighbor_table.entry.valid)
+// the data plane's valid word (csr.neighbor_table.set.way.valid)
 #define NET_NBR_INVALID     0
 #define NET_NBR_VALID       1
 #define NET_NBR_PENDING     2  // asked for: frames to it dropped in the data plane
@@ -127,21 +134,22 @@ typedef struct {
    net_bucket_t arp;       // ARP requests sent
    uint32_t     no_link;   // misses whose next hop is not on its port's subnet (or the
                            // port has no address): pending, no request (show drops)
-   uint32_t     held;      // misses whose next hop's entry another neighbor in use holds
-                           // (#98): not pending, so its frames keep coming (show drops,
-                           // show neighbors; the collisions themselves: #94)
+   uint32_t     held;      // misses whose next hop's set other neighbors in use hold, both
+                           // ways (#98, #94): not pending, so its frames keep coming
+                           // (show drops, show neighbors)
    uint8_t      age_next;  // the entry the next aging pass starts at
 } net_arp_cache_t;
 
-// The platform side (main.cpp): neighbor entry e into the data plane, the
-// DPE paused, valid its valid word (NET_NBR_INVALID: only that word); 0, or
-// -1 when the DPE did not drain (nothing written)
+// The platform side (main.cpp): neighbor entry e (set e / NET_NBR_WAYS, way
+// e % NET_NBR_WAYS) into the data plane, the DPE paused, valid its valid
+// word (NET_NBR_INVALID: only that word); 0, or -1 when the DPE did not
+// drain (nothing written)
 int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid);
 // the route the data plane takes for IPv4 destination dst: 1 when it goes
 // out of an Ethernet port as it is (not encrypted), with its next hop and
 // port; else 0
 int net_hw_route(uint32_t dst, uint32_t *next_hop, uint8_t *port);
-// 1 when ip is the gateway of a route (its entry wins a collision)
+// 1 when ip is the gateway of a route (it keeps its way against a host, #94)
 int net_hw_gateway(uint32_t ip);
 // 1 when the data plane routes IPv4 destination dst on: out of one Ethernet
 // port, or into the tunnel (lkup_egress then checks the TTL, #93); else 0
@@ -210,11 +218,12 @@ uint8_t        net_process_arp         (net_config_t*     config,
                                         uint32_t          now_ms);
 // an IPv4 frame to the CPU that is not for us: the data plane had no MAC
 // for its next hop. 0: not one; else the frame is dropped, and 2 when an
-// ARP request for the next hop is in tx_packet, to send. Its entry goes
-// pending when it holds no neighbor in use, request or not (none for a next
-// hop off its port's subnet, counted in no_link, or past the request
-// budget); held by one in use, the miss is counted in held (#98). No request
-// for a multicast or broadcast next hop
+// ARP request for the next hop is in tx_packet, to send. A way of its set
+// (the one the answer will take) goes pending when one holds no neighbor in
+// use, request or not (none for a next hop off its port's subnet, counted
+// in no_link, or past the request budget); both ways held by neighbors in
+// use, the miss is counted in held (#98, #94). No request for a multicast or
+// broadcast next hop
 uint8_t        net_nbr_miss            (net_config_t*     config,
                                         net_arp_cache_t*  arp_cache,
                                         eth_raw_packet_t* rx_packet,
@@ -231,6 +240,9 @@ uint8_t        net_nbr_age             (net_config_t*     config,
                                         uint32_t          now_ms);
 // forget neighbor entry e (the CLI): 0, or -1 (the DPE did not drain)
 int            net_nbr_clear           (net_arp_cache_t*  arp_cache, int e);
+// the entry that holds neighbor ip, valid or pending (a way of its set), or -1
+int            net_nbr_find            (const net_arp_cache_t* arp_cache,
+                                        uint32_t          ip);
 // forget the neighbors heard on a port whose subnet no longer holds them
 // (config network changed it): the number forgotten, or -1 (the DPE did not
 // drain; the rest kept)

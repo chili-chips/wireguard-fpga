@@ -125,7 +125,7 @@ do_preload() {  # name, image (flash_preload.hex, flash_full.hex), the line that
 
 # the end-to-end WireGuard test (README.md "End-to-end WireGuard test"):
 # every check must print its PASS line
-E2E_CHECKS="0-config 0-net 0s-save 2p-port 2d-default 1-handshake 4a-confirm-wait 2n-neighbor 2x-ingress 2a-peer-to-lan 4b-confirmed 2b-lan-to-peer
+E2E_CHECKS="0-config 0-net 0s-save 2p-port 2d-default 1-handshake 4a-confirm-wait 2n-neighbor 2x-ingress 2c-collide 2a-peer-to-lan 4b-confirmed 2b-lan-to-peer
   3-replay 5a-keepalive 4c-rekey-peer 4d-keep 5d-prompt-guard 5c-reject 4e-initiator 5b-rekey-time
   7-keepalive-only 6-cookie 8-keepalive-confirms 9-input-lost 10-net-change 11-erase 2t-ttl 2w-ping 2g-gateway"
 do_e2e() {  # name, make variables

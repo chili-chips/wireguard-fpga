@@ -61,13 +61,18 @@ package lkup_pkg;
   typedef csr__routing_table__external__in_t rt_sta_t;
 
   // the neighbor table (csr.rdl neighbor_table, lkup_egress): the MAC of a
-  // next hop, direct-mapped: the neighbor with IPv4 address a is in entry
-  // a[5:0], so two neighbors whose addresses share bits 5:0 cannot both be
-  // in it
+  // next hop, 2-way set associative (#94): the neighbor with IPv4 address a
+  // is in set a[4:0], in either of its ways (the CPU picks which), so two
+  // neighbors whose addresses share bits 4:0 are both in it. Entry e of the
+  // CSR block is set e[5:1], way e[0]
   typedef csr__neighbor_table__external__out_t nb_cfg_t;
   typedef csr__neighbor_table__external__in_t nb_sta_t;
   localparam int NB_ENTRIES = 64;
-  localparam int NB_ENTRY_W = $clog2(NB_ENTRIES);  // 6: addr[9:4], and the IPv4 bits 5:0
+  localparam int NB_ENTRY_W = $clog2(NB_ENTRIES);     // 6: addr[9:4]
+  localparam int NB_WAYS    = 2;
+  localparam int NB_WAY_W   = $clog2(NB_WAYS);        // 1: addr[4]
+  localparam int NB_SETS    = NB_ENTRIES / NB_WAYS;   // 32
+  localparam int NB_SET_W   = NB_ENTRY_W - NB_WAY_W;  // 5: addr[9:5], the IPv4 bits 4:0
 
   // the MACs of Ethernet ports 1 to 4 (csr.ethernet[0..3].mac), the source
   // of a packet the egress lookup sends to a neighbor

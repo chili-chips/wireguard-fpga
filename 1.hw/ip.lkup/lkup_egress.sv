@@ -58,10 +58,11 @@
 //   4. Neighbor: a frame the route sends out of an Ethernet port as it is
 //      (not encrypted) goes to the MAC of its next hop, the route's gateway
 //      or (gateway 0) its IPv4 destination: the neighbor table (CSR, filled
-//      by the CPU from ARP) gives it, the port's own MAC (csr.ethernet) is
-//      the source. No entry for the next hop: the frame goes to the CPU as
-//      it is (a decrypted one with tid its peer, 9), which asks for the
-//      MAC (ARP) and marks the entry pending;
+//      by the CPU from ARP; 2-way set associative, #94: both ways of the
+//      next hop's set compared at once) gives it, the port's own MAC
+//      (csr.ethernet) is the source. No entry for the next hop: the frame
+//      goes to the CPU as it is (a decrypted one with tid its peer, 9),
+//      which asks for the MAC (ARP) and marks an entry of its set pending;
 //      frames to a pending next hop are dropped here until the CPU writes
 //      its MAC or gives up.
 //
@@ -229,11 +230,13 @@ module lkup_egress
   assign csr_sta.rd_data = rd_data;
 
   // -----------------------------------------------------------
-  // NEIGHBOR TABLE: entry[addr[9:4]], its field at addr[3:2]. The neighbor
-  // with IPv4 address a is in entry a[5:0]: its address (the tag), MAC in
-  // LUTRAM, written by the CPU a word at a time, read by the CPU (on the
-  // write port) and the lookup (nh_ip, the next hop) at once; the valid
-  // flags in flops, clear after reset
+  // NEIGHBOR TABLE (#94): 2-way set associative. Entry e = addr[9:4] is set
+  // e[5:1], way e[0]; its field at addr[3:2]. The neighbor with IPv4 address
+  // a is in set a[4:0], in the way the CPU picks: its address (the tag), MAC
+  // in LUTRAM, one RAM of NB_SETS per way, written by the CPU a word at a
+  // time, read by the CPU (on the write port) and the lookup (nh_set, the
+  // next hop's set) at once; the valid flags in flops, clear after reset.
+  // The lookup compares both ways' tags in the same clock
   // -----------------------------------------------------------
   typedef enum logic [1:0] {
     NB_IP     = 2'd0,  // entry.ip        (offset 0x0)
@@ -243,44 +246,80 @@ module lkup_egress
   } nb_field_t;
 
   logic nb_wr, nb_rd;
-  logic      [NB_ENTRY_W-1:0] nb_idx;
-  nb_field_t                  nb_field;
+  logic      [NB_SET_W-1:0] nb_set;
+  logic      [NB_WAY_W-1:0] nb_way;
+  nb_field_t                nb_field;
   assign nb_wr    = nb_cfg.req & nb_cfg.req_is_wr;
   assign nb_rd    = nb_cfg.req & ~nb_cfg.req_is_wr;
-  assign nb_idx   = nb_cfg.addr[NB_ENTRY_W+3:4];
+  assign nb_set   = nb_cfg.addr[NB_ENTRY_W+3:NB_WAY_W+4];
+  assign nb_way   = nb_cfg.addr[NB_WAY_W+3:4];
   assign nb_field = nb_field_t'(nb_cfg.addr[3:2]);
 
-  ipv4_addr_t        nb_ip    [NB_ENTRIES];  // LUTRAM, no reset
-  logic       [15:0] nb_mac_hi[NB_ENTRIES];
-  logic       [31:0] nb_mac_lo[NB_ENTRIES];
-  logic              nb_valid [NB_ENTRIES];  // flops
-  // pending (valid word bit 1): the CPU has asked for this address (ARP);
-  // until it answers, frames to it are dropped here, not sent to the CPU
-  logic              nb_pend  [NB_ENTRIES];
+  // the lookup's side: the next hop (nh_ip, set in DECIDE) and its set;
+  // per way, its entry in that set holds nh_ip and is valid (way_hit), or
+  // pending (way_wait), and its MAC
+  ipv4_addr_t                      nh_ip;
+  logic       [      NB_SET_W-1:0] nh_set;
+  logic       [       NB_WAYS-1:0] way_hit;
+  logic       [       NB_WAYS-1:0] way_wait;
+  mac_addr_t                       way_mac  [NB_WAYS];
+  // and the CPU's read of the entry it addresses, per way
+  logic       [CSR_DATA_WIDTH-1:0] way_rd   [NB_WAYS];
 
-  always_ff @(posedge inp.clk) begin
-    if (nb_wr && nb_field == NB_IP) begin
-      nb_ip[nb_idx] <= nb_cfg.wr_data;
-    end
-    if (nb_wr && nb_field == NB_MAC_HI) begin
-      nb_mac_hi[nb_idx] <= nb_cfg.wr_data[15:0];
-    end
-    if (nb_wr && nb_field == NB_MAC_LO) begin
-      nb_mac_lo[nb_idx] <= nb_cfg.wr_data;
-    end
-  end
+  assign nh_set = nh_ip[NB_SET_W-1:0];
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
-      for (int i = 0; i < NB_ENTRIES; i++) begin
-        nb_valid[i] <= 1'b0;
-        nb_pend[i]  <= 1'b0;
+  for (genvar w = 0; w < NB_WAYS; w++) begin : g_way
+    ipv4_addr_t ip[NB_SETS];  // LUTRAM, no reset
+    logic [15:0] mac_hi[NB_SETS];
+    logic [31:0] mac_lo[NB_SETS];
+    logic valid[NB_SETS];  // flops
+    // pending (valid word bit 1): the CPU has asked for this address (ARP);
+    // until it answers, frames to it are dropped here, not sent to the CPU
+    logic pend[NB_SETS];
+    logic wr;  // the CPU writes this way
+    logic tag;  // the next hop's set holds it in this way
+
+    assign wr = nb_wr & (nb_way == NB_WAY_W'(w));
+
+    always_ff @(posedge inp.clk) begin
+      if (wr && nb_field == NB_IP) begin
+        ip[nb_set] <= nb_cfg.wr_data;
+      end
+      if (wr && nb_field == NB_MAC_HI) begin
+        mac_hi[nb_set] <= nb_cfg.wr_data[15:0];
+      end
+      if (wr && nb_field == NB_MAC_LO) begin
+        mac_lo[nb_set] <= nb_cfg.wr_data;
       end
     end
-    else if (nb_wr && nb_field == NB_VALID) begin
-      nb_valid[nb_idx] <= nb_cfg.wr_data[0];
-      nb_pend[nb_idx]  <= nb_cfg.wr_data[1];
+
+    always_ff @(posedge inp.clk) begin
+      if (inp.rst) begin
+        for (int i = 0; i < NB_SETS; i++) begin
+          valid[i] <= 1'b0;
+          pend[i]  <= 1'b0;
+        end
+      end
+      else if (wr && nb_field == NB_VALID) begin
+        valid[nb_set] <= nb_cfg.wr_data[0];
+        pend[nb_set]  <= nb_cfg.wr_data[1];
+      end
     end
+
+    always_comb begin
+      unique case (nb_field)
+        NB_IP:     way_rd[w] = ip[nb_set];
+        NB_MAC_HI: way_rd[w] = CSR_DATA_WIDTH'(mac_hi[nb_set]);
+        NB_MAC_LO: way_rd[w] = mac_lo[nb_set];
+        NB_VALID:  way_rd[w] = CSR_DATA_WIDTH'({pend[nb_set], valid[nb_set]});
+        default:   way_rd[w] = '0;
+      endcase
+    end
+
+    assign tag         = ip[nh_set] == nh_ip;
+    assign way_hit[w]  = valid[nh_set] & tag;
+    assign way_wait[w] = ~valid[nh_set] & pend[nh_set] & tag;
+    assign way_mac[w]  = {mac_hi[nh_set], mac_lo[nh_set]};
   end
 
   // a read answers one clock later, as the routing table's
@@ -295,13 +334,7 @@ module lkup_egress
     end
   end
   always_ff @(posedge inp.clk) begin
-    unique case (nb_field)
-      NB_IP:     nb_rd_data <= nb_ip[nb_idx];
-      NB_MAC_HI: nb_rd_data <= CSR_DATA_WIDTH'(nb_mac_hi[nb_idx]);
-      NB_MAC_LO: nb_rd_data <= nb_mac_lo[nb_idx];
-      NB_VALID:  nb_rd_data <= CSR_DATA_WIDTH'({nb_pend[nb_idx], nb_valid[nb_idx]});
-      default:   nb_rd_data <= '0;
-    endcase
+    nb_rd_data <= way_rd[nb_way];
   end
   assign nb_sta.wr_ack  = nb_wr;
   assign nb_sta.rd_ack  = nb_rd_ack;
@@ -473,21 +506,25 @@ module lkup_egress
   // is (not encrypted) goes to the MAC of its next hop, nh_ip (the route's
   // gateway, or its IPv4 destination). nb_req: it does; looked up in NBR,
   // or for a decrypted frame in SRC, the same clock as its source check (a
-  // frame that check drops loses its rewrite with it: no need to wait for it)
-  logic                        nb_req;
-  ipv4_addr_t                  nh_ip;
-  logic       [NB_ENTRY_W-1:0] nh_idx;
-  logic                        nb_tag;  // nh_ip's entry holds nh_ip
-  logic                        nb_hit;  // and is valid
-  logic                        nb_wait;  // or pending: the CPU waits for its MAC
+  // frame that check drops loses its rewrite with it: no need to wait for it).
+  // Both ways of nh_ip's set at once (the table, above): the CPU never puts
+  // one address in two ways; were it to, the lower way's valid entry wins
+  logic nb_req;
+  logic nb_hit;  // a way of nh_ip's set holds nh_ip, valid
+  logic nb_wait;  // none, but one pending: the CPU waits for its MAC
   mac_addr_t nb_mac, src_mac;
   logic nb_apply;  // the step's clock, and nb_req: its MACs, the CPU, or dropped
 
-  assign nh_idx   = nh_ip[NB_ENTRY_W-1:0];
-  assign nb_tag   = nb_ip[nh_idx] == nh_ip;
-  assign nb_hit   = nb_valid[nh_idx] & nb_tag;
-  assign nb_wait  = ~nb_valid[nh_idx] & nb_pend[nh_idx] & nb_tag;
-  assign nb_mac   = {nb_mac_hi[nh_idx], nb_mac_lo[nh_idx]};
+  assign nb_hit  = |way_hit;
+  assign nb_wait = (|way_wait) & ~nb_hit;
+  always_comb begin
+    nb_mac = way_mac[0];
+    for (int w = NB_WAYS - 1; w >= 0; w--) begin
+      if (way_hit[w]) begin
+        nb_mac = way_mac[w];
+      end
+    end
+  end
   assign src_mac  = port_mac[eth_port(decided.dst)];
   assign nb_apply = nb_req & ((state == NBR) | (state == SRC));
 

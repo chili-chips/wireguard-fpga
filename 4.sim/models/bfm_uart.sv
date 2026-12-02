@@ -170,15 +170,16 @@ module bfm_uart #(
       bus_write (ROUTING_TABLE + 32'(32*e) + 32'h0C, {23'b0, 1'b1, 5'b0, dst});  // valid: bit 8
    endtask: route
 
-   // neighbor_table (csr.rdl: @ 0x1000, 16 bytes each): neighbor ip in entry
-   // ip[5:0], its MAC the destination of the packets routed to it
+   // neighbor_table (csr.rdl: @ 0x1000; 2-way set associative, #94: a set
+   // of 2 ways, 32 bytes, a way 16): neighbor ip in set ip[4:0], here way 0,
+   // its MAC the destination of the packets routed to it
    localparam logic [31:0] NEIGHBOR_TABLE = soc_pkg::CSR_BASE + 32'h1000;
 
    task automatic neighbor (input logic [31:0] ip, input logic [47:0] mac);
-      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h0, ip);
-      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h4, {16'b0, mac[47:32]});
-      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'h8, mac[31:0]);
-      bus_write (NEIGHBOR_TABLE + 32'(16*ip[5:0]) + 32'hC, 32'd1);
+      bus_write (NEIGHBOR_TABLE + 32'(32*ip[4:0]) + 32'h0, ip);
+      bus_write (NEIGHBOR_TABLE + 32'(32*ip[4:0]) + 32'h4, {16'b0, mac[47:32]});
+      bus_write (NEIGHBOR_TABLE + 32'(32*ip[4:0]) + 32'h8, mac[31:0]);
+      bus_write (NEIGHBOR_TABLE + 32'(32*ip[4:0]) + 32'hC, 32'd1);
    endtask: neighbor
 
    // csr.ethernet[k] (@ 0x4C, 12 bytes each: status, mac_47_32, mac_31_0):

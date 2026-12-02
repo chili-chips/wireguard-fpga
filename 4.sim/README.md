@@ -691,6 +691,7 @@ make -f MakefileVProc.mk run WG_E2E=1
 | `4a-confirm-wait` | key confirmation: a LAN packet before the peer's first data reaches nobody (dropped on the keyless entry, not valid, counted in `send_cnt`) |
 | `2n-neighbor` | the neighbor table ([#82](https://github.com/chili-chips/wireguard-fpga/issues/82)): node 3's packet to the LAN host, no MAC for it yet, goes to the CPU, which drops it and sends one ARP request; the LAN host answers; its next packet goes out of eth2 to the LAN host's MAC, from eth2's; the ARP request from eth2's address and MAC; the entry read back |
 | `2x-ingress` | node 3 sends to the LAN host, but to another host's MAC: the DPE drops it (a router takes only what is sent to it; the firmware no longer bridges eth1 and eth2); its next packet, to eth3's MAC, is routed |
+| `2c-collide` | two next hops in one set of the 2-way neighbor table ([#94](https://github.com/chili-chips/wireguard-fpga/issues/94)): node 3 sends to the LAN host's second address, 192.168.152.65 (its own MAC; the set, and the low 6 bits, of .1, in use): to the CPU, one ARP request, answered into the set's other way; then 3 packets to each address go out of eth2 to their own MACs, with no request more and none lost; `show neighbors` lists both with their set and way |
 | `2a-peer-to-lan` | peer data decrypted by the DPE, plaintext checked on eth2, to the LAN host's MAC |
 | `4b-confirmed` | the first data confirms the session: routes and tag move to the new entry |
 | `2b-lan-to-peer` | LAN data encrypted by the DPE, opened and checked by the peer |

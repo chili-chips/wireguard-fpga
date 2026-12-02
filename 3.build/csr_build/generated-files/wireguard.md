@@ -7565,92 +7565,76 @@ No supported members.
 - Base Offset: 0x1000
 - Size: 0x400
 
-<p>Neighbor Table: the MACs of the next hops (an ARP cache); a neighbor is in entry IPv4 address bits 5:0</p>
+<p>Neighbor Table: the MACs of the next hops (an ARP cache), 2-way set associative (#94): a neighbor is in the set of its IPv4 address bits 4:0, in either way (the CPU picks which)</p>
 
-|Offset|Identifier|              Name             |
-|------|----------|-------------------------------|
-| 0x000| entry[0] |csr.neighbor_table.entry[0..63]|
-| 0x010| entry[1] |csr.neighbor_table.entry[0..63]|
-| 0x020| entry[2] |csr.neighbor_table.entry[0..63]|
-| 0x030| entry[3] |csr.neighbor_table.entry[0..63]|
-| 0x040| entry[4] |csr.neighbor_table.entry[0..63]|
-| 0x050| entry[5] |csr.neighbor_table.entry[0..63]|
-| 0x060| entry[6] |csr.neighbor_table.entry[0..63]|
-| 0x070| entry[7] |csr.neighbor_table.entry[0..63]|
-| 0x080| entry[8] |csr.neighbor_table.entry[0..63]|
-| 0x090| entry[9] |csr.neighbor_table.entry[0..63]|
-| 0x0A0| entry[10]|csr.neighbor_table.entry[0..63]|
-| 0x0B0| entry[11]|csr.neighbor_table.entry[0..63]|
-| 0x0C0| entry[12]|csr.neighbor_table.entry[0..63]|
-| 0x0D0| entry[13]|csr.neighbor_table.entry[0..63]|
-| 0x0E0| entry[14]|csr.neighbor_table.entry[0..63]|
-| 0x0F0| entry[15]|csr.neighbor_table.entry[0..63]|
-| 0x100| entry[16]|csr.neighbor_table.entry[0..63]|
-| 0x110| entry[17]|csr.neighbor_table.entry[0..63]|
-| 0x120| entry[18]|csr.neighbor_table.entry[0..63]|
-| 0x130| entry[19]|csr.neighbor_table.entry[0..63]|
-| 0x140| entry[20]|csr.neighbor_table.entry[0..63]|
-| 0x150| entry[21]|csr.neighbor_table.entry[0..63]|
-| 0x160| entry[22]|csr.neighbor_table.entry[0..63]|
-| 0x170| entry[23]|csr.neighbor_table.entry[0..63]|
-| 0x180| entry[24]|csr.neighbor_table.entry[0..63]|
-| 0x190| entry[25]|csr.neighbor_table.entry[0..63]|
-| 0x1A0| entry[26]|csr.neighbor_table.entry[0..63]|
-| 0x1B0| entry[27]|csr.neighbor_table.entry[0..63]|
-| 0x1C0| entry[28]|csr.neighbor_table.entry[0..63]|
-| 0x1D0| entry[29]|csr.neighbor_table.entry[0..63]|
-| 0x1E0| entry[30]|csr.neighbor_table.entry[0..63]|
-| 0x1F0| entry[31]|csr.neighbor_table.entry[0..63]|
-| 0x200| entry[32]|csr.neighbor_table.entry[0..63]|
-| 0x210| entry[33]|csr.neighbor_table.entry[0..63]|
-| 0x220| entry[34]|csr.neighbor_table.entry[0..63]|
-| 0x230| entry[35]|csr.neighbor_table.entry[0..63]|
-| 0x240| entry[36]|csr.neighbor_table.entry[0..63]|
-| 0x250| entry[37]|csr.neighbor_table.entry[0..63]|
-| 0x260| entry[38]|csr.neighbor_table.entry[0..63]|
-| 0x270| entry[39]|csr.neighbor_table.entry[0..63]|
-| 0x280| entry[40]|csr.neighbor_table.entry[0..63]|
-| 0x290| entry[41]|csr.neighbor_table.entry[0..63]|
-| 0x2A0| entry[42]|csr.neighbor_table.entry[0..63]|
-| 0x2B0| entry[43]|csr.neighbor_table.entry[0..63]|
-| 0x2C0| entry[44]|csr.neighbor_table.entry[0..63]|
-| 0x2D0| entry[45]|csr.neighbor_table.entry[0..63]|
-| 0x2E0| entry[46]|csr.neighbor_table.entry[0..63]|
-| 0x2F0| entry[47]|csr.neighbor_table.entry[0..63]|
-| 0x300| entry[48]|csr.neighbor_table.entry[0..63]|
-| 0x310| entry[49]|csr.neighbor_table.entry[0..63]|
-| 0x320| entry[50]|csr.neighbor_table.entry[0..63]|
-| 0x330| entry[51]|csr.neighbor_table.entry[0..63]|
-| 0x340| entry[52]|csr.neighbor_table.entry[0..63]|
-| 0x350| entry[53]|csr.neighbor_table.entry[0..63]|
-| 0x360| entry[54]|csr.neighbor_table.entry[0..63]|
-| 0x370| entry[55]|csr.neighbor_table.entry[0..63]|
-| 0x380| entry[56]|csr.neighbor_table.entry[0..63]|
-| 0x390| entry[57]|csr.neighbor_table.entry[0..63]|
-| 0x3A0| entry[58]|csr.neighbor_table.entry[0..63]|
-| 0x3B0| entry[59]|csr.neighbor_table.entry[0..63]|
-| 0x3C0| entry[60]|csr.neighbor_table.entry[0..63]|
-| 0x3D0| entry[61]|csr.neighbor_table.entry[0..63]|
-| 0x3E0| entry[62]|csr.neighbor_table.entry[0..63]|
-| 0x3F0| entry[63]|csr.neighbor_table.entry[0..63]|
+|Offset|Identifier|             Name            |
+|------|----------|-----------------------------|
+| 0x000|  set[0]  |csr.neighbor_table.set[0..31]|
+| 0x020|  set[1]  |csr.neighbor_table.set[0..31]|
+| 0x040|  set[2]  |csr.neighbor_table.set[0..31]|
+| 0x060|  set[3]  |csr.neighbor_table.set[0..31]|
+| 0x080|  set[4]  |csr.neighbor_table.set[0..31]|
+| 0x0A0|  set[5]  |csr.neighbor_table.set[0..31]|
+| 0x0C0|  set[6]  |csr.neighbor_table.set[0..31]|
+| 0x0E0|  set[7]  |csr.neighbor_table.set[0..31]|
+| 0x100|  set[8]  |csr.neighbor_table.set[0..31]|
+| 0x120|  set[9]  |csr.neighbor_table.set[0..31]|
+| 0x140|  set[10] |csr.neighbor_table.set[0..31]|
+| 0x160|  set[11] |csr.neighbor_table.set[0..31]|
+| 0x180|  set[12] |csr.neighbor_table.set[0..31]|
+| 0x1A0|  set[13] |csr.neighbor_table.set[0..31]|
+| 0x1C0|  set[14] |csr.neighbor_table.set[0..31]|
+| 0x1E0|  set[15] |csr.neighbor_table.set[0..31]|
+| 0x200|  set[16] |csr.neighbor_table.set[0..31]|
+| 0x220|  set[17] |csr.neighbor_table.set[0..31]|
+| 0x240|  set[18] |csr.neighbor_table.set[0..31]|
+| 0x260|  set[19] |csr.neighbor_table.set[0..31]|
+| 0x280|  set[20] |csr.neighbor_table.set[0..31]|
+| 0x2A0|  set[21] |csr.neighbor_table.set[0..31]|
+| 0x2C0|  set[22] |csr.neighbor_table.set[0..31]|
+| 0x2E0|  set[23] |csr.neighbor_table.set[0..31]|
+| 0x300|  set[24] |csr.neighbor_table.set[0..31]|
+| 0x320|  set[25] |csr.neighbor_table.set[0..31]|
+| 0x340|  set[26] |csr.neighbor_table.set[0..31]|
+| 0x360|  set[27] |csr.neighbor_table.set[0..31]|
+| 0x380|  set[28] |csr.neighbor_table.set[0..31]|
+| 0x3A0|  set[29] |csr.neighbor_table.set[0..31]|
+| 0x3C0|  set[30] |csr.neighbor_table.set[0..31]|
+| 0x3E0|  set[31] |csr.neighbor_table.set[0..31]|
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001000
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001000
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -7660,13 +7644,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -7676,9 +7660,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -7692,9 +7676,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -7708,10 +7692,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -7721,23 +7705,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001010
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -7747,13 +7731,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -7763,9 +7747,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -7779,9 +7763,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -7795,10 +7779,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -7808,23 +7792,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001020
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001020
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -7834,13 +7834,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -7850,9 +7850,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -7866,9 +7866,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -7882,10 +7882,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -7895,23 +7895,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001030
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -7921,13 +7921,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -7937,9 +7937,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -7953,9 +7953,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -7969,10 +7969,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -7982,23 +7982,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001040
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001040
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8008,13 +8024,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8024,9 +8040,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8040,9 +8056,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8056,10 +8072,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8069,23 +8085,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001050
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8095,13 +8111,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8111,9 +8127,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8127,9 +8143,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8143,10 +8159,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8156,23 +8172,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001060
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001060
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8182,13 +8214,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8198,9 +8230,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8214,9 +8246,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8230,10 +8262,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8243,23 +8275,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001070
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8269,13 +8301,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8285,9 +8317,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8301,9 +8333,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8317,10 +8349,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8330,23 +8362,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001080
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001080
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8356,13 +8404,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8372,9 +8420,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8388,9 +8436,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8404,10 +8452,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8417,23 +8465,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001090
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8443,13 +8491,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8459,9 +8507,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8475,9 +8523,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8491,10 +8539,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8504,23 +8552,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200010A0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200010A0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8530,13 +8594,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8546,9 +8610,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8562,9 +8626,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8578,10 +8642,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8591,23 +8655,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200010B0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8617,13 +8681,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8633,9 +8697,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8649,9 +8713,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8665,10 +8729,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8678,23 +8742,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200010C0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200010C0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8704,13 +8784,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8720,9 +8800,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8736,9 +8816,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8752,10 +8832,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8765,23 +8845,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200010D0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8791,13 +8871,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8807,9 +8887,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8823,9 +8903,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8839,10 +8919,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8852,23 +8932,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200010E0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200010E0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8878,13 +8974,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8894,9 +8990,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8910,9 +9006,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -8926,10 +9022,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -8939,23 +9035,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200010F0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -8965,13 +9061,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -8981,9 +9077,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -8997,9 +9093,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9013,10 +9109,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9026,23 +9122,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001100
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001100
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9052,13 +9164,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9068,9 +9180,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9084,9 +9196,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9100,10 +9212,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9113,23 +9225,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001110
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9139,13 +9251,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9155,9 +9267,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9171,9 +9283,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9187,10 +9299,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9200,23 +9312,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001120
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001120
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9226,13 +9354,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9242,9 +9370,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9258,9 +9386,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9274,10 +9402,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9287,23 +9415,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001130
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9313,13 +9441,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9329,9 +9457,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9345,9 +9473,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9361,10 +9489,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9374,23 +9502,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001140
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001140
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9400,13 +9544,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9416,9 +9560,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9432,9 +9576,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9448,10 +9592,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9461,23 +9605,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001150
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9487,13 +9631,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9503,9 +9647,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9519,9 +9663,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9535,10 +9679,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9548,23 +9692,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001160
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001160
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9574,13 +9734,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9590,9 +9750,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9606,9 +9766,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9622,10 +9782,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9635,23 +9795,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001170
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9661,13 +9821,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9677,9 +9837,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9693,9 +9853,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9709,10 +9869,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9722,23 +9882,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001180
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001180
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9748,13 +9924,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9764,9 +9940,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9780,9 +9956,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9796,10 +9972,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9809,23 +9985,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001190
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9835,13 +10011,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9851,9 +10027,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9867,9 +10043,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9883,10 +10059,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9896,23 +10072,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200011A0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200011A0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -9922,13 +10114,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -9938,9 +10130,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -9954,9 +10146,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -9970,10 +10162,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -9983,23 +10175,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200011B0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10009,13 +10201,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10025,9 +10217,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10041,9 +10233,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10057,10 +10249,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10070,23 +10262,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200011C0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200011C0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10096,13 +10304,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10112,9 +10320,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10128,9 +10336,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10144,10 +10352,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10157,23 +10365,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200011D0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10183,13 +10391,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10199,9 +10407,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10215,9 +10423,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10231,10 +10439,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10244,23 +10452,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200011E0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200011E0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10270,13 +10494,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10286,9 +10510,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10302,9 +10526,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10318,10 +10542,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10331,23 +10555,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200011F0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10357,13 +10581,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10373,9 +10597,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10389,9 +10613,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10405,10 +10629,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10418,23 +10642,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001200
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001200
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10444,13 +10684,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10460,9 +10700,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10476,9 +10716,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10492,10 +10732,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10505,23 +10745,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001210
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10531,13 +10771,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10547,9 +10787,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10563,9 +10803,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10579,10 +10819,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10592,23 +10832,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001220
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001220
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10618,13 +10874,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10634,9 +10890,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10650,9 +10906,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10666,10 +10922,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10679,23 +10935,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001230
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10705,13 +10961,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10721,9 +10977,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10737,9 +10993,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10753,10 +11009,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10766,23 +11022,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001240
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001240
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10792,13 +11064,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10808,9 +11080,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10824,9 +11096,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10840,10 +11112,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10853,23 +11125,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001250
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10879,13 +11151,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10895,9 +11167,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10911,9 +11183,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -10927,10 +11199,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -10940,23 +11212,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001260
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001260
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -10966,13 +11254,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -10982,9 +11270,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -10998,9 +11286,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11014,10 +11302,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11027,23 +11315,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001270
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11053,13 +11341,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11069,9 +11357,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11085,9 +11373,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11101,10 +11389,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11114,23 +11402,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001280
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001280
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11140,13 +11444,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11156,9 +11460,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11172,9 +11476,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11188,10 +11492,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11201,23 +11505,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001290
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11227,13 +11531,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11243,9 +11547,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11259,9 +11563,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11275,10 +11579,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11288,23 +11592,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200012A0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200012A0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11314,13 +11634,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11330,9 +11650,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11346,9 +11666,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11362,10 +11682,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11375,23 +11695,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200012B0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11401,13 +11721,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11417,9 +11737,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11433,9 +11753,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11449,10 +11769,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11462,23 +11782,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200012C0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200012C0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11488,13 +11824,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11504,9 +11840,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11520,9 +11856,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11536,10 +11872,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11549,23 +11885,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200012D0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11575,13 +11911,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11591,9 +11927,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11607,9 +11943,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11623,10 +11959,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11636,23 +11972,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200012E0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200012E0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11662,13 +12014,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11678,9 +12030,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11694,9 +12046,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11710,10 +12062,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11723,23 +12075,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200012F0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11749,13 +12101,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11765,9 +12117,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11781,9 +12133,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11797,10 +12149,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11810,23 +12162,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001300
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001300
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11836,13 +12204,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11852,9 +12220,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11868,9 +12236,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11884,10 +12252,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11897,23 +12265,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001310
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -11923,13 +12291,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -11939,9 +12307,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -11955,9 +12323,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -11971,10 +12339,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -11984,23 +12352,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001320
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001320
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12010,13 +12394,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12026,9 +12410,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12042,9 +12426,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12058,10 +12442,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12071,23 +12455,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001330
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12097,13 +12481,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12113,9 +12497,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12129,9 +12513,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12145,10 +12529,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12158,23 +12542,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001340
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001340
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12184,13 +12584,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12200,9 +12600,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12216,9 +12616,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12232,10 +12632,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12245,23 +12645,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001350
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12271,13 +12671,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12287,9 +12687,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12303,9 +12703,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12319,10 +12719,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12332,23 +12732,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001360
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001360
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12358,13 +12774,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12374,9 +12790,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12390,9 +12806,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12406,10 +12822,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12419,23 +12835,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001370
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12445,13 +12861,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12461,9 +12877,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12477,9 +12893,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12493,10 +12909,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12506,23 +12922,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x20001380
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x20001380
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12532,13 +12964,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12548,9 +12980,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12564,9 +12996,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12580,10 +13012,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12593,23 +13025,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x20001390
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12619,13 +13051,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12635,9 +13067,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12651,9 +13083,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12667,10 +13099,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12680,23 +13112,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200013A0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200013A0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12706,13 +13154,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12722,9 +13170,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12738,9 +13186,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12754,10 +13202,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12767,23 +13215,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200013B0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12793,13 +13241,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12809,9 +13257,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12825,9 +13273,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12841,10 +13289,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12854,23 +13302,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200013C0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200013C0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12880,13 +13344,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12896,9 +13360,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12912,9 +13376,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -12928,10 +13392,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -12941,23 +13405,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200013D0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -12967,13 +13431,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -12983,9 +13447,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -12999,9 +13463,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -13015,10 +13479,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -13028,23 +13492,39 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## set register file
+
+- Absolute Address: 0x200013E0
+- Base Offset: 0x0
+- Size: 0x20
+- Array Dimensions: [32]
+- Array Stride: 0x20
+- Total Size: 0x400
+
+<p>Neighbor Table Set: the neighbors whose IPv4 address bits 4:0 are its number</p>
+
+|Offset|Identifier|                  Name                 |
+|------|----------|---------------------------------------|
+| 0x00 |  way[0]  |csr.neighbor_table.set[0..31].way[0..1]|
+| 0x10 |  way[1]  |csr.neighbor_table.set[0..31].way[0..1]|
+
+## way register file
 
 - Absolute Address: 0x200013E0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -13054,13 +13534,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -13070,9 +13550,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -13086,9 +13566,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -13102,10 +13582,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 
@@ -13115,23 +13595,23 @@ No supported members.
 
 <p>1 (valid 0): the CPU has asked for this address (ARP); frames to it are dropped in the data plane, not sent to the CPU, until the entry is written again</p>
 
-## entry register file
+## way register file
 
 - Absolute Address: 0x200013F0
 - Base Offset: 0x0
 - Size: 0x10
-- Array Dimensions: [64]
+- Array Dimensions: [2]
 - Array Stride: 0x10
-- Total Size: 0x400
+- Total Size: 0x20
 
-<p>Neighbor Table Entry</p>
+<p>Neighbor Table Entry: a way of its set</p>
 
-|Offset|Identifier|                   Name                  |
-|------|----------|-----------------------------------------|
-|  0x0 |    ip    |    csr.neighbor_table.entry[0..63].ip   |
-|  0x4 | mac_47_32|csr.neighbor_table.entry[0..63].mac_47_32|
-|  0x8 | mac_31_0 | csr.neighbor_table.entry[0..63].mac_31_0|
-|  0xC |   valid  |  csr.neighbor_table.entry[0..63].valid  |
+|Offset|Identifier|                       Name                      |
+|------|----------|-------------------------------------------------|
+|  0x0 |    ip    |    csr.neighbor_table.set[0..31].way[0..1].ip   |
+|  0x4 | mac_47_32|csr.neighbor_table.set[0..31].way[0..1].mac_47_32|
+|  0x8 | mac_31_0 | csr.neighbor_table.set[0..31].way[0..1].mac_31_0|
+|  0xC |   valid  |  csr.neighbor_table.set[0..31].way[0..1].valid  |
 
 ### ip register
 
@@ -13141,13 +13621,13 @@ No supported members.
 
 <p>IP Address</p>
 
-|Bits|Identifier|Access|Reset|                    Name                   |
-|----|----------|------|-----|-------------------------------------------|
-|31:0|    ip    |  rw  |  —  |csr.neighbor_table.entry[0..63].ip.ip[31:0]|
+|Bits|Identifier|Access|Reset|                        Name                       |
+|----|----------|------|-----|---------------------------------------------------|
+|31:0|    ip    |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].ip.ip[31:0]|
 
 #### ip field
 
-<p>IPv4 address of the neighbor; its bits 5:0 are the entry</p>
+<p>IPv4 address of the neighbor (the tag); its bits 4:0 are the set</p>
 
 ### mac_47_32 register
 
@@ -13157,9 +13637,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                        Name                       |
-|----|----------|------|-----|---------------------------------------------------|
-|15:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_47_32.mac[15:0]|
+|Bits|Identifier|Access|Reset|                            Name                           |
+|----|----------|------|-----|-----------------------------------------------------------|
+|15:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_47_32.mac[15:0]|
 
 #### mac field
 
@@ -13173,9 +13653,9 @@ No supported members.
 
 <p>Neighbor MAC Address</p>
 
-|Bits|Identifier|Access|Reset|                       Name                       |
-|----|----------|------|-----|--------------------------------------------------|
-|31:0|    mac   |  rw  |  —  |csr.neighbor_table.entry[0..63].mac_31_0.mac[31:0]|
+|Bits|Identifier|Access|Reset|                           Name                           |
+|----|----------|------|-----|----------------------------------------------------------|
+|31:0|    mac   |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].mac_31_0.mac[31:0]|
 
 #### mac field
 
@@ -13189,10 +13669,10 @@ No supported members.
 
 <p>Entry Valid</p>
 
-|Bits|Identifier|Access|Reset|                     Name                    |
-|----|----------|------|-----|---------------------------------------------|
-|  0 |   valid  |  rw  |  —  | csr.neighbor_table.entry[0..63].valid.valid |
-|  1 |  pending |  rw  |  —  |csr.neighbor_table.entry[0..63].valid.pending|
+|Bits|Identifier|Access|Reset|                         Name                        |
+|----|----------|------|-----|-----------------------------------------------------|
+|  0 |   valid  |  rw  |  —  | csr.neighbor_table.set[0..31].way[0..1].valid.valid |
+|  1 |  pending |  rw  |  —  |csr.neighbor_table.set[0..31].way[0..1].valid.pending|
 
 #### valid field
 

@@ -18,11 +18,14 @@
 //      encrypted, leaves with the MAC of its next hop (the route's gateway,
 //      else its IPv4 destination) from the neighbor table as destination
 //      and its port's MAC as source; with no valid entry for the next hop
-//      (none, invalid, or another neighbor in its entry) it goes to the
-//      CPU as it is. Decrypted to the LAN, LAN to LAN, a gateway route, an
-//      encrypted route, a CPU route; the neighbor table read back. A next
-//      hop whose entry is pending (the CPU asked for its MAC): dropped,
-//      plain or decrypted; another address in that entry: to the CPU.
+//      (none, invalid, or other neighbors in both ways of its set) it goes
+//      to the CPU as it is. Decrypted to the LAN, LAN to LAN, a gateway
+//      route, an encrypted route, a CPU route; the neighbor table read back
+//      (both ways). A next hop whose entry is pending (the CPU asked for its
+//      MAC): dropped, plain or decrypted; another address in its set: to
+//      the CPU. 2-way set associative (#94): two neighbors in one set
+//      (192.168.1.5 and .69, way 1 and way 0) both hit, each with its own
+//      MAC, plain and decrypted; a third in it (.133) misses.
 //   4. Ingress: frames in from an Ethernet port to its MAC are routed, to
 //      another unicast MAC dropped (also decrypted ones), to broadcast or
 //      multicast sent to the CPU.
@@ -67,7 +70,7 @@ module tb;
   import lkup_pkg::*;
 
   localparam int ENTRIES = 64;
-  localparam int MAX_FRAMES = 82;
+  localparam int MAX_FRAMES = 85;
   localparam int PHASE1_FRAMES = MAX_FRAMES - 2;  // then, after a refill, the rest
   localparam int REFILL0 = PHASE1_FRAMES;  // the two TTL frames after the refill
   localparam int TIMEOUT_CLKS = 20000;
@@ -178,7 +181,8 @@ module tb;
   end
 
   //------------------------------------------------------------------
-  // The neighbor table: neighbor a in entry a[5:0]
+  // The neighbor table (#94): 2-way set associative, neighbor a in set
+  // a[4:0], either way; entry e (the CSR's) is set e[5:1], way e[0]
   //------------------------------------------------------------------
   typedef struct {
     logic [31:0] ip;
@@ -188,23 +192,38 @@ module tb;
   } nbr_t;
 
   nbr_t nbr_m[NB_ENTRIES];
-  int   nb_check[5] = '{1, 9, 33, 42, 63};  // the entries read back
+  // the entries read back: both ways of sets 1 and 5, and a few more
+  int   nb_check[8] = '{2, 3, 10, 11, 18, 33, 42, 63};
+
+  function automatic int nb_e(int set, int way);
+    return NB_WAYS * set + way;
+  endfunction
 
   initial begin
+    // by default, an invalid entry of an address in its set (172.30.0.x)
     for (int i = 0; i < NB_ENTRIES; i++)
-      nbr_m[i] = '{ip: ip4(172, 30, 0, i), mac: 48'hA0_00_00_00_00_00 | 48'(i), valid: 1'b0,
-                   pend: 1'b0};
-    // 10.1.0.1, the gateway of entry 1
-    nbr_m[1]  = '{ip: ip4(10, 1, 0, 1),     mac: 48'h00_10_01_00_01_01, valid: 1'b1, pend: 1'b0};
-    // hosts of 192.168.1.0/24 (entry 3): .5 and .77
-    nbr_m[5]  = '{ip: ip4(192, 168, 1, 5),  mac: 48'h00_C0_A8_01_05_05, valid: 1'b1, pend: 1'b0};
-    nbr_m[13] = '{ip: ip4(192, 168, 1, 77), mac: 48'h00_C0_A8_01_4D_4D, valid: 1'b1, pend: 1'b0};
+      nbr_m[i] = '{ip: ip4(172, 30, 0, i / NB_WAYS + NB_SETS * (i % NB_WAYS)),
+                   mac: 48'hA0_00_00_00_00_00 | 48'(i), valid: 1'b0, pend: 1'b0};
+    // set 1: 10.1.0.1, the gateway of route 1 (way 0); 192.168.1.33, asked
+    // for (pending, way 1); .97 (set 1 too): in neither way
+    nbr_m[nb_e(1, 0)]  = '{ip: ip4(10, 1, 0, 1),     mac: 48'h00_10_01_00_01_01, valid: 1'b1,
+                           pend: 1'b0};
+    nbr_m[nb_e(1, 1)]  = '{ip: ip4(192, 168, 1, 33), mac: 48'h00_C0_A8_01_21_21, valid: 1'b0,
+                           pend: 1'b1};
+    // hosts of 192.168.1.0/24 (route 3): set 5 holds .69 (way 0) and .5
+    // (way 1), both valid (#94: they share address bits 5:0 too); .133
+    // (set 5) is in neither; .77 in set 13
+    nbr_m[nb_e(5, 0)]  = '{ip: ip4(192, 168, 1, 69), mac: 48'h00_C0_A8_01_45_45, valid: 1'b1,
+                           pend: 1'b0};
+    nbr_m[nb_e(5, 1)]  = '{ip: ip4(192, 168, 1, 5),  mac: 48'h00_C0_A8_01_05_05, valid: 1'b1,
+                           pend: 1'b0};
+    nbr_m[nb_e(13, 0)] = '{ip: ip4(192, 168, 1, 77), mac: 48'h00_C0_A8_01_4D_4D, valid: 1'b1,
+                           pend: 1'b0};
     // .9: its address, but not valid
-    nbr_m[9]  = '{ip: ip4(192, 168, 1, 9),  mac: 48'h00_C0_A8_01_09_09, valid: 1'b0, pend: 1'b0};
-    // .33: asked for (pending); .97 shares the entry
-    nbr_m[33] = '{ip: ip4(192, 168, 1, 33), mac: 48'h00_C0_A8_01_21_21, valid: 1'b0, pend: 1'b1};
-    // entry 42: valid, for the read-back
-    nbr_m[42] = '{ip: ip4(172, 30, 0, 42),  mac: 48'hFE_DC_BA_98_76_54, valid: 1'b1, pend: 1'b0};
+    nbr_m[nb_e(9, 0)]  = '{ip: ip4(192, 168, 1, 9),  mac: 48'h00_C0_A8_01_09_09, valid: 1'b0,
+                           pend: 1'b0};
+    // entry 42 (set 21, way 0): valid, for the read-back
+    nbr_m[42] = '{ip: ip4(172, 30, 0, 21),  mac: 48'hFE_DC_BA_98_76_54, valid: 1'b1, pend: 1'b0};
   end
 
   // the peer_idx register: peer_idx in [7:0], encrypt in bit 8
@@ -274,8 +293,9 @@ module tb;
     errors++;
   endtask
 
-  // the neighbor table's port: entry[addr[9:4]], field at addr[3:2] (0 ip,
-  // 1 MAC 47:32, 2 MAC 31:0, 3 valid); a read answers a clock later
+  // the neighbor table's port: entry[addr[9:4]] (set addr[9:5], way
+  // addr[4]), field at addr[3:2] (0 ip, 1 MAC 47:32, 2 MAC 31:0, 3 valid); a
+  // read answers a clock later
   task automatic nb_write(int idx, int field, logic [31:0] data);
     @(negedge clk);
     nb_cfg.req       = 1'b1;
@@ -499,18 +519,30 @@ module tb;
         r.dst >= DPE_ADDR_ETH_1 && r.dst <= DPE_ADDR_ETH_4;
   endfunction
 
-  // its next hop's entry holds it: valid (mac, its MAC), or pending
-  function automatic logic nbr_tag(int f, route_t r, output nbr_t e);
+  // a way of its next hop's set holds it, valid (mac: its MAC)
+  function automatic logic nbr_hit(int f, route_t r, output logic [47:0] mac);
     logic [31:0] nh = (r.gateway != 0) ? r.gateway : frames[f].ip_dst;
-    e = nbr_m[nh[5:0]];
-    return e.ip == nh;
+    mac = '0;
+    for (int w = 0; w < NB_WAYS; w++) begin
+      nbr_t e = nbr_m[nb_e(int'(nh[NB_SET_W-1:0]), w)];
+      if (e.ip == nh && e.valid) begin
+        mac = e.mac;
+        return 1'b1;
+      end
+    end
+    return 1'b0;
   endfunction
 
-  function automatic logic nbr_hit(int f, route_t r, output logic [47:0] mac);
-    nbr_t e;
-    logic t = nbr_tag(f, r, e);
-    mac = e.mac;
-    return t && e.valid;
+  // none does, but one holds it pending (the CPU asked for its MAC)
+  function automatic logic nbr_pend(int f, route_t r);
+    logic [31:0] nh = (r.gateway != 0) ? r.gateway : frames[f].ip_dst;
+    logic [47:0] mac;
+    logic        pend = 1'b0;
+    for (int w = 0; w < NB_WAYS; w++) begin
+      nbr_t e = nbr_m[nb_e(int'(nh[NB_SET_W-1:0]), w)];
+      if (e.ip == nh && !e.valid && e.pend) pend = 1'b1;
+    end
+    return pend && !nbr_hit(f, r, mac);
   endfunction
 
   // Dropped, and why (as lkup_egress counts it, csr.dpe_drops): DR_L2 in from
@@ -598,10 +630,9 @@ module tb;
   function automatic int drop_why(int f);
     route_t rs = lookup(ip_src[f]);
     route_t rd = lookup(frames[f].ip_dst);
-    nbr_t   e;
     logic   dec = !frames[f].bypass_all && !frames[f].bypass_stage;
     logic   ours = from_port(f) && f_dmac[f] == port_mac[f_src[f] - DPE_ADDR_ETH_1];
-    logic   pend = to_nbr(f, rd) && nbr_tag(f, rd, e) && !e.valid && e.pend;
+    logic   pend = to_nbr(f, rd) && nbr_pend(f, rd);
     // the CPU's bypass_all frame with a tid: dropped (#97)
     if (frames[f].bypass_all && f_src[f] == DPE_ADDR_CPU && frames[f].tid != 0) return DR_SRC;
     // the CPU's for one peer: only through an encrypt route to that peer
@@ -820,7 +851,7 @@ module tb;
     // 21: plain to 192.168.1.9: its entry has its address, not valid: to the CPU
     frames[21] = '{len: 70,  ip_dst: ip4(192, 168, 1, 9),  bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
-    // 22: plain to 192.168.1.200: entry 8 holds another address: to the CPU
+    // 22: plain to 192.168.1.200: set 8 holds other addresses: to the CPU
     frames[22] = '{len: 64,  ip_dst: ip4(192, 168, 1, 200), bypass_all: 0, dst: DPE_ADDR_CPU,
                    bypass_stage: 1, tid: 0};
     // 23: decrypted from peer 9, its source, to 10.1.5.5: through the
@@ -1004,6 +1035,18 @@ module tb;
                    bypass_stage: 1, tid: 8'd5};
     f_src[78]  = DPE_ADDR_CPU;
     f_dmac[78] = '0;
+    // 3. (#94) set 5's two neighbors and a third: in from eth1 to its MAC,
+    // TTL 64: 80 to 192.168.1.69 (way 0): out to its MAC; 81 decrypted from
+    // peer 9, its source, to .69: out to its MAC as well (the step in SRC);
+    // 82 to 192.168.1.133 (set 5, in neither way): to the CPU
+    for (int f = 80; f < 83; f++) begin
+      frames[f].ip_dst = ip4(192, 168, 1, 69);
+      f_ttl[f] = 8'd64;
+    end
+    frames[81].bypass_stage = 0;
+    frames[81].tid = 8'd9;
+    ip_src[81] = ip4(10, 1, 2, 181);
+    frames[82].ip_dst = ip4(192, 168, 1, 133);
     plan_tokens();
 
     csr_cfg = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
@@ -1086,15 +1129,26 @@ module tb;
       errors++;
     end
     // 3. to a neighbor: frames 1, 3, 13, 18, 23, 24, 38, 39, 43, 45, 57 to
-    // 60, 68 rewritten; 6, 21, 22, 31, 49 to the CPU; 4. 25, 28, 29, 30, 32,
-    // 33 dropped
-    if (nb_hits != 15 || nb_misses != 7) begin
-      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 15, 7", nb_hits, nb_misses);
+    // 60, 68, 80, 81 rewritten; 6, 21, 22, 31, 49, 82 to the CPU; 4. 25, 28,
+    // 29, 30, 32, 33 dropped. Set 5 (#94): .5 (way 1: 13, 24, 43, ...) and
+    // .69 (way 0: 80, 81) both hit, .133 (82) misses
+    if (nb_hits != 17 || nb_misses != 8) begin
+      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 17, 8", nb_hits, nb_misses);
       errors++;
     end
-    // 6. TTL: 24, 38, 39, 43, 44, 57 to 60, 68 out 1 lower; 40, 41, 53,
-    // REFILL0 to the CPU; 42, 54, REFILL0 + 1 dropped (ttl), 52 (src)
-    if (ttl_decs != 10 || ttl_cpu != 4 || drop_why(42) != DR_TTL || drop_why(54) != DR_TTL ||
+    begin
+      automatic logic [47:0] m5, m69, m133;
+      automatic route_t      r3 = lookup(ip4(192, 168, 1, 0));
+      if (!nbr_hit(13, r3, m5) || m5 != 48'h00_C0_A8_01_05_05 || !nbr_hit(80, r3, m69) ||
+          !nbr_hit(81, r3, m69) || m69 != 48'h00_C0_A8_01_45_45 || nbr_hit(82, r3, m133) ||
+          dropped(80) || dropped(81) || dropped(82)) begin
+        $display("ERROR: the bench's model: set 5's neighbors");
+        errors++;
+      end
+    end
+    // 6. TTL: 24, 38, 39, 43, 44, 57 to 60, 68, 80, 81 out 1 lower; 40, 41,
+    // 53, REFILL0 to the CPU; 42, 54, REFILL0 + 1 dropped (ttl), 52 (src)
+    if (ttl_decs != 12 || ttl_cpu != 4 || drop_why(42) != DR_TTL || drop_why(54) != DR_TTL ||
         drop_why(REFILL0 + 1) != DR_TTL || drop_why(52) != DR_SRC || dropped(45) ||
         dropped(46) || dropped(55) || dropped(56)) begin
       $display("ERROR: TTL: %0d out 1 lower, %0d to the CPU (want 10, 4), or the model's drops",
