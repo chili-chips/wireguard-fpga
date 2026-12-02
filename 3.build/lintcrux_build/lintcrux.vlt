@@ -43,3 +43,4 @@ lint_off -rule SYNCASYNCNET -file "*/external_lib/axis/sync_reset.sv" -match "*'
 lint_off -rule SYNCASYNCNET -file "*/external_lib/ethernet/gmii_phy_if.sv" -match "*'*_rst_reg'"
 lint_off -rule UNUSEDSIGNAL -file "*/external_lib/axis/axis_fifo.sv" -match "Signal is not used: 's_axis_tid'"
 lint_off -rule UNUSEDSIGNAL -file "*/external_lib/ethernet/eth_mac_1g_gmii_fifo.sv" -match "Signal is not used: 'rx_axis_tuser'"
+lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"
