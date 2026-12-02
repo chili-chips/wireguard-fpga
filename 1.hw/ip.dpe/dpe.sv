@@ -120,6 +120,8 @@ module dpe
   assign to_csr_dpe_drops.src.count.incr          = drop.lkup.src;
   assign to_csr_dpe_drops.own.count.incr          = drop.lkup.own;
   assign to_csr_dpe_drops.ttl.count.incr          = drop.lkup.ttl;
+  assign to_csr_dpe_drops.csum.count.incr         = drop.lkup.csum;
+  assign to_csr_dpe_drops.opts.count.incr         = drop.lkup.opts;
   assign to_csr_dpe_drops.tx_nosession.count.incr = drop.tx_nosession;
   assign to_csr_dpe_drops.rx_nosession.count.incr = drop.rx_nosession;
 

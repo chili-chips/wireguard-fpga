@@ -263,12 +263,30 @@ static int ip_group(const net_config_t* config, uint32_t ip) {
    return ip >= 0xE0000000u || net_subnet_bcast(config, ip);
 }
 
+// rx's IPv4 header (after its Ethernet header) whole in the frame, its
+// total length at least the header's, with a right checksum (RFC 1812
+// 5.2.2, #106): what a router checks before it acts on a header. IHL 5 or
+// more
+// the longest IPv4 header the data plane routes (lkup_egress IHL_MAX)
+#define NET_IHL_MAX 8
+
+static int ipv4_hdr_ok(const eth_raw_packet_t* rx) {
+   const uint8_t *ip = rx->payload + 14;
+   uint32_t hl = (uint32_t)(ip[0] & 15) * 4, ip_len = ((uint32_t)ip[2] << 8) | ip[3];
+   return rx->len >= 34 && hl >= 20 && hl <= rx->len - 14u && ip_len >= hl &&
+          net_calculate_checksum(ip, hl) == 0;
+}
+
 uint8_t net_nbr_miss(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t* rx,
                      eth_raw_packet_t* tx, uint32_t now) {
    const uint8_t *f = rx->payload;
    uint32_t nh, dst;
    uint8_t  port;
    if (rx->len < 34 || f[12] != 0x08 || f[13] != 0x00 || (f[14] >> 4) != 4) return 0;
+   // a bad header, or options longer than the data plane checks (IHL 9 or
+   // more, #106): dropped, no request (the data plane drops those it would
+   // route on; this one came anyway)
+   if ((f[14] & 15) > NET_IHL_MAX || !ipv4_hdr_ok(rx)) return 1;
    dst = net_ip_word(f + 30);
    if (net_our_ip(config, dst)) return 0;  // for us
    // TTL 0 or 1: the data plane sent it here as expired (#93), never as a
@@ -665,6 +683,9 @@ uint8_t net_ttl_exceeded(net_config_t* config, net_icmp_te_t* te, eth_raw_packet
        ip[8] > 1) {
       return 0;
    }
+   // options longer than the data plane checks (#106): it drops them; dropped
+   // here too, no answer
+   if ((ip[0] & 15) > NET_IHL_MAX) return 1;
    uint32_t dst = net_ip_word(ip + 16), src = net_ip_word(ip + 12);
    // what the data plane routes on with this TTL: not to us, not to a group,
    // in from a port, a route out of a port or into the tunnel
@@ -673,11 +694,14 @@ uint8_t net_ttl_exceeded(net_config_t* config, net_icmp_te_t* te, eth_raw_packet
       return 0;
    }
    // expired: dropped. Answered unless its source is no host's, it is a
-   // later fragment or an ICMP error, or it does not hold what it says
+   // later fragment or an ICMP error, or it does not hold what it says, or
+   // its header checksum is wrong (#106: the data plane drops those; never
+   // an ICMP error for a header that may lie)
    uint32_t hl = (uint32_t)(ip[0] & 15) * 4, ip_len = ((uint32_t)ip[2] << 8) | ip[3];
    uint32_t my = net_port_ip(config, rx->src);
    if (my == 0 || src == 0 || (f[6] & 1) || ip_group(config, src) || (ip[6] & 0x1F) || ip[7] ||
-       ip_len < hl || ip_len > rx->len - 14u || (ip[9] == 1 && (ip_len == hl || icmp_error(ip[hl])))) {
+       ip_len < hl || ip_len > rx->len - 14u || net_calculate_checksum(ip, hl) != 0 ||
+       (ip[9] == 1 && (ip_len == hl || icmp_error(ip[hl])))) {
       return 1;
    }
    if (!bucket_take(&te->bucket, now, NET_ICMP_TE_MS, NET_ICMP_TE_BURST)) {

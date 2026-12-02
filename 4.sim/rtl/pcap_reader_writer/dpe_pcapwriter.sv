@@ -55,6 +55,12 @@ module dpe_pcapwriter
    assign axis_int.tlast = inp.tlast;
    assign axis_int.tkeep = inp.tkeep;
    assign inp.tready = axis_int.tready;
+   // the Avalon side is unused: idle, not X (the writer ORs its valid with tvalid)
+   assign avalon_int.valid = 1'b0;
+   assign avalon_int.sop = 1'b0;
+   assign avalon_int.eop = 1'b0;
+   assign avalon_int.data = '0;
+   assign avalon_int.empty = '0;
 
    pcapwriter #(
       .PCAP_FILENAME(PCAP_FILENAME),

@@ -84,12 +84,14 @@ static void arp(int oper, const uint8_t sha[6], uint32_t spa, uint32_t tpa, uint
     rx.src = port;
 }
 
-// an IPv4 frame to dst, in on port
+// an IPv4 frame to dst, in on port, its header checksum right
 static void ipv4(uint32_t dst, uint8_t port) {
     uint8_t *f = rx.payload;
     memset(&rx, 0, sizeof(rx));
-    f[12] = 0x08; f[13] = 0x00; f[14] = 0x45; f[22] = 64;  // TTL
+    f[12] = 0x08; f[13] = 0x00; f[14] = 0x45; f[17] = 50; f[22] = 64;  // length, TTL
     for (int k = 0; k < 4; k++) f[30 + k] = (uint8_t)(dst >> (24 - 8 * k));
+    uint16_t c = net_calculate_checksum(f + 14, 20);
+    f[24] = (uint8_t)(c >> 8); f[25] = (uint8_t)c;
     rx.len = 64;
     rx.src = port;
 }
@@ -293,6 +295,29 @@ int main(void) {
     hw_busy = 0;
 
     // ---- misses ----
+    // a bad IPv4 header checksum (#106), or a header the frame cuts short:
+    // dropped, no request, nothing pending
+    ipv4(0x0A000005u, 2);
+    rx.payload[25] ^= 1;
+    memset(&tx, 0, sizeof(tx));
+    check("to 10.0.0.5, a bad header checksum: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && tx.len == 0 && !pending(GW));
+    ipv4(0x0A000005u, 2);
+    rx.payload[14] = 0x4F;  // IHL 15: 60 bytes, the frame holds 50 of them
+    check("... a header longer than the frame: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && tx.len == 0 && !pending(GW));
+    ipv4(0x0A000005u, 2);
+    rx.payload[17] = 19;  // a total length under the header's 20 (checksum made right)
+    rx.payload[24] = rx.payload[25] = 0;
+    {
+        uint16_t c = net_calculate_checksum(rx.payload + 14, 20);
+        rx.payload[24] = (uint8_t)(c >> 8); rx.payload[25] = (uint8_t)c;
+    }
+    check("... a total length under its header: dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && tx.len == 0 && !pending(GW));
+    ttl_pkt(0x0A000005u, 2, 64, 9, 17, 20, A);  // IHL 9, its checksum right
+    check("... IHL 9 (options the data plane does not check): dropped, no request",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && tx.len == 0 && !pending(GW));
     ipv4(0x0A000005u, 2);
     check("to 10.0.0.5 (via 192.168.2.1, port 1), no MAC: an ARP request for the gateway",
           net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 2 && is_request(GW, 1));
@@ -523,6 +548,17 @@ int main(void) {
         ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
         rx.payload[16] = 0x01;  // an IPv4 length beyond the frame
         check("an IPv4 length beyond the frame: dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        ttl_pkt(0x0A000005u, 2, 1, 5, 17, 20, A);
+        rx.payload[25] ^= 1;  // #106
+        check("a bad header checksum: dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        ttl_pkt(0x0A000005u, 2, 1, 7, 17, 20, A);
+        rx.payload[36] ^= 0x10;  // an option byte: the checksum covers the options
+        check("... in its options (IHL 7): dropped, no answer",
+              net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
+        ttl_pkt(0x0A000005u, 2, 1, 9, 17, 20, A);
+        check("IHL 9 (options the data plane does not check): dropped, no answer",
               net_ttl_exceeded(&cfg, &te, &rx, &tx, T0) == 1);
         ttl_pkt(0x0A000005u, 2, 1, 6, 17, 20, A);
         rx.payload[17] = 22;  // shorter than its header

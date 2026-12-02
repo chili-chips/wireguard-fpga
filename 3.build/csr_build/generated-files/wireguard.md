@@ -1429,7 +1429,7 @@ No supported members.
 
 - Absolute Address: 0x20000180
 - Base Offset: 0x180
-- Size: 0x1C
+- Size: 0x24
 
 <p>Frames the data plane dropped, by reason (the egress lookup, lkup_egress; tx_nosession the encryptor, rx_nosession the decryptor): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
 
@@ -1442,6 +1442,8 @@ No supported members.
 | 0x10 |     ttl    |     csr.dpe_drops.ttl    |
 | 0x14 |tx_nosession|csr.dpe_drops.tx_nosession|
 | 0x18 |rx_nosession|csr.dpe_drops.rx_nosession|
+| 0x1C |    csum    |    csr.dpe_drops.csum    |
+| 0x20 |    opts    |    csr.dpe_drops.opts    |
 
 ### l2 register
 
@@ -1473,7 +1475,7 @@ No supported members.
 - Base Offset: 0x8
 - Size: 0x4
 
-<p>Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more): no source to check</p>
+<p>Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more; IHL 9 or more: opts): no source to check</p>
 
 |Bits|Identifier|Access|Reset|          Name         |
 |----|----------|------|-----|-----------------------|
@@ -1526,6 +1528,30 @@ No supported members.
 |Bits|Identifier|Access|Reset|              Name              |
 |----|----------|------|-----|--------------------------------|
 |31:0|   count  |   r  | 0x0 |csr.dpe_drops.rx_nosession.count|
+
+### csum register
+
+- Absolute Address: 0x2000019C
+- Base Offset: 0x1C
+- Size: 0x4
+
+<p>IPv4 to be routed on (out of an Ethernet port or into the tunnel; plain, decrypted, or the inner packet to be encrypted) with a bad header checksum, a total length shorter than its header, or a header the frame cuts short: dropped before its TTL counts (RFC 1812 5.2.2, #106)</p>
+
+|Bits|Identifier|Access|Reset|          Name          |
+|----|----------|------|-----|------------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.csum.count|
+
+### opts register
+
+- Absolute Address: 0x200001A0
+- Base Offset: 0x20
+- Size: 0x4
+
+<p>IPv4 in from an Ethernet port (plain or decrypted) with IHL 9 to 15: options longer than the beats the egress lookup buffers, so its header checksum cannot be checked before the decision; not supported, dropped (#106)</p>
+
+|Bits|Identifier|Access|Reset|          Name          |
+|----|----------|------|-----|------------------------|
+|31:0|   count  |   r  | 0x0 |csr.dpe_drops.opts.count|
 
 ## routing_table register file
 

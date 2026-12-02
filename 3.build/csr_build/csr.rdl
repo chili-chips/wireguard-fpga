@@ -961,7 +961,7 @@ addrmap csr {
 
       reg {
          name = "csr.dpe_drops.src";
-         desc = "Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more): no source to check";
+         desc = "Decrypted with an inner source its peer may not use (WireGuard AllowedIPs: the source route leads to another peer, or not into the tunnel), or an inner packet that is not IPv4 (version 4, IHL 5 or more; IHL 9 or more: opts): no source to check";
 
          field {
             name = "csr.dpe_drops.src.count";
@@ -1018,9 +1018,33 @@ addrmap csr {
             counter;
          } count[31:0] = 0;
       } rx_nosession;
+
+      reg {
+         name = "csr.dpe_drops.csum";
+         desc = "IPv4 to be routed on (out of an Ethernet port or into the tunnel; plain, decrypted, or the inner packet to be encrypted) with a bad header checksum, a total length shorter than its header, or a header the frame cuts short: dropped before its TTL counts (RFC 1812 5.2.2, #106)";
+
+         field {
+            name = "csr.dpe_drops.csum.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } csum;
+
+      reg {
+         name = "csr.dpe_drops.opts";
+         desc = "IPv4 in from an Ethernet port (plain or decrypted) with IHL 9 to 15: options longer than the beats the egress lookup buffers, so its header checksum cannot be checked before the decision; not supported, dropped (#106)";
+
+         field {
+            name = "csr.dpe_drops.opts.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } opts;
    } dpe_drops @ 0x0180;
 
-   // 0x01A0 to 0x07FF: free
+   // 0x01A4 to 0x07FF: free
 
    external regfile routing_table {
       name = "csr.routing_table";

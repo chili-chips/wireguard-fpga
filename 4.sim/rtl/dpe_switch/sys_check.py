@@ -98,6 +98,20 @@ nbmiss, lanus, ka).
            encrypted (no send counter taken)
   ttl1dec  from peer 1, inner TTL 1: dropped (ttl), never to the CPU
   ttl2enc  LAN, TTL 2, to peer 1's network: the peer gets inner TTL 1
+The IPv4 header checksum (#106): a frame routed on with a bad one is dropped
+(csum), before its TTL counts; one to the CPU goes as it came (the firmware
+checks it):
+  csum     LAN to the LAN, its checksum wrong: dropped
+  csumenc  LAN to peer 1's network: dropped, not encrypted (no send counter)
+  csumdec  from peer 1, its source, the inner checksum wrong: dropped
+  csumttl  LAN to the LAN, TTL 1: dropped, not to the CPU
+  csumus   LAN to this device's address: to the CPU as it came
+  csumlen  LAN to the LAN, a total length (19) under its header's: dropped
+  opts8    LAN to the LAN, IHL 8 (NOP options): routed, TTL 1 lower
+  opts8dec from peer 1, inner IHL 8: routed, TTL 1 lower
+  opts     LAN to the LAN, IHL 9: dropped (opts: options longer than the
+           egress lookup checks)
+  optsdec  from peer 1, inner IHL 9: dropped (opts)
 The valid bit (#105): entries 1, 2, 4, 5, 6 and 8 valid, 3 (nokey) and 7
 not:
   halfkey  entry 7: a whole decrypt key and local_id, an encrypt key all zero
@@ -116,7 +130,7 @@ Entry 0 (#97): made valid over the CSR with a local_id, keys and a route
   entry0   WireGuard to its receiver index: dropped (no index matches)
   entry0tx LAN plaintext routed to it: dropped (tx_nosession)
 tb.sv counts the drop pulses (sys_drops.txt): l2 pending src own ttl
-tx_nosession rx_nosession (zerokey's frames: rx_nosession).
+tx_nosession rx_nosession csum opts (zerokey's frames: rx_nosession).
 Exit 0 when the output is as it should be."""
 import importlib.util
 import os
@@ -195,9 +209,18 @@ E0_NET = ip(10, 6, 0, 9)  # routed to entry 0 (never a peer)
 RACE_FRAMES = 8  # tb.sv: the clear starts as the RACE_AT-th (3rd) comes in
 
 
-def ipv4_fix(f):  # the IPv4 header checksum made right (IHL 5)
+def ipv4_fix(f):  # the IPv4 header checksum made right (over its IHL words)
     f[24:26] = b'\0\0'
-    f[24:26] = wg.ipv4_checksum(bytes(f[14:34])).to_bytes(2, 'big')
+    f[24:26] = wg.ipv4_checksum(bytes(f[14:14 + 4 * (f[14] & 15)])).to_bytes(2, 'big')
+
+
+def with_opts(frame, ihl):  # IHL ihl: NOP options after the header, the lengths to match
+    n = 4 * ihl - 20
+    f = bytearray(frame[:34] + bytes([1]) * n + frame[34:])
+    f[14] = 0x40 | ihl
+    f[16:18] = (int.from_bytes(f[16:18], 'big') + n).to_bytes(2, 'big')
+    ipv4_fix(f)
+    return bytes(f)
 
 
 def readdr(frame, src, dst, ttl=None):  # another IPv4 source, destination (and TTL)
@@ -213,6 +236,12 @@ def icmp(frame, itype):  # an ICMP message of type itype (code 0), not a fragmen
     f = bytearray(frame)
     f[20:22], f[23], f[34], f[35] = bytes([0x40, 0]), 1, itype, 0  # DF, ICMP
     ipv4_fix(f)
+    return bytes(f)
+
+
+def bad_csum(frame):  # its IPv4 header checksum wrong (#106)
+    f = bytearray(frame)
+    f[25] ^= 0x01
     return bytes(f)
 
 
@@ -255,7 +284,8 @@ def wg_in(inner, p):  # a WireGuard data frame around an IPv4 packet
 # the frames the data plane drops, by reason (csr.dpe_drops), as scenario()
 # makes them; tb.sv counts its drop pulses. clearrace's dropped ones are added
 # to tx_nosession when checked (how many depends on the race)
-DROP_KEYS = ('l2', 'pending', 'src', 'own', 'ttl', 'tx_nosession', 'rx_nosession')
+DROP_KEYS = ('l2', 'pending', 'src', 'own', 'ttl', 'tx_nosession', 'rx_nosession', 'csum',
+             'opts')
 EGRESS_DROPS = {k: 0 for k in DROP_KEYS}
 
 
@@ -520,6 +550,59 @@ def scenario(plain_path):
         elif kind == 'ttl2enc':
             fi = at_port(readdr(f, LAN, NET[1], ttl=2))
             cases.append((fi, enc(1, fi), ETH_1, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+
+    # The IPv4 header checksum (#106): routed on with a bad one, dropped
+    # (plain, into the tunnel, decrypted, TTL 1); to us: to the CPU as it came
+    for kind in ('csum', 'csumenc', 'csumdec', 'csumttl', 'csumus', 'plain'):
+        f = pick()
+        if kind == 'csum':
+            fi = at_port(bad_csum(readdr(f, LAN, ip(172, 16, 5, 5))))
+        elif kind == 'csumenc':
+            fi = at_port(bad_csum(readdr(f, LAN, NET[1])))
+        elif kind == 'csumdec':
+            fi = at_port(wg_in(bad_csum(readdr(f, NET[1], LAN)), from_peer(1, ctr=rcv(1))))
+        elif kind == 'csumttl':
+            fi = at_port(bad_csum(readdr(f, LAN, ip(172, 16, 5, 5), ttl=1)))
+        elif kind == 'csumus':
+            fi = at_port(bad_csum(readdr(f, LAN, US['ip'])))
+            cases.append((fi, fi, CPU, 0, 0))
+            continue
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+            continue
+        EGRESS_DROPS['csum'] += 1
+        cases.append((fi, None, 0, 0))
+
+    # The header's lengths (#106): a total length under the header's: dropped
+    # (csum); options: IHL 8 routed, IHL 9 dropped (opts), plain or decrypted
+    for kind in ('csumlen', 'opts8', 'opts8dec', 'opts', 'optsdec', 'plain'):
+        f = pick()
+        while kind.endswith('dec') and len(f) > 1500:  # with its options, within the core's
+            f = pick()
+        if kind == 'csumlen':
+            g = bytearray(readdr(f, LAN, ip(172, 16, 5, 5)))
+            g[16:18] = (19).to_bytes(2, 'big')
+            ipv4_fix(g)
+            EGRESS_DROPS['csum'] += 1
+            cases.append((at_port(bytes(g)), None, 0, 0))
+        elif kind == 'opts8':
+            fi = at_port(with_opts(readdr(f, LAN, ip(172, 16, 5, 5)), 8))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+        elif kind == 'opts8dec':
+            inner = with_opts(readdr(f, NET[1], LAN), 8)
+            fi = at_port(wg_in(inner, from_peer(1, ctr=rcv(1))))
+            cases.append((fi, to_nbr(ttl_dec(fi[:14] + wg.ip_packet(inner)), ETH_3), ETH_3, 0))
+        elif kind == 'opts':
+            EGRESS_DROPS['opts'] += 1
+            cases.append((at_port(with_opts(readdr(f, LAN, ip(172, 16, 5, 5)), 9)), None, 0, 0))
+        elif kind == 'optsdec':
+            EGRESS_DROPS['opts'] += 1
+            inner = with_opts(readdr(f, NET[1], LAN), 9)
+            cases.append((at_port(wg_in(inner, from_peer(1, ctr=rcv(1)))), None, 0, 0))
         else:
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
             cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))

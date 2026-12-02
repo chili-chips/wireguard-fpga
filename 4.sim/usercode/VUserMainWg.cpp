@@ -27,7 +27,8 @@
 //   - node 4 idles.
 //   Every packet the device routes leaves with its TTL 1 lower (#93): the
 //   receivers check it, byte for byte; 2t-ttl (last) checks the TTL 0 and 1
-//   cases, ICMP Time Exceeded to node 3 among them.
+//   cases, ICMP Time Exceeded to node 3 among them. 2h-csum: a packet with
+//   its IPv4 header checksum wrong is dropped and counted (#106).
 //   The peer configures the firmware over the UART console (models/
 //   bfm_uart.sv, CLI_MAILBOX: a line mailbox and a log of what the firmware
 //   prints, in the shared mem_model memory). The bench reads the cryptokey
@@ -456,6 +457,8 @@ static const uint32_t           N3_TO2 = 0x8000;
 // a sequence number sent with TTL 2 (arrives with 1), or 1 (expired, #93);
 // the LAN host checks the TTL (63, or 1) and the checksum of what comes
 static const uint32_t           N3_TTL2 = 0x2000, N3_TTL1 = 0x4000;
+// a sequence number sent with its IPv4 header checksum wrong (#106)
+static const uint32_t           N3_BADCS = 0x10000;
 static int                      n3_ttl_bad;
 // node 3's ICMP Time Exceeded (#93): right ones (from eth3's address and
 // MAC, quoting the expired packet's header and UDP header), and others
@@ -1521,6 +1524,38 @@ static void test(void) {
               peer_pong_ok, peer_pong_bad, num(a2, "Through the tunnel to us:"));
     }
 
+    // ---- 2h: the IPv4 header checksum (#106): node 3's packet to the LAN
+    // host and the peer's to the LAN, each with its header checksum wrong,
+    // are dropped in the data plane and counted (show drops reads
+    // csr.dpe_drops.csum); nothing reaches the LAN host or the CPU. Then a
+    // right one from node 3 arrives ----
+    {
+        auto num = [](const std::string &t, const char *label) -> long {
+            size_t i = t.rfind(label);
+            return i == std::string::npos ? -1 : strtol(t.c_str() + i + strlen(label), nullptr, 10);
+        };
+        cli("clear drops");
+        int     n3a = n3_rx, lother0 = lan_other, bad0 = n_bad, te0 = n3_te_ok + n3_te_bad;
+        uint8_t pkt[INNER_LEN];
+        n3_tx.push_back(N3_BADCS | 1);
+        uint32_t pc = pseq++;
+        inner_packet(pkt, true, pc);
+        pkt[11] ^= 0x01;  // its IPv4 header checksum
+        peer_send_inner(s_cur, pkt, INNER_LEN);
+        run(ms(2000));
+        std::string a3 = cli("show drops");
+        long        cs = num(a3, "Bad IPv4 header checksum:");
+        bool        none = n3_rx == n3a && lan_rx.count(pc) == 0 && lan_other == lother0 &&
+                    n_bad == bad0 && n3_te_ok + n3_te_bad == te0;
+        n3_tx.push_back(5);
+        bool good = run_until(ms(20000), [&] { return n3_rx == n3a + 1; }) && n3_ttl_bad == 0;
+        check("2h-csum", cs == 2 && none && good,
+              "node 3's packet to the LAN host and the peer's through the tunnel, each with a bad "
+              "IPv4 header checksum: dropped and counted (%ld, want 2), nothing delivered (%d); a "
+              "right one from node 3 arrives (%d)",
+              cs, none, good);
+    }
+
     // ---- 2g: a gateway needs an address (#96): config routes refuses a
     // route to a gateway out of eth4 (no address); out of eth2 it is taken,
     // then freed again ----
@@ -1696,9 +1731,11 @@ extern "C" void VUserMain2(void) {
 static size_t n3_frame(uint8_t f[64], uint32_t seq) {
     uint8_t data[8] = {'N', '3'};
     put32(data + 4, seq);
-    return udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP,
-                     (seq & N3_TO2) ? LAN_IP2 : LAN_IP, 7000, 7000,
-                     data, sizeof(data), true, (seq & N3_TTL2) ? 2 : (seq & N3_TTL1) ? 1 : 64);
+    size_t n = udp_frame(f, (seq & N3_OTHER) ? N3_OTHER_MAC : FW_MAC3, N3_MAC, N3_IP,
+                         (seq & N3_TO2) ? LAN_IP2 : LAN_IP, 7000, 7000,
+                         data, sizeof(data), true, (seq & N3_TTL2) ? 2 : (seq & N3_TTL1) ? 1 : 64);
+    if (seq & N3_BADCS) f[25] ^= 0x01;
+    return n;
 }
 
 // a Time Exceeded to node 3, from eth3's address and MAC, TTL 64; type 11,

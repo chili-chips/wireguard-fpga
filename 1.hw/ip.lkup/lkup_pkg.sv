@@ -85,6 +85,8 @@ package lkup_pkg;
   // a frame the egress lookup drops, by reason (csr.dpe_drops counts them):
   // a clock's pulse each
   typedef struct packed {
+    logic opts;     // [6]   IPv4 options longer than the buffered beats: unchecked (#106)
+    logic csum;     // [5]   to be routed on, a bad IPv4 header checksum or total length (#106)
     logic ttl;      // [4]   TTL 0 or 1 to be routed on: decrypted, or over the CPU's rate
     logic own;      // [3]   decrypted, to one of this device's own addresses (but an echo
                     //       request within its rate, #97)
@@ -97,9 +99,9 @@ package lkup_pkg;
   // and the switch's: the egress lookup's, and the frames the encryptor and
   // the decryptor drop for an entry without a session (#105)
   typedef struct packed {
-    logic  tx_nosession;  // [6]   the encryptor: valid clear, or no encrypt key
-    logic  rx_nosession;  // [5]   the decryptor: valid clear, or no decrypt key
-    drop_t lkup;          // [4:0]
+    logic  tx_nosession;  // [8]   the encryptor: valid clear, or no encrypt key
+    logic  rx_nosession;  // [7]   the decryptor: valid clear, or no decrypt key
+    drop_t lkup;          // [6:0]
   } switch_drop_t;
 
   // IPv4 to be routed on with TTL 0 or 1 goes to the CPU (for an ICMP Time

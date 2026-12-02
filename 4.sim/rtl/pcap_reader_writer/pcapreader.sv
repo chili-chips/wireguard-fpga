@@ -110,7 +110,15 @@ module pcapreader#
     /* verilator lint_off BLKSEQ */
     always @(posedge clk_out)
     begin
-    if(from_reader_avalon.ready==1 || from_reader_axis.tready==1) begin
+    // A defined start for valid: the branch below waits for ready, and a DUT's
+    // ready may follow valid, so an X valid (4-state) would never clear
+    if (reset == 1) begin
+        from_reader_avalon.valid <= 0;
+        from_reader_avalon.sop <= 0;
+        from_reader_avalon.eop <= 0;
+        from_reader_axis.tvalid <= 0;
+        from_reader_axis.tlast <= 0;
+    end else if(from_reader_avalon.ready==1 || from_reader_axis.tready==1) begin
         if (eof != 0 || pcapfinished == 1) begin
             pcapfinished <= 1;
 	    if(SIGNAL_TYPE == "avalon") begin

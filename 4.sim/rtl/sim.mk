@@ -12,7 +12,8 @@
 #   make SIM=icarus       Icarus Verilog (iverilog -g2012, vvp)
 #   make SIM=janushdl     JanusHDL (jhdl 0.21 or later)
 # Each simulator builds and runs in OUT (default output/): sim.log, wave.fst.
-# PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1). TIMESCALE is
+# PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1); the -G options
+# in VFLAGS set tb's parameters on every simulator. TIMESCALE is
 # 1ns/1ns unless a bench sets another: no `timescale in our HDL, the command
 # line gives it.
 #==========================================================================
@@ -39,6 +40,9 @@ export BLD_DIR HW_SRC SIM_SRC TB_NAME
 EXPAND   = sed -e 's|$${HW_SRC}|$(HW_SRC)|g' -e 's|$${BLD_DIR}|$(BLD_DIR)|g' \
                -e 's|$${SIM_SRC}|$(SIM_SRC)|g'
 SRC_ABS  = $(abspath $(SRC))
+# tb's parameters, NAME=VALUE: the -G options in VFLAGS (Verilator's), also
+# given to Icarus (-P) and JanusHDL (-g)
+TOP_PARAMS = $(patsubst -G%,%,$(filter -G%,$(VFLAGS)))
 TOP_DUMMY_F = $(OUT)/top.DUMMY.filelist  # see its rule below
 
 # A bench with a scoreboard prints RESULT: PASS or RESULT: FAIL; FAIL fails
@@ -91,6 +95,7 @@ else ifeq ($(SIM),icarus)
 compile: unpack $(OUT)/files.f
 	echo "+timescale+$(TIMESCALE)" > $(OUT)/icarus.cmd
 	iverilog -g2012 -DSIM_ONLY -o $(OUT)/$(TB_NAME).vvp \
+		$(addprefix -P$(TB_NAME).,$(TOP_PARAMS)) \
 		-s $(TB_NAME) -s sim_dump -c $(OUT)/icarus.cmd -c $(OUT)/files.f \
 		$(SRC) ../sim_dump.sv
 
@@ -101,13 +106,17 @@ sim: compile
 #------------------------
 else ifeq ($(SIM),janushdl)
 
+# jhdl stops a run over 4 GiB; the decryptor's, with its waves, takes more
+JHDL_MAX_MEMORY ?= 8G
+export JHDL_MAX_MEMORY
+
 compile: unpack $(OUT)/files.f
 	jhdl --elaborate-only --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
-		-f $(OUT)/files.f $(SRC)
+		$(addprefix -g,$(TOP_PARAMS)) -f $(OUT)/files.f $(SRC)
 
 sim: unpack $(OUT)/files.f
 	cd $(OUT); jhdl --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
-		-f files.f $(SRC_ABS) --fst wave.fst $(PLUSARGS) | tee sim.log
+		$(addprefix -g,$(TOP_PARAMS)) -f files.f $(SRC_ABS) --fst wave.fst $(PLUSARGS) | tee sim.log
 	$(CHECK)
 
 #------------------------

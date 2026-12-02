@@ -159,8 +159,8 @@ module tb
   );
 
   // the drops, by reason (csr.dpe_drops): sys_drops.txt at the end, "l2
-  // pending src own ttl tx_nosession rx_nosession", for sys_check.py
-  int    n_drop[7] = '{0, 0, 0, 0, 0, 0, 0};
+  // pending src own ttl tx_nosession rx_nosession csum opts", for sys_check.py
+  int    n_drop[9] = '{default: 0};
   always @(posedge clk) begin
     if (!rst) begin
       if (drop.lkup.l2) n_drop[0]++;
@@ -170,6 +170,8 @@ module tb
       if (drop.lkup.ttl) n_drop[4]++;
       if (drop.tx_nosession) n_drop[5]++;
       if (drop.rx_nosession) n_drop[6]++;
+      if (drop.lkup.csum) n_drop[7]++;
+      if (drop.lkup.opts) n_drop[8]++;
     end
   end
 
@@ -517,8 +519,8 @@ module tb
     $fclose(meta_fd);
     begin
       automatic int drops_fd = $fopen("sys_drops.txt", "w");
-      $fwrite(drops_fd, "%0d %0d %0d %0d %0d %0d %0d\n", n_drop[0], n_drop[1], n_drop[2],
-              n_drop[3], n_drop[4], n_drop[5], n_drop[6]);
+      $fwrite(drops_fd, "%0d %0d %0d %0d %0d %0d %0d %0d %0d\n", n_drop[0], n_drop[1],
+              n_drop[2], n_drop[3], n_drop[4], n_drop[5], n_drop[6], n_drop[7], n_drop[8]);
       $fclose(drops_fd);
     end
     $display("outp holds: %0d; the core's decrypt output waited %0d clocks in them", holds,

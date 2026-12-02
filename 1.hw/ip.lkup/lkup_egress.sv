@@ -75,7 +75,8 @@
 //   6. Drops: a pulse on drop for each frame dropped, by reason (csr.dpe_drops
 //      counts them): ingress (l2), a pending next hop, a source check (also
 //      the CPU's frame for one peer whose route is not to it), a decrypted
-//      frame for this device (own), TTL (ttl).
+//      frame for this device (own), TTL (ttl), a bad IPv4 header checksum
+//      (csum), IPv4 options longer than the buffered beats (opts).
 //
 //   7. Local: IPv4 to one of the ports' own addresses (port_ip, csr.eth_ip)
 //      goes to the CPU, whatever the routes say (a default route through a
@@ -96,8 +97,9 @@
 //      it, to_us, a group address, no route, a next hop without a MAC: the
 //      CPU tells that one from an expired TTL by its TTL), a route to several
 //      ports, and what the CPU sends (src CPU: its own TTL). IPv4 means
-//      EtherType IPv4, version 4 and IHL 5 or more: anything else takes the
-//      default route (the CPU drops it), decrypted it is dropped (src).
+//      EtherType IPv4, version 4 and IHL 5 to 8; IHL 9 to 15 is dropped
+//      (opts, 10); anything else takes the default route (the CPU drops it),
+//      decrypted it is dropped (src).
 //
 //   9. Pings through the tunnel (#97): a decrypted ICMP echo request to one
 //      of the ports' own addresses (IHL 5, not a fragment, ICMP type 8 code
@@ -114,6 +116,20 @@
 //      frame's source is, else it is dropped (src): never out in the clear.
 //      A bypass_all frame of the CPU's with a tid is dropped (src): only a
 //      routed one may carry it.
+//
+//  10. Header checksum (#106, RFC 1812 5.2.2): the frames the TTL step routes
+//      on (8: plain, decrypted, the inner packet into the tunnel) are routed
+//      only with a right IPv4 header checksum and a total length that holds
+//      the header; else, or with a header cut short by the frame, it is
+//      dropped (csum) before its TTL counts: never forwarded, never to the
+//      CPU. The sum builds up as the beats come in (ipv4_hdr_sum: one adder
+//      tree, beats 0 to 2), so no clock is added; DECIDE folds its carries.
+//      Options too: a header of IHL 6 to 8 ends in the three buffered beats
+//      (IHL_MAX). A longer one (IHL 9 to 15) cannot be checked before the
+//      decision: in from a port, plain or decrypted, it is dropped (opts), not
+//      forwarded unchecked, also one to us. What goes to the CPU (to one of
+//      our addresses with IHL 5 to 8, a group, no route) is not checked here:
+//      the firmware checks the headers it acts on.
 //==========================================================================
 
 
@@ -398,7 +414,10 @@ module lkup_egress
   state_t state, state_next;
 
   // the beats buffered before the decision: up to the IPv4 destination's
-  localparam int BUF_BEATS = beat_of(IPV4_DST_OFFSET + 2) + 1;  // 3
+  localparam int         BUF_BEATS = beat_of(IPV4_DST_OFFSET + 2) + 1;                // 3
+  // the longest IPv4 header routed: one that ends in those beats, so its
+  // checksum is known in DECIDE (#106): 8 words, 32 bytes
+  localparam logic [3:0] IHL_MAX   = 4'((BUF_BEATS * BEAT_BYTES - IPV4_OFFSET) / 4);
   typedef logic [$clog2(BUF_BEATS)-1:0] buf_idx_t;
 
   buf_idx_t in_beat;
@@ -410,9 +429,12 @@ module lkup_egress
   dpe_addr_t     frame_src;
   logic          frame_bypass_all;
   logic          da_ok;  // the frame holds its whole IPv4 destination
-  // EtherType IPv4, version 4, IHL 5 or more: anything else takes the
+  // EtherType IPv4, version 4, IHL 5 to IHL_MAX: anything else takes the
   // default route (decrypted: dropped)
   logic          ipv4;
+  // EtherType IPv4, version 4, IHL over IHL_MAX: options this block cannot
+  // check (#106): dropped (opts)
+  logic          ipv4_long;
   // TTL (#93): 0 or 1 (ttl_le1, from beat 1); routed_on: the route sends
   // the frame on (one Ethernet port, or into the tunnel), not the CPU's own
   // (set in DECIDE)
@@ -469,6 +491,30 @@ module lkup_egress
   logic [7:0] in_ver_ihl, in_ttl;
   assign      in_ver_ihl = byte_at(inp.tdata, IPV4_VER_IHL_OFFSET);
   assign      in_ttl     = byte_at(inp.tdata, IPV4_TTL_OFFSET);
+
+  // The IPv4 header checksum (#106): the header's words summed as the beats
+  // come in (one adder tree for beats 0 to 2: beat 0's one word, beat 1's
+  // eight, beat 2's last one and the options), their carries kept in hsum
+  // (16 words: 20 bits); DECIDE folds them in once (a sum of 16 words
+  // carries no further). Right: 0xFFFF, the whole header in the frame
+  // (hdr_in, from beat 2)
+  logic [ 3:0] hdr_ihl;  // the header's 32-bit words, from beat 0
+  logic [19:0] hsum;
+  logic        hdr_in;
+  logic        len_ok;  // the total length holds the header (from beat 1)
+  // the beat in (0 in IDLE, else in_beat) and the IHL to sum it by: beat 0
+  // holds the header's first word whatever its IHL (so the IHL that comes
+  // in with it steers nothing), beat 2 its last ones by hdr_ihl
+  logic [ 1:0] sum_beat;
+  logic [ 3:0] sum_ihl;
+  logic [18:0] beat_hsum;  // its header words
+  logic [16:0] hsum_fold;
+  logic        csum_ok;
+  assign       sum_beat  = (state == IDLE) ? 2'd0     : 2'(in_beat);
+  assign       sum_ihl   = (state == IDLE) ? IPV4_IHL : hdr_ihl;
+  assign       beat_hsum = ipv4_hdr_sum(inp.tdata, sum_beat, sum_ihl);
+  assign       hsum_fold = 17'(hsum[15:0]) + 17'(hsum[19:16]);
+  assign       csum_ok   = hdr_in & len_ok & (hsum_fold == 17'h0_FFFF);
 
   // The rates of frames to the CPU: a token bucket each, [BK_TTL] for the
   // TTL-expired ones (TTL_*), [BK_ECHO] for the decrypted echo requests
@@ -661,6 +707,11 @@ module lkup_egress
         else if (decrypted && da_ok && ipv4) begin
           state_next = SRC;
         end
+        // Decrypted, IPv4 with options too long to check (#106): dropped
+        else if (decrypted && da_ok && ipv4_long) begin
+          state_next     = DROP;
+          drop_next.opts = 1'b1;
+        end
         // Decrypted, not IPv4 (version 4, IHL 5 or more: no inner source to
         // check): dropped, as a source the peer may not use
         else if (decrypted) begin
@@ -686,6 +737,17 @@ module lkup_egress
         else if (l2_in && !l2_ours) begin
           state_next   = DROP;
           drop_next.l2 = 1'b1;
+        end
+        // In from a port, IPv4 with options too long to check (#106): dropped
+        else if (l2_in && da_ok && ipv4_long) begin
+          state_next     = DROP;
+          drop_next.opts = 1'b1;
+        end
+        // routed on with a bad IPv4 header checksum (#106): dropped, before
+        // its TTL counts (no ICMP for a header that may lie)
+        else if (ttl_route && !csum_ok) begin
+          state_next     = DROP;
+          drop_next.csum = 1'b1;
         end
         // routed on with TTL 0 or 1: to the CPU as it is (an ICMP Time
         // Exceeded) while the bucket has a token, else dropped; into the
@@ -731,6 +793,11 @@ module lkup_egress
         else if (to_us) begin
           state_next    = DROP;
           drop_next.own = 1'b1;
+        end
+        // routed on with a bad IPv4 header checksum (#106): dropped
+        else if (routed_on && !csum_ok) begin
+          state_next     = DROP;
+          drop_next.csum = 1'b1;
         end
         // routed on with TTL 0 or 1: dropped (to the CPU it would arrive in
         // the clear)
@@ -806,6 +873,8 @@ module lkup_egress
       frame_bypass_all <= 1'b0;
       da_ok            <= 1'b0;
       ipv4             <= 1'b0;
+      ipv4_long        <= 1'b0;
+      len_ok           <= 1'b0;
       ttl_le1          <= 1'b0;
       routed_on        <= 1'b0;
       decrypted        <= 1'b0;
@@ -819,6 +888,9 @@ module lkup_egress
       l2_group         <= 1'b0;
       l2_ours          <= 1'b0;
       to_us            <= 1'b0;
+      hdr_ihl          <= '0;
+      hsum             <= '0;
+      hdr_in           <= 1'b0;
     end
     else begin
       state       <= state_next;
@@ -841,7 +913,15 @@ module lkup_egress
         to_us <= 1'b0;
         ipv4 <= (be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4)
              & (in_ver_ihl[7:4] == IPV4_VERSION)
-             & (in_ver_ihl[3:0] >= IPV4_IHL);
+             & (in_ver_ihl[3:0] >= IPV4_IHL)
+             & (in_ver_ihl[3:0] <= IHL_MAX);
+        ipv4_long <= (be16(inp.tdata, ETH_TYPE_OFFSET) == ETHERTYPE_IPV4)
+                  & (in_ver_ihl[7:4] == IPV4_VERSION)
+                  & (in_ver_ihl[3:0] > IHL_MAX);
+        hdr_ihl <= in_ver_ihl[3:0];
+        len_ok <= 1'b0;
+        hsum <= 20'(beat_hsum);
+        hdr_in <= 1'b0;
         decrypted <= ~inp.tuser.bypass_all & ~inp.tuser.bypass_stage;
         from_peer <= inp.tid;
         // the CPU's, not bypass_all, not decrypted (bypass_stage set: it
@@ -894,12 +974,17 @@ module lkup_egress
         end
         if (in_beat == TTL_BEAT) begin
           ttl_le1 <= ~|in_ttl[7:1];
+          // the total length (in this beat too) holds the header (#106)
+          len_ok <= be16(inp.tdata, IPV4_TOTAL_LEN_OFFSET) >= 16'({hdr_ihl, 2'b00});
           // ICMP, not a fragment (MF and the fragment offset clear; DF is fine)
           echo_req <= echo_req
                    & (byte_at(inp.tdata, IPV4_PROTO_OFFSET) == IP_PROTO_ICMP)
                    & ~|(be16(inp.tdata, IPV4_FRAG_OFFSET) & 16'h3FFF);
         end
+        hsum <= hsum + 20'(beat_hsum);
         if (in_beat == DA_LO_BEAT) begin
+          // the header's last byte is in the frame (IHL 5 to 8: in this beat)
+          hdr_in <= inp.tkeep[$clog2(BEAT_BYTES)'(IPV4_OFFSET-1+4*hdr_ihl)];
           route_req_ip[15:0] <= be16(inp.tdata, IPV4_DST_OFFSET + 2);
           da_ok <= inp.tkeep[(IPV4_DST_OFFSET+3)%BEAT_BYTES];
           to_us <= is_ours(lookup_ip);  // the destination, as it comes in

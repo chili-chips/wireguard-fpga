@@ -1106,8 +1106,8 @@ extern "C" void cfg_hw_routes_end(void) { dpe_resume(); }
 
 // The drops (below, csr.dpe_drops and the firmware's counts) as at the last
 // "clear drops": each shown as the count since
-#define N_DROPS 11
-#define D_HELD  8  // the misses held by neighbors in use, both ways (#98, #94)
+#define N_DROPS 13
+#define D_HELD  10 // the misses held by neighbors in use, both ways (#98, #94)
 static uint32_t drops_base[N_DROPS];
 
 // the valid and pending entries, by set and way (#94): the data plane's
@@ -1149,10 +1149,12 @@ static void drops_read(uint32_t d[N_DROPS]) {
    d[4] = CSR_REG32(dpe_drops.ttl);
    d[5] = CSR_REG32(dpe_drops.tx_nosession);
    d[6] = CSR_REG32(dpe_drops.rx_nosession);
-   d[7] = net_arp_cache.no_link;
+   d[7] = CSR_REG32(dpe_drops.csum);
+   d[8] = CSR_REG32(dpe_drops.opts);
+   d[9] = net_arp_cache.no_link;
    d[D_HELD] = net_arp_cache.held;
-   d[9]  = net_icmp_te.sent;
-   d[10] = net_icmp_te.limited;
+   d[11] = net_icmp_te.sent;
+   d[12] = net_icmp_te.limited;
 }
 
 static void cmd_show_drops(const char *) {
@@ -1160,7 +1162,8 @@ static void cmd_show_drops(const char *) {
       "  Not sent to us (ingress):     ", "  To a pending neighbor:        ",
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
       "  TTL expired:                  ", "  To a peer without session:    ",
-      "  From a peer without session:  ", "  CPU: next hop off its subnet: ",
+      "  From a peer without session:  ", "  Bad IPv4 header checksum:     ",
+      "  IPv4 options over 12 bytes:   ", "  CPU: next hop off its subnet: ",
       "  CPU: next hop's set held:     ",
       "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];

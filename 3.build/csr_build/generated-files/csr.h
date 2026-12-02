@@ -965,6 +965,30 @@ typedef union {
     uint32_t w;
 } csr__dpe_drops__rx_nosession_t;
 
+// reg - csr::dpe_drops::csum
+#define CSR__DPE_DROPS__CSUM__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__CSUM__COUNT_bp 0
+#define CSR__DPE_DROPS__CSUM__COUNT_bw 32
+#define CSR__DPE_DROPS__CSUM__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__csum_t;
+
+// reg - csr::dpe_drops::opts
+#define CSR__DPE_DROPS__OPTS__COUNT_bm 0xffffffff
+#define CSR__DPE_DROPS__OPTS__COUNT_bp 0
+#define CSR__DPE_DROPS__OPTS__COUNT_bw 32
+#define CSR__DPE_DROPS__OPTS__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__dpe_drops__opts_t;
+
 // regfile - csr::dpe_drops
 typedef struct __attribute__ ((__packed__)) {
     csr__dpe_drops__l2_t l2;
@@ -974,6 +998,8 @@ typedef struct __attribute__ ((__packed__)) {
     csr__dpe_drops__ttl_t ttl;
     csr__dpe_drops__tx_nosession_t tx_nosession;
     csr__dpe_drops__rx_nosession_t rx_nosession;
+    csr__dpe_drops__csum_t csum;
+    csr__dpe_drops__opts_t opts;
 } csr__dpe_drops_t;
 
 // reg - csr::routing_table::entry::ip
@@ -1558,7 +1584,7 @@ typedef struct __attribute__ ((__packed__)) {
     uint8_t RESERVED_154_16f[0x1c];
     csr__eth_ip_t eth_ip[4];
     csr__dpe_drops_t dpe_drops;
-    uint8_t RESERVED_19c_7ff[0x664];
+    uint8_t RESERVED_1a4_7ff[0x65c];
     csr__routing_table_t routing_table;
     csr__neighbor_table_t neighbor_table;
     uint8_t RESERVED_1400_1fff[0xc00];

@@ -312,6 +312,25 @@ package net_pkg;
     return {le32(beat, offset + 4), le32(beat, offset)};
   endfunction
 
+  // The sum of the IPv4 header's 16-bit words in beat idx of a frame (its
+  // bytes BEAT_BYTES * idx on), for a header of ihl 32-bit words: the header
+  // checksum verified a beat at a time (#106), the carries kept for one fold
+  // at the end. The header starts at an even byte (IPV4_OFFSET), so no word
+  // crosses a beat. A balanced adder tree: 8 words to one, 19 bits
+  function automatic logic [18:0] ipv4_hdr_sum(beat_t beat, logic [1:0] idx, logic [3:0] ihl);
+    logic [18:0] w[BEAT_BYTES/2];
+    for (int k = 0; k < BEAT_BYTES / 2; k++) begin
+      w[k] = ((BEAT_BYTES * idx + 2 * k >= IPV4_OFFSET) &
+              (BEAT_BYTES * idx + 2 * k < IPV4_OFFSET + 4 * ihl)) ? 19'(be16(beat, 2 * k)) : '0;
+    end
+    for (int n = BEAT_BYTES / 4; n > 0; n = n / 2) begin
+      for (int k = 0; k < n; k++) begin
+        w[k] = w[2*k] + w[2*k+1];
+      end
+    end
+    return w[0];
+  endfunction
+
   //------------------------------------------------------------------
   // The tkeep of a beat that holds its first n bytes (n of 0 to BEAT_BYTES:
   // a larger n keeps them all)

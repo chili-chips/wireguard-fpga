@@ -143,6 +143,8 @@ module csr (
             logic ttl;
             logic tx_nosession;
             logic rx_nosession;
+            logic csum;
+            logic opts;
         } dpe_drops;
         logic routing_table;
         logic neighbor_table;
@@ -223,6 +225,8 @@ module csr (
         decoded_reg_strb.dpe_drops.ttl = cpuif_req_masked & (cpuif_addr == 14'h190) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.tx_nosession = cpuif_req_masked & (cpuif_addr == 14'h194) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.rx_nosession = cpuif_req_masked & (cpuif_addr == 14'h198) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.csum = cpuif_req_masked & (cpuif_addr == 14'h19c) & !cpuif_req_is_wr;
+        decoded_reg_strb.dpe_drops.opts = cpuif_req_masked & (cpuif_addr == 14'h1a0) & !cpuif_req_is_wr;
         decoded_reg_strb.routing_table = cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_external |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_valid_rw |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
@@ -530,6 +534,22 @@ module csr (
                     logic overflow;
                 } count;
             } rx_nosession;
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } csum;
+            struct {
+                struct {
+                    logic [31:0] next;
+                    logic load_next;
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } opts;
         } dpe_drops;
     } field_combo_t;
     field_combo_t field_combo;
@@ -745,6 +765,16 @@ module csr (
                     logic [31:0] value;
                 } count;
             } rx_nosession;
+            struct {
+                struct {
+                    logic [31:0] value;
+                } count;
+            } csum;
+            struct {
+                struct {
+                    logic [31:0] value;
+                } count;
+            } opts;
         } dpe_drops;
     } field_storage_t;
     field_storage_t field_storage;
@@ -1754,6 +1784,60 @@ module csr (
             end
         end
     end
+    // Field: csr.dpe_drops.csum.count
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.dpe_drops.csum.count.value;
+        load_next_c = '0;
+        
+        if(hwif_in.dpe_drops.csum.count.incr) begin // increment
+            field_combo.dpe_drops.csum.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+            next_c = next_c + 32'h1;
+            load_next_c = '1;
+        end else begin
+            field_combo.dpe_drops.csum.count.overflow = '0;
+        end
+        field_combo.dpe_drops.csum.count.incrthreshold = (field_storage.dpe_drops.csum.count.value >= 32'hffffffff);
+        field_combo.dpe_drops.csum.count.next = next_c;
+        field_combo.dpe_drops.csum.count.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.dpe_drops.csum.count.value <= 32'h0;
+        end else begin
+            if(field_combo.dpe_drops.csum.count.load_next) begin
+                field_storage.dpe_drops.csum.count.value <= field_combo.dpe_drops.csum.count.next;
+            end
+        end
+    end
+    // Field: csr.dpe_drops.opts.count
+    always_comb begin
+        automatic logic [31:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.dpe_drops.opts.count.value;
+        load_next_c = '0;
+        
+        if(hwif_in.dpe_drops.opts.count.incr) begin // increment
+            field_combo.dpe_drops.opts.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+            next_c = next_c + 32'h1;
+            load_next_c = '1;
+        end else begin
+            field_combo.dpe_drops.opts.count.overflow = '0;
+        end
+        field_combo.dpe_drops.opts.count.incrthreshold = (field_storage.dpe_drops.opts.count.value >= 32'hffffffff);
+        field_combo.dpe_drops.opts.count.next = next_c;
+        field_combo.dpe_drops.opts.count.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.dpe_drops.opts.count.value <= 32'h0;
+        end else begin
+            if(field_combo.dpe_drops.opts.count.load_next) begin
+                field_storage.dpe_drops.opts.count.value <= field_combo.dpe_drops.opts.count.next;
+            end
+        end
+    end
     // External region: csr.routing_table
     assign hwif_out.routing_table.req = decoded_reg_strb.routing_table;
     assign hwif_out.routing_table.addr = decoded_addr[10:0];
@@ -2024,6 +2108,12 @@ module csr (
         end
         if(rd_mux_addr == 14'h198) begin
             readback_data_var[31:0] = field_storage.dpe_drops.rx_nosession.count.value;
+        end
+        if(rd_mux_addr == 14'h19c) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.csum.count.value;
+        end
+        if(rd_mux_addr == 14'h1a0) begin
+            readback_data_var[31:0] = field_storage.dpe_drops.opts.count.value;
         end
         if((rd_mux_addr >= 14'h800) && (rd_mux_addr <= 14'h800 + 14'h7ff)) begin
             readback_data_var = hwif_in.routing_table.rd_data;
