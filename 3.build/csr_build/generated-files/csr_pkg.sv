@@ -68,6 +68,10 @@ package csr_pkg;
     } csr__cpu_fifo__tx__control__tuser_bypass_all__in_t;
 
     typedef struct {
+        logic [5:0] next;
+    } csr__cpu_fifo__tx__control__tid__in_t;
+
+    typedef struct {
         logic next;
     } csr__cpu_fifo__tx__control__tlast__in_t;
 
@@ -80,6 +84,7 @@ package csr_pkg;
         csr__cpu_fifo__tx__control__tuser_src__in_t tuser_src;
         csr__cpu_fifo__tx__control__tuser_bypass_stage__in_t tuser_bypass_stage;
         csr__cpu_fifo__tx__control__tuser_bypass_all__in_t tuser_bypass_all;
+        csr__cpu_fifo__tx__control__tid__in_t tid;
         csr__cpu_fifo__tx__control__tlast__in_t tlast;
         csr__cpu_fifo__tx__control__tkeep__in_t tkeep;
     } csr__cpu_fifo__tx__control__in_t;
@@ -495,6 +500,10 @@ package csr_pkg;
     } csr__cpu_fifo__rx__control__tuser_bypass_all__out_t;
 
     typedef struct {
+        logic [5:0] value;
+    } csr__cpu_fifo__rx__control__tid__out_t;
+
+    typedef struct {
         logic value;
     } csr__cpu_fifo__rx__control__tlast__out_t;
 
@@ -507,6 +516,7 @@ package csr_pkg;
         csr__cpu_fifo__rx__control__tuser_src__out_t tuser_src;
         csr__cpu_fifo__rx__control__tuser_bypass_stage__out_t tuser_bypass_stage;
         csr__cpu_fifo__rx__control__tuser_bypass_all__out_t tuser_bypass_all;
+        csr__cpu_fifo__rx__control__tid__out_t tid;
         csr__cpu_fifo__rx__control__tlast__out_t tlast;
         csr__cpu_fifo__rx__control__tkeep__out_t tkeep;
     } csr__cpu_fifo__rx__control__out_t;

@@ -55,6 +55,9 @@
 //   5. The clear race (#105, sys_check.py: clearrace): as entry RACE_E's
 //      frames come in, the bench clears it as the firmware's ck_reset does
 //      without a drain: its valid byte, then all 32 words.
+//   6. Entry 0 (#97): valid over the CSR, with a local_id, keys and a route
+//      to it: never a peer, nothing decrypts or encrypts under it
+//      (sys_check.py: entry0).
 //   The drop pulses by reason go to output/sys_drops.txt.
 //
 //   PERF (make perf): the throughput. Every frame waits in a FIFO until the
@@ -458,7 +461,8 @@ module tb
     route(5, 32'hC633_6400, 32'hFFFF_FF00, 0, 1'b0, DPE_ADDR_ETH_3, 32'hAC10_0001);
     route(6, 32'h0A04_0000, 32'hFFFF_0000, HALFKEY_E, 1'b1, DPE_ADDR_ETH_2);  // 10.4/16
     route(7, 32'h0A05_0000, 32'hFFFF_0000, RACE_E, 1'b1, DPE_ADDR_ETH_2);  // 10.5/16
-    for (int e = 8; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
+    route(8, 32'h0A06_0000, 32'hFFFF_0000, 0, 1'b1, DPE_ADDR_ETH_2);  // 10.6/16: entry 0
+    for (int e = 9; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
     // the next hops' MACs (sys_check.py: NBRS); 172.16.0.74 shares entry 10
     // with 172.16.0.10, 192.168.1.98 (this device) has none
     neighbor(32'hAC10_000A, 48'h02AA_0000_100A);  // 172.16.0.10, the LAN host
@@ -490,6 +494,9 @@ module tb
     peer(HALFKEY_E, 48'h0200_0000_0055, 32'hC0A8_0137, 16'd51825, 32'h5EED_0087,
          32'hAABB_0007, 256'h00C0_FFEE, {4{64'h2468_ACE0_1357_9BDF}}, HALFKEY_CNT, HALFKEY_E,
          1'b0);  // half written: valid clear
+    // entry 0, made a whole session over the CSR (#97): never a peer
+    peer(0, 48'h0200_0000_0066, 32'hC0A8_0166, 16'd51826, 32'h5EED_0080, 32'hAABB_0000,
+         {4{64'h6666_5555_4444_3333}}, {4{64'h3333_4444_5555_6666}}, 64'd0, 0);
     peer(RACE_E, 48'h0200_0000_0088, 32'hC0A8_0158, 16'd51828, 32'h5EED_0088, 32'hAABB_0008,
          {4{64'h8877_6655_4433_2211}}, {4{64'h1122_3344_5566_7788}}, 64'd100, RACE_E);
 

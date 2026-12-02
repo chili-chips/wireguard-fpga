@@ -102,6 +102,25 @@ int net_subnet_bcast(const net_config_t* config, uint32_t ip) {
 
 uint32_t net_wg_ip(const net_config_t* config) { return net_port_ip(config, config->wg_ifc); }
 
+void net_config_defaults(net_config_t* config) {
+   // eth1 192.168.1.98/24, WireGuard on it; eth2 to eth4 without an address
+   static const net_config_t def = {
+      {{{192, 168, 1, 98}, {255, 255, 255, 0}}}, {0xCC, 0xBA, 0xCA, 0xCA, 0x00, 0x01},
+      DPE_ADDR_ETH_1, 0};
+   static const uint8_t no_mac[6] = {0};
+   if (memcmp(config->mac, no_mac, 6) == 0) {  // not set: the defaults
+      uint16_t port = config->wg_port;
+      *config = def;
+      config->wg_port = port;
+   }
+   if (config->wg_port == 0) config->wg_port = 51820;
+}
+
+uint8_t net_route_unnumbered(const net_config_t* config, uint8_t dst, int encrypt, uint32_t gw,
+                             int valid) {
+   return (valid && !encrypt && gw != 0 && is_port(dst) && net_port_ip(config, dst) == 0) ? dst : 0;
+}
+
 /**********************************************************************
  * The neighbor table (#82): learn, ask, age
  **********************************************************************/
@@ -170,6 +189,7 @@ static void arp_request(const net_config_t* config, eth_raw_packet_t* tx, uint32
    tx->dst          = port;
    tx->bypass_all   = 1;
    tx->bypass_stage = 0;
+   tx->tid          = 0;
    tx->len          = 60;  // 42 and the Ethernet padding
 }
 
@@ -218,8 +238,9 @@ uint8_t net_nbr_miss(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t*
    if (n->valid != NET_NBR_INVALID && n->ip == nh) return 1;  // learnt or asked for meanwhile
    // a request, unless nh is off its port's subnet (or the port has no
    // address: counted, nobody to ask) or the request budget is spent
-   uint8_t asked = 0;
-   if (!net_on_link(config, port, nh)) {
+   uint8_t asked   = 0;
+   int     on_link = net_on_link(config, port, nh);
+   if (!on_link) {
       c->no_link++;
    } else {
       asked = nbr_ask(config, c, n, tx, nh, port, now, NET_NBR_REQ_MS);
@@ -227,9 +248,12 @@ uint8_t net_nbr_miss(net_config_t* config, net_arp_cache_t* c, eth_raw_packet_t*
    // asked or not, the entry pending when it holds no neighbor in use: the
    // data plane drops the next frames to nh for NET_NBR_PEND_MS instead of
    // sending them here. Another neighbor in use in the entry: they keep
-   // coming (#94)
-   if (!nbr_fresh(n, now) && bucket_take(&c->wr, now, NET_NBR_WR_MS, NET_NBR_WR_BURST) &&
-       net_hw_nbr_write(e, nh, n->mac, NET_NBR_PENDING) == 0) {
+   // coming (#94), each counted in held (#98; one off its port's subnet only
+   // in no_link)
+   if (nbr_fresh(n, now)) {
+      if (on_link) c->held++;
+   } else if (bucket_take(&c->wr, now, NET_NBR_WR_MS, NET_NBR_WR_BURST) &&
+              net_hw_nbr_write(e, nh, n->mac, NET_NBR_PENDING) == 0) {
       n->ip     = nh;
       n->port   = port;  // the route's (show neighbors)
       n->valid  = NET_NBR_PENDING;
@@ -454,6 +478,8 @@ uint8_t net_process_arp (net_config_t*     config,
       // Assemble ARP reply
       tx_packet->dst = port;
       tx_packet->bypass_all = 1;
+      tx_packet->bypass_stage = 0;
+      tx_packet->tid = 0;
       tx_packet->len = 42;
       memcpy(tx_hdr_eth->dst_mac, rx_hdr_arp->sha, 6);
       net_port_mac(config, port, tx_hdr_eth->src_mac);
@@ -477,90 +503,89 @@ uint8_t net_process_arp (net_config_t*     config,
 }
 
 /**********************************************************************
- * Function:    net_process_icmp()
- *
- * Description: Executes Internet Control Message Protocol by:
- *               - processing ICMP Echo, and generating Echo reply
- * Returns:     1 if ICMP Echo reply is generated, 0 otherwise
+ * ICMP echo: answered from the address asked, out of the port it came in
+ * on; through the tunnel (#97), back into it to the same peer
  **********************************************************************/
-uint8_t net_process_icmp (net_config_t*     config,
-                          eth_raw_packet_t* rx_packet,
-                          eth_raw_packet_t* tx_packet) {
-   // Get Ethernet, IPv4 and ICMP headers to RX and TX packets
-   net_hdr_eth_t* rx_hdr_eth = (net_hdr_eth_t*)(rx_packet->payload);
-   net_hdr_ipv4_t* rx_hdr_ipv4 = (net_hdr_ipv4_t*)(rx_packet->payload + sizeof(net_hdr_eth_t));
-   net_hdr_icmp_t* rx_hdr_icmp = (net_hdr_icmp_t*)(rx_packet->payload + sizeof(net_hdr_eth_t) + sizeof(net_hdr_ipv4_t));
-   net_hdr_eth_t* tx_hdr_eth = (net_hdr_eth_t*)(tx_packet->payload);
-   net_hdr_ipv4_t* tx_hdr_ipv4 = (net_hdr_ipv4_t*)(tx_packet->payload + sizeof(net_hdr_eth_t));
-   net_hdr_icmp_t* tx_hdr_icmp = (net_hdr_icmp_t*)(tx_packet->payload + sizeof(net_hdr_eth_t) + sizeof(net_hdr_ipv4_t));
-   uint16_t checksum;
-   // Drop what the reply below cannot handle: IPv4 options (IHL > 5), a frame
-   // shorter than its headers, or an IPv4 length beyond the frame. The ICMP
-   // length comes from the IPv4 total length, not the frame (which can carry
-   // Ethernet padding)
-   uint32_t ip_len = ((uint32_t)rx_hdr_ipv4->tot_len[0] << 8) | rx_hdr_ipv4->tot_len[1];
-   if (rx_hdr_ipv4->ihl != 5 || rx_packet->len < 42 ||
-       ip_len < 28 || ip_len > rx_packet->len - 14) {
-      return 0;
-   }
-   // ... a bad IPv4 header checksum, or a fragment (MF or a fragment offset;
-   // DF is fine): the echo needs the whole datagram
-   const uint8_t *ip_hdr = (const uint8_t *)rx_hdr_ipv4;
-   if (net_calculate_checksum((uint8_t *)ip_hdr, 20) != 0 ||
-       (ip_hdr[6] & 0x3F) != 0 || ip_hdr[7] != 0) {
-      return 0;
-   }
-   // Check if targeted to one of our addresses (any port's: the data plane
-   // hands a packet to one of them to the CPU, whatever port it came in on),
-   // and from a port: answered from that address, out of that port
-   if (!net_our_ip(config, net_ip_word(rx_hdr_ipv4->daddr)) ||
-       !is_port(rx_packet->src)) {
-      return 0;
-   }
-   // Check if type is Echo request
-   if (rx_hdr_icmp->type == 0x08 && rx_hdr_icmp->code == 0x00) {
-      // Assemble ICMP Echo reply
-      tx_packet->dst = rx_packet->src;
-      tx_packet->bypass_all = 1;
-      tx_packet->len = 14 + ip_len;
-      memcpy(tx_hdr_eth->dst_mac, rx_hdr_eth->src_mac, 6);
-      net_port_mac(config, rx_packet->src, tx_hdr_eth->src_mac);
-      tx_hdr_eth->ethertype[0] = 0x08;
-      tx_hdr_eth->ethertype[1] = 0x00;
-      tx_hdr_ipv4->ihl = 5;
-      tx_hdr_ipv4->version = 4;
-      tx_hdr_ipv4->tos = 0x00;
-      tx_hdr_ipv4->tot_len[0] = rx_hdr_ipv4->tot_len[0];
-      tx_hdr_ipv4->tot_len[1] = rx_hdr_ipv4->tot_len[1];
-      tx_hdr_ipv4->id[0] = 0x00;
-      tx_hdr_ipv4->id[1] = 0x00;
-      tx_hdr_ipv4->frag_off = 0;
-      tx_hdr_ipv4->ttl = 0xFF;
-      tx_hdr_ipv4->protocol = 1;
-      tx_hdr_ipv4->check[0] = 0x00;
-      tx_hdr_ipv4->check[1] = 0x00;
-      memcpy(tx_hdr_ipv4->saddr, rx_hdr_ipv4->daddr, 4);
-      memcpy(tx_hdr_ipv4->daddr, rx_hdr_ipv4->saddr, 4);
-      checksum = net_calculate_checksum((uint8_t*)(tx_packet->payload + sizeof(net_hdr_eth_t)), 20);
-      tx_hdr_ipv4->check[0] = (checksum >> 8) & 0xFF;
-      tx_hdr_ipv4->check[1] = checksum & 0xFF;
-      tx_hdr_icmp->type = 0x00;
-      tx_hdr_icmp->code = 0x00;
-      tx_hdr_icmp->checksum[0] = 0x00;
-      tx_hdr_icmp->checksum[1] = 0x00;
-      tx_hdr_icmp->id[0] = rx_hdr_icmp->id[0];
-      tx_hdr_icmp->id[1] = rx_hdr_icmp->id[1];
-      tx_hdr_icmp->sequence[0] = rx_hdr_icmp->sequence[0];
-      tx_hdr_icmp->sequence[1] = rx_hdr_icmp->sequence[1];
-      memcpy(tx_packet->payload + sizeof(net_hdr_eth_t) + sizeof(net_hdr_ipv4_t) + sizeof(net_hdr_icmp_t),
-             rx_packet->payload + sizeof(net_hdr_eth_t) + sizeof(net_hdr_ipv4_t) + sizeof(net_hdr_icmp_t), ip_len - 28);
-      checksum = net_calculate_checksum((uint8_t*)tx_hdr_icmp, ip_len - 20);
-      tx_hdr_icmp->checksum[0] = (checksum >> 8) & 0xFF;
-      tx_hdr_icmp->checksum[1] = checksum & 0xFF;
-      return 1;
-   } else {
-      return 0;
-   }
+
+// rx an ICMP echo request to one of our addresses, from a port: its echo
+// reply into tx's payload (Ethernet: to its sender's MAC, from the port's;
+// IPv4: from the address asked), its IPv4 total length back; else 0 and tx
+// untouched. What the reply cannot handle is not answered: IPv4 options (IHL
+// > 5), a frame shorter than its headers, an IPv4 length beyond the frame (the
+// ICMP length comes from the IPv4 total length, not the frame, which can carry
+// Ethernet padding), a bad IPv4 header checksum, a fragment (MF or a fragment
+// offset; DF is fine: the echo needs the whole datagram)
+static uint32_t icmp_echo(const net_config_t* config, const eth_raw_packet_t* rx,
+                          eth_raw_packet_t* tx) {
+   const uint8_t *f = rx->payload, *ip = f + 14, *icmp = ip + 20;
+   uint8_t       *t = tx->payload, *tip = t + 14, *ticmp = tip + 20;
+   uint32_t ip_len = ((uint32_t)ip[2] << 8) | ip[3];
+   if (rx->len < 42 || ip[0] != 0x45 || ip_len < 28 || ip_len > rx->len - 14) return 0;
+   if (net_calculate_checksum(ip, 20) != 0 || (ip[6] & 0x3F) != 0 || ip[7] != 0) return 0;
+   // to one of our addresses (any port's: the data plane hands a packet to
+   // one of them to the CPU, whatever port it came in on), from a port
+   if (ip[9] != 1 || !net_our_ip(config, net_ip_word(ip + 16)) || !is_port(rx->src)) return 0;
+   if (icmp[0] != 8 || icmp[1] != 0) return 0;  // an echo request
+   memcpy(t, f + 6, 6);
+   net_port_mac(config, rx->src, t + 6);
+   t[12] = 0x08;
+   t[13] = 0x00;
+   memset(tip, 0, 20);
+   tip[0] = 0x45;
+   tip[2] = ip[2];  // the same total length
+   tip[3] = ip[3];
+   tip[8] = 0xFF;  // TTL
+   tip[9] = 1;     // ICMP
+   memcpy(tip + 12, ip + 16, 4);  // from the address asked, to its sender
+   memcpy(tip + 16, ip + 12, 4);
+   uint16_t c = net_calculate_checksum(tip, 20);
+   tip[10] = (uint8_t)(c >> 8);
+   tip[11] = (uint8_t)c;
+   // type 0 (echo reply), code 0; its identifier, sequence and data
+   ticmp[0] = 0;
+   ticmp[1] = 0;
+   ticmp[2] = 0;
+   ticmp[3] = 0;
+   memcpy(ticmp + 4, icmp + 4, ip_len - 24);  // rx and tx: two buffers
+   c = net_calculate_checksum(ticmp, ip_len - 20);
+   ticmp[2] = (uint8_t)(c >> 8);
+   ticmp[3] = (uint8_t)c;
+   return ip_len;
+}
+
+uint8_t net_process_icmp(net_config_t* config, eth_raw_packet_t* rx_packet,
+                         eth_raw_packet_t* tx_packet) {
+   // decrypted (tid set, #97): never answered in the clear (net_tunnel_echo)
+   if (rx_packet->tid != 0 && !rx_packet->bypass_all) return 0;
+   uint32_t ip_len = icmp_echo(config, rx_packet, tx_packet);
+   if (ip_len == 0) return 0;
+   tx_packet->dst          = rx_packet->src;
+   tx_packet->bypass_all   = 1;
+   tx_packet->bypass_stage = 0;
+   tx_packet->tid          = 0;
+   tx_packet->len          = 14 + ip_len;
+   return 1;
+}
+
+uint8_t net_tunnel_echo(net_config_t* config, eth_raw_packet_t* rx_packet,
+                        eth_raw_packet_t* tx_packet) {
+   // decrypted for us: not bypass_all, not encrypted (bypass_stage set), its
+   // peer's tag (a cryptokey entry, 1 to 63) in tid
+   uint8_t peer = rx_packet->tid;
+   if (peer == 0 || peer >= 64 || rx_packet->bypass_all || !rx_packet->bypass_stage) return 0;
+   uint32_t ip_len = icmp_echo(config, rx_packet, tx_packet);
+   if (ip_len == 0) return 0;
+   // into the data plane (not bypass_all), pinned to that peer: the egress
+   // lookup sends it on only through an encrypt route to it, else drops it.
+   // It skips the disassembler and the decryptor (bypass_stage); the route
+   // picks the port, the encryptor the outer headers
+   tx_packet->dst          = DPE_ADDR_CPU;
+   tx_packet->bypass_all   = 0;
+   tx_packet->bypass_stage = 1;
+   tx_packet->tid          = peer;
+   tx_packet->len          = 14 + ip_len < 60 ? 60 : 14 + ip_len;
+   if (tx_packet->len > 14 + ip_len) memset(tx_packet->payload + 14 + ip_len, 0, tx_packet->len - 14 - ip_len);
+   return 1;
 }
 
 /**********************************************************************
@@ -625,6 +650,7 @@ uint8_t net_ttl_exceeded(net_config_t* config, net_icmp_te_t* te, eth_raw_packet
    tx->dst          = rx->src;
    tx->bypass_all   = 1;
    tx->bypass_stage = 0;
+   tx->tid          = 0;
    tx->len          = 14 + len < 60 ? 60 : 14 + len;
    te->sent++;
    return 2;

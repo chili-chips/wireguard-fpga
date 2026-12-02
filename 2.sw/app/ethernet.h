@@ -19,6 +19,12 @@ typedef struct {
    uint8_t  src;
    uint8_t  bypass_stage;
    uint8_t  bypass_all;
+   // tid (#97). In: on a frame neither bypass_all nor encrypted (bypass_stage
+   // set), the peer tag (cryptokey entry, 1 to 63) of a frame that came
+   // through the tunnel, decrypted (an ICMP echo request to us, or a next
+   // hop without a MAC); else 0. Out: 0, or the peer tag a
+   // frame (not bypass_all) may leave by only, encrypted (an echo reply)
+   uint8_t  tid;
    uint32_t len;
    uint8_t  payload[ETH_MAX_FRAME_LENGTH];
 } eth_raw_packet_t;

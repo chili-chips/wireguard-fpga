@@ -81,6 +81,10 @@ Local: IPv4 to this device's own address (US, eth1's) goes to the CPU:
   lanus    LAN to 192.168.1.98: to the CPU (route 3 would send it to eth2)
   decus    from peer 1, its source, to 192.168.1.98: dropped (own: the device
            serves nothing through the tunnel)
+  decping  from peer 1, its source, an ICMP echo request to 192.168.1.98 (#97):
+           to the CPU decrypted (the outer Ethernet header, the inner
+           packet as it came, TTL kept), tid 1: its peer, for the reply
+  decpong  the same as an echo reply (type 0): dropped (own)
 TTL (#93): every frame in carries a right IPv4 header checksum (readdr), and
 every one routed on (out of one Ethernet port, or encrypted) leaves with its
 TTL 1 lower and the checksum computed again here in full (ttl_dec): plain,
@@ -105,6 +109,10 @@ not:
            (from the RACE_AT-th one on): the first ones out are encrypted
            under entry 8's whole key at its counters, then none (dropped,
            tx_nosession). The checker takes any such prefix
+Entry 0 (#97): made valid over the CSR with a local_id, keys and a route
+(10.6/16) to it; never a peer:
+  entry0   WireGuard to its receiver index: dropped (no index matches)
+  entry0tx LAN plaintext routed to it: dropped (tx_nosession)
 tb.sv counts the drop pulses (sys_drops.txt): l2 pending src own ttl
 tx_nosession rx_nosession (zerokey's frames: rx_nosession).
 Exit 0 when the output is as it should be."""
@@ -134,6 +142,10 @@ def key(hex64):  # tb.sv's 256-bit key: the core takes byte 0 from [7:0]
 
 US = dict(mac=bytes.fromhex('CCBACACA0001'), ip=ip(192, 168, 1, 98), port=51820)
 PEERS = {  # the cryptokey table entries (tb.sv)
+    # entry 0, a whole session written over the CSR: never a peer (#97)
+    0: dict(mac=bytes.fromhex('020000000066'), ip=ip(192, 168, 1, 102), port=51826,
+            local_id=0x5EED0080, remote_id=0xAABB0000, send_cnt=0,
+            enc=key('6666555544443333' * 4), dec=key('3333444455556666' * 4)),
     1: dict(mac=bytes.fromhex('020000000099'), ip=ip(192, 168, 1, 99), port=51821,
             local_id=0x5EED0041, remote_id=0xAABBCCDD, send_cnt=0xFFFFFFFE,
             enc=key('0123456789ABCDEF' * 4), dec=key('FEDCBA9876543210' * 4)),
@@ -176,6 +188,7 @@ NET = {1: ip(10, 1, 0, 5), 2: ip(10, 2, 0, 7)}  # in each peer's network
 NOKEY_NET = ip(10, 3, 0, 9)  # routed to entry 3, no session (tb.sv NOKEY_E)
 HALFKEY_NET = ip(10, 4, 0, 9)  # routed to entry 7, half written, invalid
 RACE_NET = ip(10, 5, 0, 9)  # routed to entry 8, cleared under the frames
+E0_NET = ip(10, 6, 0, 9)  # routed to entry 0 (never a peer)
 RACE_FRAMES = 8  # tb.sv: the clear starts as the RACE_AT-th (3rd) comes in
 
 
@@ -189,6 +202,13 @@ def readdr(frame, src, dst, ttl=None):  # another IPv4 source, destination (and 
     f[26:30], f[30:34] = src, dst
     if ttl is not None:
         f[22] = ttl
+    ipv4_fix(f)
+    return bytes(f)
+
+
+def icmp(frame, itype):  # an ICMP message of type itype (code 0), not a fragment
+    f = bytearray(frame)
+    f[20:22], f[23], f[34], f[35] = bytes([0x40, 0]), 1, itype, 0  # DF, ICMP
     ipv4_fix(f)
     return bytes(f)
 
@@ -453,8 +473,9 @@ def scenario(plain_path):
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
             cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
 
-    # Local (review of #82): IPv4 to one of this device's own addresses
-    for kind in ('lanus', 'decus', 'plain'):
+    # Local (review of #82): IPv4 to one of this device's own addresses; a
+    # ping through the tunnel (#97) to the CPU with its peer, decrypted
+    for kind in ('lanus', 'decus', 'decping', 'decpong', 'plain'):
         f = pick()
         if kind == 'lanus':
             fi = at_port(readdr(f, LAN, US['ip']))
@@ -463,6 +484,14 @@ def scenario(plain_path):
             fi = at_port(wg_in(readdr(f, NET[1], US['ip']), from_peer(1, ctr=rcv(1))))
             EGRESS_DROPS['own'] += 1
             cases.append((fi, None, 0, 0))
+        elif kind in ('decping', 'decpong'):
+            inner = icmp(readdr(f, NET[1], US['ip']), 8 if kind == 'decping' else 0)
+            fi = at_port(wg_in(inner, from_peer(1, ctr=rcv(1))))
+            if kind == 'decping':
+                cases.append((fi, fi[:14] + wg.ip_packet(inner), CPU, 0, 1))
+            else:
+                EGRESS_DROPS['own'] += 1
+                cases.append((fi, None, 0, 0))
         else:
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
             cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
@@ -499,6 +528,18 @@ def scenario(plain_path):
         elif kind == 'halfwg':
             cases.append((at_port(wg_in(readdr(f, HALFKEY_NET, LAN), from_peer(7, ctr=rcv(7)))),
                           None, 0, 0))
+        else:
+            fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
+            cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))
+
+    # Entry 0 (#97): valid, keyed, routed to: nothing through it either way
+    for kind in ('entry0', 'entry0tx', 'plain'):
+        f = pick()
+        if kind == 'entry0':
+            cases.append((at_port(wg_in(readdr(f, NET[1], LAN), from_peer(0, ctr=rcv(0)))), None, 0, 0))
+        elif kind == 'entry0tx':
+            EGRESS_DROPS['tx_nosession'] += 1
+            cases.append((at_port(readdr(f, LAN, E0_NET)), None, 0, 0))
         else:
             fi = at_port(readdr(f, LAN, ip(172, 16, 5, 5)))
             cases.append((fi, to_nbr(ttl_dec(fi), ETH_3), ETH_3, 0))

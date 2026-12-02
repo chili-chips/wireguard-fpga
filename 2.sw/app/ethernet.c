@@ -59,6 +59,7 @@ uint32_t eth_send_packet (eth_raw_packet_t* packet) {
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_SRC, packet->src);
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_STAGE, packet->bypass_stage);
       CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_ALL, packet->bypass_all);
+      CSR_RMW(cpu_fifo.rx.control, CSR__CPU_FIFO__RX__CONTROL__TID, packet->tid);
 
       while (1) {
          CSR_REG32(cpu_fifo.rx.data_31_0) = *((uint32_t*)(packet->payload + i));
@@ -98,8 +99,15 @@ uint32_t eth_receive_packet (eth_raw_packet_t* packet) {
    packet->dst = 0;
    packet->bypass_stage = 0;
    packet->bypass_all = 0;
+   packet->tid = 0;
    if (CSR_GET(cpu_fifo.tx.status, CSR__CPU_FIFO__TX__STATUS__TVALID)) {
-      packet->src = CSR_GET(cpu_fifo.tx.control, CSR__CPU_FIFO__TX__CONTROL__TUSER_SRC);
+      // the frame's tuser and tid, with its first beat (#97: a decrypted
+      // echo request is known by its tid)
+      uint32_t ctl = CSR_REG32(cpu_fifo.tx.control);
+      packet->src          = (uint8_t)RDL_FIELD(ctl, CSR__CPU_FIFO__TX__CONTROL__TUSER_SRC);
+      packet->bypass_stage = (uint8_t)RDL_FIELD(ctl, CSR__CPU_FIFO__TX__CONTROL__TUSER_BYPASS_STAGE);
+      packet->bypass_all   = (uint8_t)RDL_FIELD(ctl, CSR__CPU_FIFO__TX__CONTROL__TUSER_BYPASS_ALL);
+      packet->tid          = (uint8_t)RDL_FIELD(ctl, CSR__CPU_FIFO__TX__CONTROL__TID);
       while (1) {
          if (len <= ETH_MAX_FRAME_LENGTH - 16) {
             *((uint32_t*)(packet->payload + len)) = CSR_REG32(cpu_fifo.tx.data_31_0);

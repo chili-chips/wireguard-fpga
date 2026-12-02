@@ -95,6 +95,8 @@ typedef struct {
     int      skipped;     // ... peers or routes not applied (an encrypt route of a peer
                           //     not applied: a drop route); the configuration then unsaved
     int      nodrain;     // ... the data plane did not drain for the routes (written all the same)
+    uint64_t unnumbered;  // ... routes skipped (bit r: route r, in skipped too): to a gateway
+                          //     out of a port without an address (#96, net_route_unnumbered)
     int      saved;       // a save of this boot's worked: the newest copy is what it wrote
     int      unsaved;     // the running configuration changed since (cfg_changed)
     int      key_saved;   // our key pair is the one saved (wg show)
@@ -130,8 +132,9 @@ void cfg_hw_routes_end(void);  // PAUSE off
 // are read and the newest valid one applied: the identity (no X25519),
 // the peers at their numbers, the network into *net (left as it was when
 // not valid: init_network's defaults), and the routes: all 64 invalid,
-// then the saved ones, all under one pause. No valid copy: nothing
-// changes (the routes stay).
+// then the saved ones, all under one pause; one to a gateway out of a port
+// without an address in the network the boot runs is skipped (#96:
+// unnumbered). No valid copy: nothing changes (the routes stay).
 // The state (cfg_state) says what happened
 void cfg_boot(net_config_t *net);
 const cfg_state_t *cfg_state(void);

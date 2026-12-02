@@ -40,8 +40,10 @@
 //   DPE multiplexer: round robin over the input ports (from_port, indexed
 //   by source address: CPU, then Ethernet 1 to 4), a whole packet at a time.
 //   A port is visited (R) and, when it has a beat, its packet is sent (S)
-//   to its tlast. tuser.src is the port's address. pause: stop between
-//   packets; idle: stopped, and the output holds nothing
+//   to its tlast. tuser.src is the port's address. tid is the CPU's own
+//   (#97: 0, or the peer an echo reply may leave by only), 0 from an
+//   Ethernet port. pause: stop between packets; idle: stopped, and the
+//   output holds nothing
 //==========================================================================
 
 module dpe_mux
@@ -74,6 +76,10 @@ module dpe_mux
     assign in_user[p]          = from_port[p].tuser;
     assign from_port[p].tready = in_ready[p];
   end
+
+  // the CPU's tid (port 0); an Ethernet port's frame gets none
+  dpe_peer_idx_t cpu_tid;
+  assign cpu_tid = from_port[0].tid;
 
   typedef enum logic [1:0] {
     IDLE,
@@ -174,6 +180,7 @@ module dpe_mux
       to_dpe_sbuff.tkeep     = in_keep[port];
       to_dpe_sbuff.tuser     = in_user[port];
       to_dpe_sbuff.tuser.src = dpe_addr_t'(port);
+      to_dpe_sbuff.tid       = (port == '0) ? cpu_tid : '0;
       in_ready[port]         = to_dpe_sbuff.tready;
     end
   end

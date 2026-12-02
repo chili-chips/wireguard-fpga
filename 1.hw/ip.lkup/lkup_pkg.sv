@@ -81,10 +81,12 @@ package lkup_pkg;
   // a clock's pulse each
   typedef struct packed {
     logic ttl;      // [4]   TTL 0 or 1 to be routed on: decrypted, or over the CPU's rate
-    logic own;      // [3]   decrypted, to one of this device's own addresses
+    logic own;      // [3]   decrypted, to one of this device's own addresses (but an echo
+                    //       request within its rate, #97)
     logic l2;       // [2]   to another host's MAC (or decrypted: a group or foreign one)
     logic pending;  // [1]   to a pending next hop
-    logic src;      // [0]   decrypted, an inner source its peer may not use, or not IPv4
+    logic src;      // [0]   decrypted, an inner source its peer may not use, or not IPv4;
+                    //       the CPU's for one peer (tid, #97), its route not to that peer
   } drop_t;
 
   // and the switch's: the egress lookup's, and the frames the encryptor and
@@ -100,8 +102,16 @@ package lkup_pkg;
   // tokens, one more every TTL_RATE_CLKS clocks (1 ms of soc_pkg's
   // PERIOD_PS clock: 1000 a second); a frame over it is dropped (drop_t.ttl).
   // lkup_egress's TTL_TOKEN_CLKS and TTL_BURST, which a bench may lower
-  localparam int TTL_RATE_CLKS  = 1_000_000_000 / PERIOD_PS;
-  localparam int TTL_RATE_BURST = 16;
+  localparam int TTL_RATE_CLKS   = 1_000_000_000 / PERIOD_PS;
+  localparam int TTL_RATE_BURST  = 16;
+
+  // An ICMP echo request to one of this device's addresses that came
+  // through the tunnel goes to the CPU decrypted (#97: the only decrypted
+  // frame that does; tid its peer, for the encrypted reply) at most at this
+  // rate, a bucket of its own; over it the frame is dropped (drop_t.own).
+  // lkup_egress's ECHO_TOKEN_CLKS and ECHO_BURST
+  localparam int ECHO_RATE_CLKS  = 1_000_000_000 / PERIOD_PS;
+  localparam int ECHO_RATE_BURST = 16;
 
   typedef csr__cryptokey_table__external__out_t ck_cfg_t;
   typedef csr__cryptokey_table__external__in_t ck_sta_t;

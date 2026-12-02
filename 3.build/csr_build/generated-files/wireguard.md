@@ -182,6 +182,7 @@ No supported members.
 | 5:3 |     tuser_src    |  rw  | 0x0 |  csr.cpu_fifo.rx.control.tuser_src[2:0]  |
 |  6  |tuser_bypass_stage|  rw  | 0x0 |csr.cpu_fifo.rx.control.tuser_bypass_stage|
 |  7  | tuser_bypass_all |  rw  | 0x0 | csr.cpu_fifo.rx.control.tuser_bypass_all |
+| 13:8|        tid       |  rw  | 0x0 |     csr.cpu_fifo.rx.control.tid[5:0]     |
 |  15 |       tlast      |  rw  | 0x0 |       csr.cpu_fifo.rx.control.tlast      |
 |31:16|       tkeep      |  rw  | 0x0 |    csr.cpu_fifo.rx.control.tkeep[15:0]   |
 
@@ -200,6 +201,10 @@ No supported members.
 #### tuser_bypass_all field
 
 <p>DPE is bypassed when active</p>
+
+#### tid field
+
+<p>TID: 0, or the peer tag (cryptokey entry 1 - 63) a frame not bypass_all may leave by only: the egress lookup sends it on only through an encrypt route to that peer, else drops it (#97: an echo reply into the tunnel)</p>
 
 #### tlast field
 
@@ -337,6 +342,7 @@ No supported members.
 | 5:3 |     tuser_src    |   r  | 0x0 |  csr.cpu_fifo.tx.control.tuser_src[2:0]  |
 |  6  |tuser_bypass_stage|   r  | 0x0 |csr.cpu_fifo.tx.control.tuser_bypass_stage|
 |  7  | tuser_bypass_all |   r  | 0x0 | csr.cpu_fifo.tx.control.tuser_bypass_all |
+| 13:8|        tid       |   r  | 0x0 |     csr.cpu_fifo.tx.control.tid[5:0]     |
 |  15 |       tlast      |   r  | 0x0 |       csr.cpu_fifo.tx.control.tlast      |
 |31:16|       tkeep      |   r  | 0x0 |    csr.cpu_fifo.tx.control.tkeep[15:0]   |
 
@@ -355,6 +361,10 @@ No supported members.
 #### tuser_bypass_all field
 
 <p>If active, DPE was bypassed</p>
+
+#### tid field
+
+<p>TID: on a frame neither bypass_all nor encrypted (bypass_stage set), the peer tag (cryptokey entry 1 - 63) it was decrypted for (#97): an ICMP echo request to one of our addresses through the tunnel, or a frame whose next hop has no MAC; 0 on every other such frame (entry 0 is never a peer)</p>
 
 #### tlast field
 

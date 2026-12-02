@@ -60,7 +60,8 @@
 //      or (gateway 0) its IPv4 destination: the neighbor table (CSR, filled
 //      by the CPU from ARP) gives it, the port's own MAC (csr.ethernet) is
 //      the source. No entry for the next hop: the frame goes to the CPU as
-//      it is, which asks for the MAC (ARP) and marks the entry pending;
+//      it is (a decrypted one with tid its peer, 9), which asks for the
+//      MAC (ARP) and marks the entry pending;
 //      frames to a pending next hop are dropped here until the CPU writes
 //      its MAC or gives up.
 //
@@ -71,14 +72,14 @@
 //      is dropped too (never to the CPU in the clear, past its source check).
 //
 //   6. Drops: a pulse on drop for each frame dropped, by reason (csr.dpe_drops
-//      counts them): ingress (l2), a pending next hop, a source check, a
-//      decrypted frame for this device (own), TTL (ttl).
+//      counts them): ingress (l2), a pending next hop, a source check (also
+//      the CPU's frame for one peer whose route is not to it), a decrypted
+//      frame for this device (own), TTL (ttl).
 //
 //   7. Local: IPv4 to one of the ports' own addresses (port_ip, csr.eth_ip)
 //      goes to the CPU, whatever the routes say (a default route through a
 //      gateway would send it back out). Decrypted, it is dropped past its
-//      source check: the device serves nothing through the tunnel, and the
-//      CPU's answer would leave in the clear.
+//      source check (own), but for an ICMP echo request (9).
 //
 //   8. TTL (#93): IPv4 routed on, out of one Ethernet port or into the
 //      tunnel, leaves with its TTL 1 lower and its header checksum updated
@@ -96,6 +97,22 @@
 //      ports, and what the CPU sends (src CPU: its own TTL). IPv4 means
 //      EtherType IPv4, version 4 and IHL 5 or more: anything else takes the
 //      default route (the CPU drops it), decrypted it is dropped (src).
+//
+//   9. Pings through the tunnel (#97): a decrypted ICMP echo request to one
+//      of the ports' own addresses (IHL 5, not a fragment, ICMP type 8 code
+//      0) goes past its source check to the CPU with tid = its peer (the
+//      entry's peer tag), at most at the rate of a token bucket of its own
+//      (ECHO_BURST, one more every ECHO_TOKEN_CLKS), over it dropped (own).
+//      Every decrypted frame the CPU gets carries its peer in tid: this
+//      one, and one whose next hop has no MAC yet (4: the CPU asks for it,
+//      and drops the frame). Every other plain frame leaves with tid 0, so
+//      the CPU knows a decrypted one by its tid. Tag 0 is no peer (entry 0
+//      never decrypts): a decrypted frame tagged 0 is dropped (src). The
+//      CPU's reply comes back with that tid (pinned): it goes on only
+//      through an encrypt route to that peer, checked in SRC as a decrypted
+//      frame's source is, else it is dropped (src): never out in the clear.
+//      A bypass_all frame of the CPU's with a tid is dropped (src): only a
+//      routed one may carry it.
 //==========================================================================
 
 
@@ -105,10 +122,13 @@ module lkup_egress
   import net_pkg::*;
   import lkup_pkg::*;
 #(
-    parameter int ENTRY_COUNT    = 64,
+    parameter int ENTRY_COUNT     = 64,
     // the rate of TTL-expired frames to the CPU (lkup_pkg; a bench sets less)
-    parameter int TTL_TOKEN_CLKS = TTL_RATE_CLKS,
-    parameter int TTL_BURST      = TTL_RATE_BURST
+    parameter int TTL_TOKEN_CLKS  = TTL_RATE_CLKS,
+    parameter int TTL_BURST       = TTL_RATE_BURST,
+    // and of decrypted echo requests to it (#97)
+    parameter int ECHO_TOKEN_CLKS = ECHO_RATE_CLKS,
+    parameter int ECHO_BURST      = ECHO_RATE_BURST
 ) (
     dpe_if.s_axis     inp,
     dpe_if.m_axis     outp,
@@ -367,6 +387,12 @@ module lkup_egress
   // one that peer may use
   logic          decrypted;
   dpe_peer_idx_t from_peer;
+  // pinned (#97): the CPU's frame (not bypass_all) for one peer, tid
+  // (from_peer): on only through an encrypt route to that peer
+  logic          pinned;
+  // an ICMP echo request after an IHL 5 header, not a fragment (from beats
+  // 0 to 2, #97)
+  logic          echo_req;
   logic          last_in;  // the frame's last beat is in the buffer
   // its Ethernet destination, for a frame in from an Ethernet port (l2_in;
   // a decrypted one keeps its outer header): a group address (broadcast,
@@ -407,29 +433,39 @@ module lkup_egress
   assign      in_ver_ihl = byte_at(inp.tdata, IPV4_VER_IHL_OFFSET);
   assign      in_ttl     = byte_at(inp.tdata, IPV4_TTL_OFFSET);
 
-  // The rate of TTL-expired frames to the CPU: a token bucket, TTL_BURST
-  // tokens at reset, one more every TTL_TOKEN_CLKS clocks up to TTL_BURST;
-  // each frame to the CPU takes one (ttl_take). None left: dropped
-  localparam int TTL_TICK_W = $clog2(TTL_TOKEN_CLKS);
-  localparam int TTL_TOK_W  = $clog2(TTL_BURST + 1);
-  if ((TTL_TOKEN_CLKS < 2) || (TTL_BURST < 1)) begin : g_ttl_param_check
-    $error("lkup_egress: TTL_TOKEN_CLKS must be 2 or more and TTL_BURST 1 or more");
-  end
-  logic [TTL_TICK_W-1:0] ttl_ticks;
-  logic [ TTL_TOK_W-1:0] ttl_tokens;
-  logic                  ttl_tick, ttl_have, ttl_take, ttl_refill;
-  assign                 ttl_tick   = ttl_ticks == TTL_TICK_W'(TTL_TOKEN_CLKS - 1);
-  assign                 ttl_have   = ttl_tokens != '0;
-  assign                 ttl_refill = ttl_tick & ((ttl_tokens != TTL_TOK_W'(TTL_BURST)) | ttl_take);
+  // The rates of frames to the CPU: a token bucket each, [BK_TTL] for the
+  // TTL-expired ones (TTL_*), [BK_ECHO] for the decrypted echo requests
+  // (ECHO_*, #97). BURST tokens at reset, one more every TOKEN_CLKS clocks up
+  // to BURST; each frame to the CPU takes one (bk_take). None left: dropped
+  localparam int BUCKETS = 2;
+  localparam int BK_TTL  = 0;
+  localparam int BK_ECHO = 1;
+  logic [BUCKETS-1:0] bk_have, bk_take;
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
-      ttl_ticks  <= '0;
-      ttl_tokens <= TTL_TOK_W'(TTL_BURST);
+  for (genvar b = 0; b < BUCKETS; b++) begin : g_bucket
+    localparam int TOKEN_CLKS = (b == BK_TTL) ? TTL_TOKEN_CLKS : ECHO_TOKEN_CLKS;
+    localparam int BURST      = (b == BK_TTL) ? TTL_BURST : ECHO_BURST;
+    localparam int TICK_W     = $clog2(TOKEN_CLKS);
+    localparam int TOK_W      = $clog2(BURST + 1);
+    if ((TOKEN_CLKS < 2) || (BURST < 1)) begin : g_param_check
+      $error("lkup_egress: *_TOKEN_CLKS must be 2 or more and *_BURST 1 or more");
     end
-    else begin
-      ttl_ticks  <= ttl_tick ? '0 : ttl_ticks + TTL_TICK_W'(1);
-      ttl_tokens <= ttl_tokens - TTL_TOK_W'(ttl_take) + TTL_TOK_W'(ttl_refill);
+    logic [TICK_W-1:0] ticks;
+    logic [ TOK_W-1:0] tokens;
+    logic              tick, refill;
+    assign             tick       = ticks == TICK_W'(TOKEN_CLKS - 1);
+    assign             refill     = tick & ((tokens != TOK_W'(BURST)) | bk_take[b]);
+    assign             bk_have[b] = tokens != '0;
+
+    always_ff @(posedge inp.clk) begin
+      if (inp.rst) begin
+        ticks  <= '0;
+        tokens <= TOK_W'(BURST);
+      end
+      else begin
+        ticks  <= tick ? '0 : ticks + TICK_W'(1);
+        tokens <= tokens - TOK_W'(bk_take[b]) + TOK_W'(refill);
+      end
     end
   end
 
@@ -526,12 +562,18 @@ module lkup_egress
     decided_next     = decided;
     flush_limit_next = flush_limit;
     drop_next        = '0;
-    ttl_take         = 1'b0;
+    bk_take          = '0;
 
     unique case (state)
       IDLE: begin
         if (in_hs) begin
-          if (inp.tuser.bypass_all) begin
+          // the CPU's bypass_all frame with a tid: dropped (#97: only a
+          // routed frame may carry one, pinned)
+          if (inp.tuser.bypass_all && inp.tuser.src == DPE_ADDR_CPU && inp.tid != '0) begin
+            state_next    = DROP;
+            drop_next.src = 1'b1;
+          end
+          else if (inp.tuser.bypass_all) begin
             decided_next = '{
                 peer_idx: inp.tid,
                 encrypt: ~inp.tuser.bypass_stage,
@@ -584,6 +626,16 @@ module lkup_egress
           state_next    = DROP;
           drop_next.src = 1'b1;
         end
+        // The CPU's frame for one peer (pinned, #97: an echo reply into the
+        // tunnel): its route checked in SRC; no IPv4 destination to route
+        // by, or to us: dropped, never out in the clear
+        else if (pinned && da_ok && ipv4 && !to_us) begin
+          state_next = SRC;
+        end
+        else if (pinned) begin
+          state_next    = DROP;
+          drop_next.src = 1'b1;
+        end
         // In from a port to a group address: to the CPU; to another host's
         // MAC: dropped
         else if (l2_in && l2_group) begin
@@ -599,9 +651,9 @@ module lkup_egress
         // tunnel too (as Linux checks the TTL before WireGuard)
         else if (ttl_route && ttl_le1) begin
           decided_next = ROUTE_DEFAULT;
-          if (ttl_have) begin
-            ttl_take   = 1'b1;
-            state_next = FLUSH;
+          if (bk_have[BK_TTL]) begin
+            bk_take[BK_TTL] = 1'b1;
+            state_next      = FLUSH;
           end
           else begin
             state_next    = DROP;
@@ -618,11 +670,22 @@ module lkup_egress
 
       // the inner source's route (src_peer, src_enc: looked up in COLLECT): through
       // the tunnel from that peer, or the packet goes (WireGuard's AllowedIPs)
-      // (and a next hop the CPU waits for: dropped)
+      // (and a next hop the CPU waits for: dropped). A pinned frame (the
+      // CPU's for one peer, #97): its destination's route (decided) through
+      // the tunnel to that peer, or it goes
       SRC: begin
-        if (!(src_enc && src_peer == from_peer)) begin
+        // (tag 0: no peer, #97; a pinned frame never has it)
+        if (from_peer == '0 || (pinned ? !(decided.encrypt && decided.peer_idx == from_peer) :
+                                         !(src_enc && src_peer == from_peer))) begin
           state_next    = DROP;
           drop_next.src = 1'b1;
+        end
+        // to us: an ICMP echo request goes to the CPU (#97) with its peer
+        // (tid) while its bucket has a token, anything else is dropped
+        else if (to_us && echo_req && bk_have[BK_ECHO]) begin
+          bk_take[BK_ECHO] = 1'b1;
+          decided_next     = '{peer_idx: from_peer, encrypt: 1'b0, dst: DPE_ADDR_CPU};
+          state_next       = FLUSH;
         end
         else if (to_us) begin
           state_next    = DROP;
@@ -706,6 +769,8 @@ module lkup_egress
       routed_on        <= 1'b0;
       decrypted        <= 1'b0;
       from_peer        <= '0;
+      pinned           <= 1'b0;
+      echo_req         <= 1'b0;
       last_in          <= 1'b0;
       nb_req           <= 1'b0;
       nh_ip            <= '0;
@@ -738,6 +803,13 @@ module lkup_egress
              & (in_ver_ihl[3:0] >= IPV4_IHL);
         decrypted <= ~inp.tuser.bypass_all & ~inp.tuser.bypass_stage;
         from_peer <= inp.tid;
+        // the CPU's, not bypass_all, not decrypted (bypass_stage set: it
+        // passed the decryptor), with a peer
+        pinned <= (inp.tuser.src == DPE_ADDR_CPU)
+               & ~inp.tuser.bypass_all
+               & inp.tuser.bypass_stage
+               & (inp.tid != '0);
+        echo_req <= in_ver_ihl[3:0] == IPV4_IHL;
         // frame bytes 0 to 5: the destination MAC (bit 0 of byte 0: a group)
         l2_in <= ~inp.tuser.bypass_all & one_port(inp.tuser.src);
         l2_group <= inp.tdata[0];
@@ -781,11 +853,20 @@ module lkup_egress
         end
         if (in_beat == TTL_BEAT) begin
           ttl_le1 <= ~|in_ttl[7:1];
+          // ICMP, not a fragment (MF and the fragment offset clear; DF is fine)
+          echo_req <= echo_req
+                   & (byte_at(inp.tdata, IPV4_PROTO_OFFSET) == IP_PROTO_ICMP)
+                   & ~|(be16(inp.tdata, IPV4_FRAG_OFFSET) & 16'h3FFF);
         end
         if (in_beat == DA_LO_BEAT) begin
           route_req_ip[15:0] <= be16(inp.tdata, IPV4_DST_OFFSET + 2);
-          da_ok              <= inp.tkeep[(IPV4_DST_OFFSET+3)%BEAT_BYTES];
-          to_us              <= is_ours(lookup_ip);  // the destination, as it comes in
+          da_ok <= inp.tkeep[(IPV4_DST_OFFSET+3)%BEAT_BYTES];
+          to_us <= is_ours(lookup_ip);  // the destination, as it comes in
+          // an echo request: type 8, code 0, both in the frame
+          echo_req <= echo_req
+                   & (byte_at(inp.tdata, ICMP_TYPE_OFFSET) == ICMP_ECHO_REQ)
+                   & (byte_at(inp.tdata, ICMP_CODE_OFFSET) == 8'd0)
+                   & inp.tkeep[ICMP_CODE_OFFSET%BEAT_BYTES];
         end
       end
 
@@ -870,7 +951,14 @@ module lkup_egress
           src: frame_src,
           dst: decided.dst
       };
-  assign outp.tid = decided.peer_idx;
+  // tid: the peer of a frame for the encryptor, a bypass_all frame's own,
+  // and the peer of a decrypted frame to the CPU (#97: the echo request, a
+  // next hop without a MAC; its dst the CPU, or broadcast, which has it);
+  // 0 on every other plain frame, so the CPU knows a decrypted one by it
+  logic  dec_cpu;
+  assign dec_cpu = decrypted & ((decided.dst == DPE_ADDR_CPU) | (decided.dst == DPE_ADDR_BCAST));
+  assign outp.tid = (frame_bypass_all | decided.encrypt) ? decided.peer_idx :
+                    dec_cpu ? from_peer : '0;
   assign idle = state == IDLE;
 
   // the drop pulses, a clock later (csr.dpe_drops: a counter's increment)

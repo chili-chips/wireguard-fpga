@@ -45,12 +45,15 @@ package net_pkg;
   localparam int ETH_TYPE_OFFSET = 12;  // 2 bytes, big-endian
   localparam int IPV4_VER_IHL_OFFSET = IPV4_OFFSET;  // version in [7:4]
   localparam int IPV4_TOTAL_LEN_OFFSET = IPV4_OFFSET + 2;  // 2 bytes, big-endian
+  localparam int IPV4_FRAG_OFFSET = IPV4_OFFSET + 6;  // 2 bytes: flags (MF 0x2000), offset
   localparam int IPV4_TTL_OFFSET = IPV4_OFFSET + 8;
   localparam int IPV4_PROTO_OFFSET = IPV4_OFFSET + 9;
   localparam int IPV4_CSUM_OFFSET = IPV4_OFFSET + 10;  // 2 bytes, big-endian
   localparam int IPV4_SRC_OFFSET = IPV4_OFFSET + 12;  // 4 bytes, big-endian
   localparam int IPV4_DST_OFFSET = IPV4_OFFSET + 16;  // 4 bytes, big-endian
   localparam int UDP_DST_PORT_OFFSET = UDP_OFFSET + 2;  // 2 bytes, big-endian
+  localparam int ICMP_TYPE_OFFSET = UDP_OFFSET;  // ICMP after an IHL 5 header: type,
+  localparam int ICMP_CODE_OFFSET = UDP_OFFSET + 1;  // code
   localparam int WG_TYPE_OFFSET = WG_OFFSET;  // 4 bytes, little-endian
   localparam int WG_RECEIVER_OFFSET = WG_OFFSET + 4;  // 4 bytes, little-endian
   localparam int WG_COUNTER_OFFSET = WG_OFFSET + 8;  // 8 bytes, little-endian
@@ -70,6 +73,8 @@ package net_pkg;
   localparam logic [15:0] ETHERTYPE_IPV4 = 16'h0800;
   localparam logic [ 3:0] IPV4_VERSION   = 4'd4;
   localparam logic [ 7:0] IP_PROTO_UDP   = 8'd17;
+  localparam logic [ 7:0] IP_PROTO_ICMP  = 8'd1;
+  localparam logic [ 7:0] ICMP_ECHO_REQ  = 8'd8;      // echo request: its type (code 0)
   localparam logic [31:0] WG_TYPE_DATA   = 32'd4;     // transport data message
   localparam logic [ 3:0] IPV4_IHL       = 4'd5;      // 5 words: no options
   localparam logic [ 7:0] IPV4_TTL       = 8'd64;

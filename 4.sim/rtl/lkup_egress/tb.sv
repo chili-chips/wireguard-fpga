@@ -44,8 +44,20 @@
 //      (the CPU), decrypted dropped (src). A second batch after a refill:
 //      one token. And ipv4_csum_ttl_dec against the full checksum on 1000
 //      random headers.
+//   7. Pings through the tunnel (#97): a decrypted ICMP echo request to one
+//      of our addresses, past its source check, goes to the CPU with tid =
+//      its peer while its bucket (ECHO_BURST 2 here) has a token, else it
+//      is dropped (own); an echo reply, a fragment, IHL 6 or a source of
+//      another peer's: dropped (own, src); one not to us is routed on. A
+//      plain echo to us goes to the CPU with tid 0, as does every plain
+//      frame. The CPU's frame for one peer (tid set): out encrypted through
+//      that peer's route; to another peer's route, a plain route, no route,
+//      to us, not IPv4: dropped (src). Every decrypted frame to the CPU
+//      carries its peer: a decrypted one whose next hop has no MAC too. A
+//      decrypted frame tagged 0 (no peer) is dropped (src), as is a CPU
+//      frame that is bypass_all with a tid.
 //   Every output beat is checked: tdata (kept bytes), tkeep, tlast, tuser,
-//   tid.
+//   tid (a plain frame's: 0, but the decrypted echo request's).
 //==========================================================================
 
 module tb;
@@ -55,12 +67,15 @@ module tb;
   import lkup_pkg::*;
 
   localparam int ENTRIES = 64;
-  localparam int MAX_FRAMES = 63;
-  localparam int PHASE1_FRAMES = 61;  // then, after a refill, the rest
+  localparam int MAX_FRAMES = 82;
+  localparam int PHASE1_FRAMES = MAX_FRAMES - 2;  // then, after a refill, the rest
+  localparam int REFILL0 = PHASE1_FRAMES;  // the two TTL frames after the refill
   localparam int TIMEOUT_CLKS = 20000;
   // the TTL token bucket: small, so that the bench runs it dry
   localparam int TOKEN_CLKS = 50_000;
   localparam int BURST = 3;
+  // and the echo requests' (#97)
+  localparam int ECHO_BURST = 2;
 
   logic clk, rst;
 
@@ -81,7 +96,8 @@ module tb;
   dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in  (.inp(from_src), .outp(to_dut));
   dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'h1D2C)) stall_out (.inp(from_dut), .outp(to_snk));
 
-  lkup_egress #(.ENTRY_COUNT(ENTRIES), .TTL_TOKEN_CLKS(TOKEN_CLKS), .TTL_BURST(BURST)) dut (
+  lkup_egress #(.ENTRY_COUNT(ENTRIES), .TTL_TOKEN_CLKS(TOKEN_CLKS), .TTL_BURST(BURST),
+                .ECHO_TOKEN_CLKS(TOKEN_CLKS), .ECHO_BURST(ECHO_BURST)) dut (
       .inp  (to_dut),
       .outp  (from_dut),
       .idle(dut_idle),
@@ -151,6 +167,10 @@ module tb;
     // directly connected: the next hop is the destination
     table_m[3]  = '{valid: 1, prefix: ip4(192, 168, 1, 0), mask: ip4(255, 255, 255, 0), peer_idx: 8'd7, encrypt: 0,
                     dst: DPE_ADDR_ETH_4, gateway: '0};
+    // 4: 172.31.255.4/32 encrypted to peer 0 (#97: no peer; a frame
+    // decrypted with tag 0 from it is dropped all the same)
+    table_m[4].peer_idx = '0;
+    table_m[4].encrypt  = 1'b1;
     // 0.0.0.0/16, unlike the defaults: a short frame (its address read as 0.0.x.x)
     // must not get it; other addresses can miss the table
     table_m[63] = '{valid: 1, prefix: '0, mask: ip4(255, 255, 0, 0), peer_idx: 8'h3F, encrypt: 1, dst: DPE_ADDR_ETH_4,
@@ -334,6 +354,13 @@ module tb;
   logic [7:0]  f_ttl   [MAX_FRAMES];
   logic        f_hc_set[MAX_FRAMES];
   logic [15:0] f_hc    [MAX_FRAMES];
+  // ICMP (#97), when f_icmp: flags and fragment offset (bytes 20, 21),
+  // protocol (23), and after an IHL 5 header the ICMP type and code (34, 35)
+  logic        f_icmp  [MAX_FRAMES];
+  logic [15:0] f_frag  [MAX_FRAMES];
+  logic [7:0]  f_proto [MAX_FRAMES];
+  logic [7:0]  f_itype [MAX_FRAMES];
+  logic [7:0]  f_icode [MAX_FRAMES];
 
   function automatic logic from_port(int f);
     return f_src[f] >= DPE_ADDR_ETH_1 && f_src[f] <= DPE_ADDR_ETH_4 && !frames[f].bypass_all;
@@ -343,6 +370,15 @@ module tb;
   // has them
   function automatic byte_t raw_byte(int f, int n);
     if (n < 6 && f_src[f] != DPE_ADDR_CPU) return f_dmac[f][8*(5-n)+:8];
+    if (f_icmp[f]) begin
+      unique0 case (n)
+        20: return f_frag[f][15:8];
+        21: return f_frag[f][7:0];
+        23: return f_proto[f];
+        34: return f_itype[f];
+        35: return f_icode[f];
+      endcase
+    end
     unique case (n)
       12: return eth_type[f][15:8];
       13: return eth_type[f][7:0];
@@ -508,17 +544,53 @@ module tb;
     return ttl_route(f, lookup(frames[f].ip_dst)) && f_ttl[f] <= 1;
   endfunction
 
+  // an ICMP echo request (#97): IHL 5, not a fragment, type 8 code 0, all in
+  // the frame
+  function automatic logic echo_req(int f);
+    return routed(f) && f_icmp[f] && f_verihl[f][3:0] == 4'd5 && f_proto[f] == 8'd1 &&
+        (f_frag[f] & 16'h3FFF) == 0 && f_itype[f] == 8'd8 && f_icode[f] == 8'd0 &&
+        frames[f].len >= 36;
+  endfunction
+
+  // the CPU's frame for one peer (#97): tid set, not bypass_all, past the
+  // decryptor (bypass_stage set)
+  function automatic logic pinned(int f);
+    return f_src[f] == DPE_ADDR_CPU && !frames[f].bypass_all && frames[f].bypass_stage &&
+        frames[f].tid != 0;
+  endfunction
+
+  // a decrypted echo request to us, past its source check: to the CPU while
+  // the echo bucket has a token
+  function automatic logic echo_dec(int f);
+    route_t rs = lookup(ip_src[f]);
+    logic   ours = from_port(f) && f_dmac[f] == port_mac[f_src[f] - DPE_ADDR_ETH_1];
+    if (frames[f].bypass_all || frames[f].bypass_stage) return 1'b0;
+    if (from_port(f) && (f_dmac[f][40] || !ours)) return 1'b0;
+    return routed(f) && frames[f].tid != 0 && rs.encrypt && rs.peer_idx == frames[f].tid && to_us(f) &&
+        echo_req(f);
+  endfunction
+
   // which of those got a token (to the CPU), in frame order: BURST at
-  // reset, one more before the second batch (TOKEN_CLKS)
+  // reset, one more before the second batch (TOKEN_CLKS); the echo
+  // requests' bucket the same way (ECHO_BURST)
   logic ttl_tok[MAX_FRAMES];
+  logic echo_tok[MAX_FRAMES];
   function automatic void plan_tokens();
-    int tokens = BURST;
+    int tokens = BURST, etok = ECHO_BURST;
     for (int f = 0; f < MAX_FRAMES; f++) begin
-      if (f == PHASE1_FRAMES) tokens = (tokens + 1 > BURST) ? BURST : tokens + 1;
-      ttl_tok[f] = 1'b0;
+      if (f == PHASE1_FRAMES) begin
+        tokens = (tokens + 1 > BURST) ? BURST : tokens + 1;
+        etok   = (etok + 1 > ECHO_BURST) ? ECHO_BURST : etok + 1;
+      end
+      ttl_tok[f]  = 1'b0;
+      echo_tok[f] = 1'b0;
       if (ttl_exp_plain(f)) begin
         ttl_tok[f] = tokens > 0;
         if (tokens > 0) tokens--;
+      end
+      if (echo_dec(f)) begin
+        echo_tok[f] = etok > 0;
+        if (etok > 0) etok--;
       end
     end
   endfunction
@@ -530,10 +602,17 @@ module tb;
     logic   dec = !frames[f].bypass_all && !frames[f].bypass_stage;
     logic   ours = from_port(f) && f_dmac[f] == port_mac[f_src[f] - DPE_ADDR_ETH_1];
     logic   pend = to_nbr(f, rd) && nbr_tag(f, rd, e) && !e.valid && e.pend;
+    // the CPU's bypass_all frame with a tid: dropped (#97)
+    if (frames[f].bypass_all && f_src[f] == DPE_ADDR_CPU && frames[f].tid != 0) return DR_SRC;
+    // the CPU's for one peer: only through an encrypt route to that peer
+    if (pinned(f)) begin
+      if (!routed(f) || to_us(f) || !(rd.encrypt && rd.peer_idx == frames[f].tid)) return DR_SRC;
+      return 0;
+    end
     if (dec && from_port(f) && (f_dmac[f][40] || !ours)) return DR_L2;
     if (dec && routed(f)) begin
-      if (!(rs.encrypt && rs.peer_idx == frames[f].tid)) return DR_SRC;
-      if (to_us(f)) return DR_OWN;
+      if (frames[f].tid == 0 || !(rs.encrypt && rs.peer_idx == frames[f].tid)) return DR_SRC;
+      if (to_us(f)) return (echo_dec(f) && echo_tok[f]) ? 0 : DR_OWN;
       if (ttl_route(f, rd) && f_ttl[f] <= 1) return DR_TTL;
       return pend ? DR_PEND : 0;
     end
@@ -567,6 +646,7 @@ module tb;
   int rx_frame = 0, rx_beat = 0;
   int nb_hits = 0, nb_misses = 0;  // frames to a neighbor: rewritten, to the CPU
   int ttl_decs = 0, ttl_cpu = 0;  // frames out with TTL - 1; TTL-expired to the CPU
+  int echo_cpu = 0;  // decrypted echo requests to the CPU (#97)
 
   always @(posedge clk) begin
     if (!rst && to_snk.tvalid && to_snk.tready) begin
@@ -604,6 +684,7 @@ module tb;
         hc_new = hdr_csum(f, f_ttl[f] - 8'd1);
         if (ttl_dec && rx_beat == 0) ttl_decs++;
         if (ttl_exp_plain(f) && rx_beat == 0) ttl_cpu++;
+        if (echo_dec(f) && rx_beat == 0) echo_cpu++;
         if (frames[f].bypass_all) begin
           want_user = '{bypass_all: 1'b1, bypass_stage: frames[f].bypass_stage,
                         src: f_src[f], dst: frames[f].dst};
@@ -613,7 +694,11 @@ module tb;
           // the encryptor next: bypassed unless the route goes through the tunnel
           want_user = '{bypass_all: 1'b0, bypass_stage: ~r.encrypt,
                         src: f_src[f], dst: r.dst};
-          want_tid = r.peer_idx;
+          // its peer through the tunnel; plain: 0, but a decrypted frame to
+          // the CPU (#97: the echo request, a next hop without a MAC): its peer
+          want_tid = r.encrypt ? r.peer_idx :
+              (!frames[f].bypass_stage && (r.dst == DPE_ADDR_CPU || r.dst == DPE_ADDR_BCAST)) ?
+              frames[f].tid : '0;
         end
         if (to_snk.tkeep !== keep_of(f, rx_beat) || to_snk.tlast !== (rx_beat == beats - 1))
           bad = 1'b1;
@@ -662,6 +747,7 @@ module tb;
                   bypass_stage: 1, tid: 0};
     frames[4] = '{len: 48,   ip_dst: ip4(8, 8, 8, 8),      bypass_all: 0, dst: DPE_ADDR_CPU,
                   bypass_stage: 1, tid: 0};
+    // (in from eth3: the CPU's bypass_all frames carry no tid, #97)
     frames[5] = '{len: 100,  ip_dst: ip4(10, 1, 2, 200),   bypass_all: 1, dst: DPE_ADDR_ETH_2,
                   bypass_stage: 1, tid: 8'h42};
     frames[6] = '{len: 1514, ip_dst: ip4(192, 168, 1, 1),  bypass_all: 0, dst: DPE_ADDR_CPU,
@@ -692,9 +778,15 @@ module tb;
       f_ttl[f]    = 8'd64;
       f_hc_set[f] = 1'b0;
       f_hc[f]     = '0;
+      f_icmp[f]   = 1'b0;
+      f_frag[f]   = '0;
+      f_proto[f]  = 8'd1;
+      f_itype[f]  = 8'd8;
+      f_icode[f]  = 8'd0;
     end
     // decrypted from peer 9, whose route (entry 0) has its source
     frames[0].tid = 8'd9;
+    f_src[5] = DPE_ADDR_ETH_3;
     ip_src[0]     = ip4(10, 1, 2, 77);
     // 13: decrypted from peer 9, its source; to 192.168.1.5 (ETH_4, plain)
     frames[13] = '{len: 80,  ip_dst: ip4(192, 168, 1, 5),  bypass_all: 0, dst: DPE_ADDR_CPU,
@@ -806,7 +898,7 @@ module tb;
     // dropped (ttl); 55 to 8.8.8.8 (no route) TTL 1, 56 to 172.31.255.10 (a
     // route to the CPU) TTL 1: to the CPU, no token; 57 to 60 the checksum
     // near its wrap (0x0000, 0x00FF, 0xFEFF, 0x0100), TTL 64. After a
-    // refill: 61 TTL 1 to the CPU, 62 TTL 1 dropped
+    // refill: REFILL0 TTL 1 to the CPU, REFILL0 + 1 TTL 1 dropped
     for (int f = 38; f < MAX_FRAMES; f++) begin
       frames[f] = '{len: 80, ip_dst: ip4(192, 168, 1, 77), bypass_all: 0, dst: DPE_ADDR_CPU,
                     bypass_stage: 1, tid: 0};
@@ -856,6 +948,62 @@ module tb;
       f_hc_set[f] = 1'b1;
       f_ttl[f] = 8'd64;
     end
+
+    // 7. Pings through the tunnel (#97), TTL 64. Decrypted from peer 9 (in
+    // on eth1, to its MAC), its source, to eth2's address 10.1.0.254: 61, 62
+    // echo requests: to the CPU, tid 9 (echo tokens 1, 2); 63 none left:
+    // dropped (own); 64 an echo reply, 65 a fragment (MF), 66 IHL 6: not an
+    // echo request, dropped (own); 67 a source of peer 3's: dropped (src);
+    // 68 an echo request to 192.168.1.5: routed on (eth4). The CPU's with tid
+    // 9 (pinned): 69 to 10.1.2.3 (entry 0, encrypt, peer 9): out encrypted;
+    // 70 to 10.200.0.1 (peer 3's), 71 to 192.168.1.77 (plain), 72 to 8.8.8.8
+    // (no route), 73 to 10.1.0.254 (us), 74 ARP: dropped (src). 75 a plain
+    // echo request in from eth2 to its address: to the CPU, tid 0
+    for (int f = 61; f < 76; f++) begin
+      frames[f] = '{len: 80, ip_dst: ip4(10, 1, 0, 254), bypass_all: 0, dst: DPE_ADDR_CPU,
+                    bypass_stage: 0, tid: 8'd9};
+      f_ttl[f]  = 8'd64;
+      f_icmp[f] = 1'b1;
+      ip_src[f] = ip4(10, 1, 2, 100 + f);
+    end
+    f_itype[64] = 8'd0;
+    f_frag[65]  = 16'h2000;
+    f_verihl[66] = 8'h46;
+    ip_src[67] = ip4(10, 200, 0, 67);
+    frames[68].ip_dst = ip4(192, 168, 1, 5);
+    for (int f = 69; f < 75; f++) begin
+      frames[f].bypass_stage = 1;
+      f_src[f]  = DPE_ADDR_CPU;
+      f_dmac[f] = '0;
+      f_itype[f] = 8'd0;  // echo replies
+    end
+    frames[69].ip_dst = ip4(10, 1, 2, 3);
+    frames[70].ip_dst = ip4(10, 200, 0, 1);
+    frames[71].ip_dst = ip4(192, 168, 1, 77);
+    frames[72].ip_dst = ip4(8, 8, 8, 8);
+    eth_type[74] = 16'h0806;
+    frames[75].bypass_stage = 1;
+    frames[75].tid = 0;
+    f_src[75]  = DPE_ADDR_ETH_2;
+    f_dmac[75] = 48'h02_00_5E_00_00_02;
+    // (#97 review) 76, 79 decrypted from peer 9, its source, to 192.168.1.9
+    // (its entry not valid) and 192.168.1.200 (another neighbor in it): to
+    // the CPU with tid 9; 77 decrypted, tag 0, a source of peer 0's (entry
+    // 4): dropped (src); 78 the CPU's bypass_all frame with tid 5: dropped
+    // (src)
+    for (int f = 76; f < 80; f++) begin
+      frames[f] = '{len: 80, ip_dst: ip4(192, 168, 1, 9), bypass_all: 0, dst: DPE_ADDR_CPU,
+                    bypass_stage: 0, tid: 8'd9};
+      f_ttl[f]  = 8'd64;
+      ip_src[f] = ip4(10, 1, 2, 120 + f);
+    end
+    frames[79].ip_dst = ip4(192, 168, 1, 200);
+    frames[77].tid = 0;
+    ip_src[77] = ip4(172, 31, 255, 4);
+    frames[78] = '{len: 80, ip_dst: ip4(10, 1, 2, 3), bypass_all: 1, dst: DPE_ADDR_ETH_3,
+                   bypass_stage: 1, tid: 8'd5};
+    f_src[78]  = DPE_ADDR_CPU;
+    f_dmac[78] = '0;
     plan_tokens();
 
     csr_cfg = '{req: 1'b0, addr: '0, req_is_wr: 1'b0, wr_data: '0, wr_biten: '0};
@@ -926,8 +1074,8 @@ module tb;
       while (rx_frame < n_frames && dropped(rx_frame) && !to_snk.tvalid) rx_frame++;
     end
     // after a refill (one token: the second batch)
-    wait (dut.ttl_tokens == 0);
-    wait (dut.ttl_tokens == 1);
+    wait (dut.g_bucket[0].tokens == 0);
+    wait (dut.g_bucket[0].tokens == 1);
     n_frames = MAX_FRAMES;
     for (int t = 0; t < TIMEOUT_CLKS && rx_frame < n_frames; t++) begin
       @(negedge clk);
@@ -938,19 +1086,36 @@ module tb;
       errors++;
     end
     // 3. to a neighbor: frames 1, 3, 13, 18, 23, 24, 38, 39, 43, 45, 57 to
-    // 60 rewritten; 6, 21, 22, 31, 49 to the CPU; 4. 25, 28, 29, 30, 32, 33
-    // dropped
-    if (nb_hits != 14 || nb_misses != 5) begin
-      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 14, 5", nb_hits, nb_misses);
+    // 60, 68 rewritten; 6, 21, 22, 31, 49 to the CPU; 4. 25, 28, 29, 30, 32,
+    // 33 dropped
+    if (nb_hits != 15 || nb_misses != 7) begin
+      $display("ERROR: %0d frames to a neighbor, %0d to the CPU; want 15, 7", nb_hits, nb_misses);
       errors++;
     end
-    // 6. TTL: 24, 38, 39, 43, 44, 57 to 60 out 1 lower; 40, 41, 53, 61 to
-    // the CPU; 42, 54, 62 dropped (ttl), 52 (src)
-    if (ttl_decs != 9 || ttl_cpu != 4 || drop_why(42) != DR_TTL || drop_why(54) != DR_TTL ||
-        drop_why(62) != DR_TTL || drop_why(52) != DR_SRC || dropped(45) || dropped(46) ||
-        dropped(55) || dropped(56)) begin
-      $display("ERROR: TTL: %0d out 1 lower, %0d to the CPU (want 9, 4), or the model's drops",
+    // 6. TTL: 24, 38, 39, 43, 44, 57 to 60, 68 out 1 lower; 40, 41, 53,
+    // REFILL0 to the CPU; 42, 54, REFILL0 + 1 dropped (ttl), 52 (src)
+    if (ttl_decs != 10 || ttl_cpu != 4 || drop_why(42) != DR_TTL || drop_why(54) != DR_TTL ||
+        drop_why(REFILL0 + 1) != DR_TTL || drop_why(52) != DR_SRC || dropped(45) ||
+        dropped(46) || dropped(55) || dropped(56)) begin
+      $display("ERROR: TTL: %0d out 1 lower, %0d to the CPU (want 10, 4), or the model's drops",
                ttl_decs, ttl_cpu);
+      errors++;
+    end
+    // 7. pings through the tunnel (#97): 61, 62 to the CPU, 75 too (plain);
+    // 63 to 66 dropped (own), 67 (src); 68 routed; 69 out encrypted, 70 to
+    // 74 dropped (src)
+    if (dropped(61) || dropped(62) || !echo_dec(61) || !echo_dec(62) || drop_why(63) != DR_OWN ||
+        drop_why(64) != DR_OWN || drop_why(65) != DR_OWN || drop_why(66) != DR_OWN ||
+        drop_why(67) != DR_SRC || dropped(68) || echo_dec(68) || dropped(69) || !pinned(69) ||
+        drop_why(70) != DR_SRC || drop_why(71) != DR_SRC || drop_why(72) != DR_SRC ||
+        drop_why(73) != DR_SRC || drop_why(74) != DR_SRC || dropped(75) || echo_dec(75) ||
+        !echo_req(75) || dropped(76) || drop_why(77) != DR_SRC || drop_why(78) != DR_SRC ||
+        dropped(79) || dropped(5)) begin
+      $display("ERROR: pings through the tunnel: the bench's model drops the wrong frames");
+      errors++;
+    end
+    if (echo_cpu != ECHO_BURST) begin
+      $display("ERROR: %0d decrypted echo requests to the CPU, want %0d", echo_cpu, ECHO_BURST);
       errors++;
     end
     if (drop_why(25) != DR_L2 || drop_why(28) != DR_PEND || drop_why(29) != DR_PEND ||
@@ -983,8 +1148,8 @@ module tb;
     end
 
     if (errors == 0)
-      $display("RESULT: PASS (%0d frames, %0d to a neighbor, %0d neighbor misses, %0d TTL - 1, %0d TTL to the CPU, %0d drops counted, CSR read-back)",
-               n_frames, nb_hits, nb_misses, ttl_decs, ttl_cpu,
+      $display("RESULT: PASS (%0d frames, %0d to a neighbor, %0d neighbor misses, %0d TTL - 1, %0d TTL to the CPU, %0d decrypted pings to the CPU, %0d drops counted, CSR read-back)",
+               n_frames, nb_hits, nb_misses, ttl_decs, ttl_cpu, echo_cpu,
                hw_drops[DR_L2] + hw_drops[DR_PEND] + hw_drops[DR_SRC] + hw_drops[DR_OWN] +
                hw_drops[DR_TTL]);
     else $display("RESULT: FAIL (%0d errors)", errors);

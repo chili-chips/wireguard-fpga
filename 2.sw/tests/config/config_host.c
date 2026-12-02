@@ -976,6 +976,76 @@ static void test_with_clock(void) {
     busy_n = 2;
 }
 
+// a saved route to a gateway out of a port without an address (#96): skipped
+// at boot, by the network the boot runs (the copy's, else the defaults)
+static void v_route_out(uint8_t v[CFG_L_ROUTE], int r, int dst, uint32_t gw, int enc, int peer) {
+    v_route(v, r, enc, peer);
+    for (int i = 0; i < 4; i++) v[9 + i] = (uint8_t)(gw >> (24 - 8 * i));
+    v[13] = (uint8_t)dst;
+}
+static void test_unnumbered(void) {
+    uint8_t      v[CFG_L_PEER], w[CFG_L_NETWORK];
+    net_config_t net;
+    const uint32_t GW1 = ipw(192, 168, 1, 1), GW4 = ipw(172, 30, 0, 1);
+    blank();
+    reset_state();
+    pay_n = 0;
+    v_net(w);  // net_max: eth1 to eth3 with an address, eth4 none
+    item(CFG_T_NETWORK, w, CFG_L_NETWORK);
+    v_peer(v, 3);
+    item(CFG_T_PEER, v, CFG_L_PEER);
+    v_route_out(v, 4, 4, GW4, 0, 0);  // plain, to a gateway out of eth4: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_out(v, 5, 4, 0, 0, 0);  // directly connected out of eth4: kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_out(v, 6, 4, GW4, 1, 3);  // encrypt (no neighbor step): kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_out(v, 7, 1, GW1, 0, 0);  // to a gateway out of eth1 (an address): kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_out(v, 8, 7, GW4, 0, 0);  // to every port (no neighbor step): kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    write_copy(0, 1, 1, 0, 0, pay_n, 0, 0);
+    puts_unpaused = 0;
+    reboot(&net);
+    const cfg_state_t *s = cfg_state();
+    check("#96: a gateway route out of a port without an address: skipped, counted",
+          s->source == CFG_SRC_FLASH && !hw_rt[4].valid && s->unnumbered == (1ull << 4) &&
+              s->skipped == 1 && s->unsaved);
+    check("... directly connected out of it, encrypt, out of a port with one, to all: kept",
+          hw_rt[5].valid && hw_rt[6].valid && hw_rt[6].encrypt && hw_rt[7].valid && hw_rt[8].valid &&
+              hw_rt[7].gw == GW1);
+    check("... freed under the boot's one pause", puts_unpaused == 0 && !paused);
+    // the network after the route: it decides all the same (eth4 with an address)
+    pay_n = 0;
+    v_route_out(v, 4, 4, GW4, 0, 0);
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_net(w);
+    w[24] = 172; w[25] = 30; w[26] = 0; w[27] = 2;          // eth4 172.30.0.2
+    w[28] = 255; w[29] = 255; w[30] = 255; w[31] = 0;      // /24
+    item(CFG_T_NETWORK, w, CFG_L_NETWORK);
+    write_copy(0, 1, 1, 0, 0, pay_n, 0, 0);
+    reboot(&net);
+    check("... a network after the route that gives eth4 an address: kept",
+          cfg_state()->source == CFG_SRC_FLASH && hw_rt[4].valid && cfg_state()->unnumbered == 0 &&
+              cfg_state()->skipped == 0);
+    // no network saved: the defaults (eth1 only)
+    pay_n = 0;
+    v_route_out(v, 9, 2, GW4, 0, 0);
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_out(v, 10, 1, GW1, 0, 0);
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    write_copy(0, 1, 1, 0, 0, pay_n, 0, 0);
+    reboot(&net);
+    check("... no network saved: by the defaults, out of eth2 skipped, out of eth1 kept",
+          cfg_state()->source == CFG_SRC_FLASH && !hw_rt[9].valid && hw_rt[10].valid &&
+              cfg_state()->unnumbered == (1ull << 9));
+    check("net_route_unnumbered: the port, or 0",
+          net_route_unnumbered(&net, 2, 0, GW4, 1) == 2 && net_route_unnumbered(&net, 2, 0, 0, 1) == 0 &&
+              net_route_unnumbered(&net, 2, 1, GW4, 1) == 0 && net_route_unnumbered(&net, 2, 0, GW4, 0) == 0 &&
+              net_route_unnumbered(&net, 1, 0, GW1, 1) == 0 && net_route_unnumbered(&net, 6, 0, GW4, 1) == 0 &&
+              net_route_unnumbered(&net, 0, 0, GW4, 1) == 0);
+}
+
 // ---- the reference records (cfg_ref.py) and the RTL bench's image --------------------------
 static void dump_ref(void) {
     static const char *names[] = {"empty", "key", "max"};
@@ -1068,6 +1138,7 @@ int main(int argc, char **argv) {
     test_power_loss();
     test_busy_boot();
     test_with_clock();
+    test_unnumbered();
     printf("%s %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
 }

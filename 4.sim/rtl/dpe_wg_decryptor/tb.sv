@@ -69,7 +69,8 @@ module tb
   dpe_pcapreader #(
       .PCAP_FILENAME     (LOOPBACK ? "../../dpe_wg_encryptor/plaintext_mix.pcap" :
                                      "../wg_mix.pcap"),
-      .TUSER_BYPASS_STAGE(1'b0)
+      .TUSER_BYPASS_STAGE(1'b0),
+      .TID               (8'd1)  // entry 1: entry 0 is never a peer (#97)
   ) pcaprd (
       .outp        (from_pcap),
       .pcapfinished(pcapfinished)

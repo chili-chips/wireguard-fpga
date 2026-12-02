@@ -458,6 +458,11 @@ static int      peer_src_bad;  // frames to it not from the WireGuard port's MAC
 static uint64_t t_resp, t_init_rx, t_keepalive, ka_ctr;
 static uint32_t ka_sess;
 static uint8_t  cookie_msg[64];
+// pings through the tunnel (#97): the device's encrypted echo replies to the
+// peer's echo requests (right: from the address pinged, its id, sequence and
+// data), and other ICMP that came through the tunnel
+static int      peer_pong_ok, peer_pong_bad;
+static const uint8_t *peer_ping_ip;  // the address the peer pings
 
 static void peer_send_udp(const uint8_t *msg, size_t len) {
     uint8_t f[1600];
@@ -467,13 +472,13 @@ static void peer_send_udp(const uint8_t *msg, size_t len) {
 
 static void nonce_of(uint8_t n[12], uint64_t c) { memset(n, 0, 4); put64(n + 4, c); }
 
-// a transport message on s: the inner packet seq (or a keepalive, seq < 0);
-// the frame in *out when asked (for a replay)
-static void peer_send_data(sess_t &s, long seq, std::vector<uint8_t> *out = nullptr) {
+// a transport message on s around the inner packet pkt (len bytes, padded
+// to 16 with zeros; none: a keepalive); the frame in *out when asked
+static void peer_send_inner(sess_t &s, const uint8_t *pkt, size_t len, std::vector<uint8_t> *out = nullptr) {
     uint8_t m[16 + INNER_LEN + 16] = {4};
-    uint8_t n[12], pt[INNER_LEN];
-    size_t  len = 0;
-    if (seq >= 0) { inner_packet(pt, true, (uint32_t)seq); len = INNER_LEN; }
+    uint8_t n[12], pt[INNER_LEN] = {0};
+    if (len) memcpy(pt, pkt, len);
+    len = (len + 15) & ~(size_t)15;
     put32(m + 4, s.them);
     put64(m + 8, s.ctr);
     nonce_of(n, s.ctr);
@@ -483,6 +488,30 @@ static void peer_send_data(sess_t &s, long seq, std::vector<uint8_t> *out = null
     size_t  fl = udp_frame(f, FW_MAC, PEER_MAC, PEER_IP, FW_IP, PEER_PORT, FW_PORT, m, 32 + len, false);
     if (out) out->assign(f, f + fl);
     peer->send(f, fl);
+}
+
+// a transport message on s: the inner packet seq (or a keepalive, seq < 0);
+// the frame in *out when asked (for a replay)
+static void peer_send_data(sess_t &s, long seq, std::vector<uint8_t> *out = nullptr) {
+    uint8_t pt[INNER_LEN];
+    if (seq >= 0) inner_packet(pt, true, (uint32_t)seq);
+    peer_send_inner(s, pt, seq >= 0 ? INNER_LEN : 0, out);
+}
+
+// an ICMP echo (#97) from the peer's inner address to dst, type type, id
+// "PG", sequence seq, 8 bytes of data: 36 bytes into pkt
+static void ping_packet(uint8_t pkt[36], const uint8_t dst[4], uint8_t type, uint16_t seq) {
+    memset(pkt, 0, 36);
+    pkt[0] = 0x45; pkt[3] = 36; pkt[8] = 64; pkt[9] = 1;
+    memcpy(pkt + 12, PEER_NET, 4);
+    memcpy(pkt + 16, dst, 4);
+    uint16_t c = csum(pkt, 20);
+    pkt[10] = (uint8_t)(c >> 8); pkt[11] = (uint8_t)c;
+    uint8_t *icmp = pkt + 20;
+    icmp[0] = type; icmp[4] = 'P'; icmp[5] = 'G'; icmp[6] = (uint8_t)(seq >> 8); icmp[7] = (uint8_t)seq;
+    for (int i = 8; i < 16; i++) icmp[i] = (uint8_t)(0xE0 + i);
+    c = csum(icmp, 16);
+    icmp[2] = (uint8_t)(c >> 8); icmp[3] = (uint8_t)c;
 }
 
 static void ephemeral(uint8_t e[32]) {
@@ -612,6 +641,18 @@ static void peer_rx_frame(const std::vector<uint8_t> &f) {
             ka_ctr = c;
             ka_sess = r;
             VPrint("E2E: peer: keepalive, counter %llu, on %08x\n", (unsigned long long)c, r);
+            return;
+        }
+        // ICMP from the device (#97): the echo reply to its ping, from the
+        // address pinged to its inner address, as the request was (TTL 255)
+        if (len - 32 >= 36 && pt[0] == 0x45 && pt[9] == 1) {
+            const uint8_t *icmp = pt + 20;
+            bool ok = peer_ping_ip && memcmp(pt + 12, peer_ping_ip, 4) == 0 &&
+                      memcmp(pt + 16, PEER_NET, 4) == 0 && pt[3] == 36 && csum(pt, 20) == 0 &&
+                      icmp[0] == 0 && icmp[1] == 0 && icmp[4] == 'P' && icmp[5] == 'G' &&
+                      csum(icmp, 16) == 0 && icmp[8] == 0xE8 && icmp[15] == 0xEF;
+            (ok ? peer_pong_ok : peer_pong_bad)++;
+            VPrint("E2E: peer: ICMP through the tunnel, type %d (%s)\n", icmp[0], ok ? "the echo reply" : "bad");
             return;
         }
         long seq = inner_seq(pt, len - 32, false);
@@ -1377,6 +1418,68 @@ static void test(void) {
               "plane (its bucket), %ld answered, %ld over the CPU's budget (%d); the LAN's TTL 2 "
               "reaches the peer with inner TTL 1 (%d); the peer's inner TTL 1 dropped and counted (%d)",
               ok_a, ok_b, d_ttl, d_sent, d_lim, ok_c, ok_d, ok_e);
+    }
+
+    // ---- 2w: pings through the tunnel (#97): the peer pings eth2's address;
+    // the data plane hands the decrypted echo request to the CPU with its
+    // peer (tid), the reply goes back encrypted to it (the egress lookup
+    // sends it only through an encrypt route to that peer). Anything else to
+    // us through the tunnel stays dropped and counted ----
+    {
+        auto num = [](const std::string &t, const char *label) -> long {
+            size_t i = t.rfind(label);
+            return i == std::string::npos ? -1 : strtol(t.c_str() + i + strlen(label), nullptr, 10);
+        };
+        cli("clear drops");
+        int     other0 = n_other, lother0 = lan_other, bad0 = n_bad;
+        uint8_t pkt[INNER_LEN];
+        peer_ping_ip = FW_IP2;
+        for (uint16_t q = 1; q <= 2; q++) {
+            ping_packet(pkt, FW_IP2, 8, q);
+            peer_send_inner(s_cur, pkt, 36);
+            run(ms(200));
+        }
+        bool pong = run_until(ms(20000), [] { return peer_pong_ok + peer_pong_bad >= 2; });
+        run(ms(500));
+        // an echo reply and a UDP packet to eth2's address: dropped (own)
+        ping_packet(pkt, FW_IP2, 0, 3);
+        peer_send_inner(s_cur, pkt, 36);
+        uint32_t pw = pseq++;
+        inner_packet(pkt, true, pw);
+        memcpy(pkt + 16, FW_IP2, 4);  // to us (its checksums no longer right: dropped all the same)
+        peer_send_inner(s_cur, pkt, INNER_LEN);
+        run(ms(2000));
+        std::string a2 = cli("show drops");
+        check("2w-ping", pong && peer_pong_ok == 2 && peer_pong_bad == 0 &&
+              num(a2, "Through the tunnel to us:") == 2 && n_other == other0 &&
+              lan_other == lother0 && n_bad == bad0 && lan_rx.count(pw) == 0,
+              "the peer pings eth2's address twice through the tunnel: two echo replies, encrypted "
+              "to it, from that address (%d right, %d bad); nothing in the clear; an echo reply and "
+              "a UDP packet to that address through the tunnel: dropped and counted (%ld)",
+              peer_pong_ok, peer_pong_bad, num(a2, "Through the tunnel to us:"));
+    }
+
+    // ---- 2g: a gateway needs an address (#96): config routes refuses a
+    // route to a gateway out of eth4 (no address); out of eth2 it is taken,
+    // then freed again ----
+    {
+        const char *rt4[] = {"20", "10.20.0.0", "255.255.0.0", "0", "0", "4", "10.20.0.1", ""};
+        const char *rt2[] = {"20", "10.20.0.0", "255.255.0.0", "0", "0", "2", "192.168.152.1", ""};
+        const char *rt0[] = {"20", "10.20.0.0", "255.255.0.0", "0", "0", "2", "192.168.152.1", "0"};
+        std::string g4, g2, g0;
+        cli("config routes");
+        for (const char *l : rt4) g4 = cli(l);
+        std::string sr4 = cli("show routes");
+        cli("config routes");
+        for (const char *l : rt2) g2 = cli(l);
+        cli("config routes");
+        for (const char *l : rt0) g0 = cli(l);
+        std::string sr0 = cli("show routes");
+        check("2g-gateway", has(g4, "Routing table entry not updated: eth4 has no IP address") &&
+              !has(sr4, "(20)") && has(g2, "Routing table entry updated.") &&
+              has(g0, "Routing table entry updated.") && !has(sr0, "(20)"),
+              "config routes: a gateway out of eth4, which has no address, refused (not in show "
+              "routes); out of eth2 taken; freed again");
     }
 }
 

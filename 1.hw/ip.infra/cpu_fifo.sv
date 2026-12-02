@@ -74,6 +74,12 @@ module cpu_fifo
   assign to_csr.tx.control.tuser_bypass_stage.next = csr_tx.tuser.bypass_stage;
   assign to_csr.tx.control.tuser_src.next = csr_tx.tuser.src;
   assign to_csr.tx.control.tuser_dst.next = csr_tx.tuser.dst;
+  // tid (#97): the peer of a frame decrypted for the CPU (an echo request
+  // through the tunnel, a next hop without a MAC), else 0. A peer tag is a cryptokey entry: the CSR
+  // field's 6 bits, the bits above it 0
+  localparam int TID_W = $bits(csr__cpu_fifo__tx__control__tid__in_t);
+  logic [DPE_ID_W-TID_W-1:0] NC_tx_tid;
+  assign                     {NC_tx_tid, to_csr.tx.control.tid.next} = csr_tx.tid;
 
   assign csr_rx.tdata = {
     from_csr.cpu_fifo.rx.data_127_96.tdata.value,
@@ -91,18 +97,22 @@ module cpu_fifo
           src: dpe_addr_t'(from_csr.cpu_fifo.rx.control.tuser_src.value),
           dst: dpe_addr_t'(from_csr.cpu_fifo.rx.control.tuser_dst.value)
       };
-  assign csr_rx.tid = '0;  // ID_ENABLE is 0
+  // tid (#97): 0, or the peer the CPU's frame may leave by only (an echo
+  // reply into the tunnel: the egress lookup checks its route)
+  assign csr_rx.tid = DPE_ID_W'(from_csr.cpu_fifo.rx.control.tid.value);
 
   // FIFOs of 8 KB: 512 words of 16 bytes, all the depth of the RAMB18s their
   // width takes (4 Kb would leave half of each empty). A frame needs under
   // 2 KB, so we don't need it now, but it costs nothing and rides out longer
-  // pauses (tready low) without dropping frames
+  // pauses (tready low) without dropping frames. A word: tdata, the tkeep
+  // count, tlast, tuser and tid (#97): 150 bits, 5 RAMB18 of 36 (4 held the
+  // 142 without tid)
   axis_fifo #(
       .DEPTH          (8192),
       .FRAME_FIFO     (1),
       .DROP_WHEN_FULL (1),
       .KEEP_AS_COUNT  (1),     // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
-      .ID_ENABLE      (0)      // the CSR has no tid
+      .ID_ENABLE      (1)      // tid: the peer of a decrypted echo request (#97)
   ) tx_fifo (
       .s_axis (to_cpu),
       .m_axis (csr_tx)
@@ -113,7 +123,7 @@ module cpu_fifo
       .FRAME_FIFO     (1),
       .DROP_WHEN_FULL (1),
       .KEEP_AS_COUNT  (1),     // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
-      .ID_ENABLE      (0)      // the CSR has no tid
+      .ID_ENABLE      (1)      // tid: the peer an echo reply is for (#97)
   ) rx_fifo (
       .s_axis (csr_rx),
       .m_axis (from_cpu)

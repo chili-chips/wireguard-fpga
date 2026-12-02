@@ -307,6 +307,10 @@ module csr (
                         logic load_next;
                     } tuser_bypass_all;
                     struct {
+                        logic [5:0] next;
+                        logic load_next;
+                    } tid;
+                    struct {
                         logic next;
                         logic load_next;
                     } tlast;
@@ -570,6 +574,9 @@ module csr (
                     struct {
                         logic value;
                     } tuser_bypass_all;
+                    struct {
+                        logic [5:0] value;
+                    } tid;
                     struct {
                         logic value;
                     } tlast;
@@ -933,6 +940,29 @@ module csr (
         end
     end
     assign hwif_out.cpu_fifo.rx.control.tuser_bypass_all.value = field_storage.cpu_fifo.rx.control.tuser_bypass_all.value;
+    // Field: csr.cpu_fifo.rx.control.tid
+    always_comb begin
+        automatic logic [5:0] next_c;
+        automatic logic load_next_c;
+        next_c = field_storage.cpu_fifo.rx.control.tid.value;
+        load_next_c = '0;
+        if(decoded_reg_strb.cpu_fifo.rx.control && decoded_req_is_wr) begin // SW write
+            next_c = (field_storage.cpu_fifo.rx.control.tid.value & ~decoded_wr_biten[13:8]) | (decoded_wr_data[13:8] & decoded_wr_biten[13:8]);
+            load_next_c = '1;
+        end
+        field_combo.cpu_fifo.rx.control.tid.next = next_c;
+        field_combo.cpu_fifo.rx.control.tid.load_next = load_next_c;
+    end
+    always_ff @(posedge clk) begin
+        if(rst) begin
+            field_storage.cpu_fifo.rx.control.tid.value <= 6'h0;
+        end else begin
+            if(field_combo.cpu_fifo.rx.control.tid.load_next) begin
+                field_storage.cpu_fifo.rx.control.tid.value <= field_combo.cpu_fifo.rx.control.tid.next;
+            end
+        end
+    end
+    assign hwif_out.cpu_fifo.rx.control.tid.value = field_storage.cpu_fifo.rx.control.tid.value;
     // Field: csr.cpu_fifo.rx.control.tlast
     always_comb begin
         automatic logic [0:0] next_c;
@@ -1840,6 +1870,7 @@ module csr (
             readback_data_var[5:3] = field_storage.cpu_fifo.rx.control.tuser_src.value;
             readback_data_var[6] = field_storage.cpu_fifo.rx.control.tuser_bypass_stage.value;
             readback_data_var[7] = field_storage.cpu_fifo.rx.control.tuser_bypass_all.value;
+            readback_data_var[13:8] = field_storage.cpu_fifo.rx.control.tid.value;
             readback_data_var[15] = field_storage.cpu_fifo.rx.control.tlast.value;
             readback_data_var[31:16] = field_storage.cpu_fifo.rx.control.tkeep.value;
         end
@@ -1866,6 +1897,7 @@ module csr (
             readback_data_var[5:3] = hwif_in.cpu_fifo.tx.control.tuser_src.next;
             readback_data_var[6] = hwif_in.cpu_fifo.tx.control.tuser_bypass_stage.next;
             readback_data_var[7] = hwif_in.cpu_fifo.tx.control.tuser_bypass_all.next;
+            readback_data_var[13:8] = hwif_in.cpu_fifo.tx.control.tid.next;
             readback_data_var[15] = hwif_in.cpu_fifo.tx.control.tlast.next;
             readback_data_var[31:16] = hwif_in.cpu_fifo.tx.control.tkeep.next;
         end

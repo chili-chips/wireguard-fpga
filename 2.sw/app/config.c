@@ -458,6 +458,20 @@ void cfg_boot(net_config_t *net) {
     st.nodrain = cfg_hw_routes_begin() != 0;
     const cfg_visit_t v = {&b, boot_identity, boot_network, boot_peer, boot_route};
     if (parse(k, &h[k], &v) != 0) st.skipped++;  // read differently the second time (never expected)
+    // a route to a gateway out of a port without an address in the network
+    // the boot runs (the copy's, else the defaults; whatever the items'
+    // order) is skipped (#96): freed before the pause ends, so the data
+    // plane never routes by it
+    net_config_t run = *net;
+    net_config_defaults(&run);
+    for (int r = 0; r < WG_ROUTES; r++) {
+        cfg_route_t rt;
+        if (!cfg_hw_route_get(r, &rt) || !net_route_unnumbered(&run, rt.dst, rt.encrypt, rt.gw, 1)) continue;
+        rt.valid = 0;
+        cfg_hw_route_put(r, &rt);
+        st.unnumbered |= 1ull << r;
+        st.skipped++;
+    }
     cfg_hw_routes_end();
     // not all of it applied: what runs is not what is saved (a save keeps
     // the rest, show config tells)

@@ -64,6 +64,19 @@ int      net_on_link         (const net_config_t* config, uint8_t port, uint32_t
 int      net_subnet_bcast    (const net_config_t* config, uint32_t ip);
 // the address WireGuard listens on (csr.dpe.wg_ip): wg_ifc's
 uint32_t net_wg_ip           (const net_config_t* config);
+// the network the device runs when none is set (its MAC all zero): eth1
+// 192.168.1.98/24 with WireGuard on it, the other ports without an address;
+// the WireGuard port kept, 51820 when 0 (init_network, cfg_boot)
+void     net_config_defaults (net_config_t* config);
+// a routing table entry (its dst, encrypt flag, gateway and valid bit) that
+// routes plain to a gateway out of an Ethernet port without an address
+// (#96): that port (1 to 4), else 0. Such a port sends no ARP, so the
+// gateway's MAC is never found: config routes refuses the route, a saved
+// configuration's is skipped at boot. A directly connected route (gateway 0)
+// out of it is allowed: its neighbors' entries can be written over the CSR
+// (the benches, a UART BUSW), as ARP cannot; a miss is counted (no_link)
+uint8_t  net_route_unnumbered(const net_config_t* config, uint8_t dst, int encrypt,
+                              uint32_t gw, int valid);
 // a gratuitous ARP for port's address, in tx (out of that port): neighbors
 // that knew another MAC for it learn the new one. 0: the port has no address
 uint8_t  net_garp            (const net_config_t* config, eth_raw_packet_t* tx, uint8_t port);
@@ -114,6 +127,9 @@ typedef struct {
    net_bucket_t arp;       // ARP requests sent
    uint32_t     no_link;   // misses whose next hop is not on its port's subnet (or the
                            // port has no address): pending, no request (show drops)
+   uint32_t     held;      // misses whose next hop's entry another neighbor in use holds
+                           // (#98): not pending, so its frames keep coming (show drops,
+                           // show neighbors; the collisions themselves: #94)
    uint8_t      age_next;  // the entry the next aging pass starts at
 } net_arp_cache_t;
 
@@ -197,7 +213,8 @@ uint8_t        net_process_arp         (net_config_t*     config,
 // ARP request for the next hop is in tx_packet, to send. Its entry goes
 // pending when it holds no neighbor in use, request or not (none for a next
 // hop off its port's subnet, counted in no_link, or past the request
-// budget). No request for a multicast or broadcast next hop
+// budget); held by one in use, the miss is counted in held (#98). No request
+// for a multicast or broadcast next hop
 uint8_t        net_nbr_miss            (net_config_t*     config,
                                         net_arp_cache_t*  arp_cache,
                                         eth_raw_packet_t* rx_packet,
@@ -225,7 +242,19 @@ int            net_nbr_recheck         (net_config_t*     config,
 // broadcast address (masks shorter than /31; /31 and /32 have neither)
 int            net_ifc_check           (uint32_t          ip,
                                         uint32_t          mask);
+// an ICMP echo request to one of our addresses, in from a port (not
+// decrypted: tid 0): 1 when its echo reply is in tx_packet, out of that port
+// past the data plane, from the address asked (IHL 5 only, no fragment)
 uint8_t        net_process_icmp        (net_config_t*     config,
+                                        eth_raw_packet_t* rx_packet,
+                                        eth_raw_packet_t* tx_packet);
+// the same through the tunnel (#97): the data plane hands the CPU a
+// decrypted echo request to one of our addresses, tid its peer's tag (the
+// other decrypted frame it hands over, tid set too: a next hop without a
+// MAC, for net_nbr_miss). 1 when its echo reply is in tx_packet, with
+// that tid: the data plane sends it on only through an encrypt route to that
+// peer (never in the clear), encrypted. Anything else decrypted: 0, dropped
+uint8_t        net_tunnel_echo         (net_config_t*     config,
                                         eth_raw_packet_t* rx_packet,
                                         eth_raw_packet_t* tx_packet);
 // an IPv4 frame to the CPU, from an Ethernet port, that the data plane would

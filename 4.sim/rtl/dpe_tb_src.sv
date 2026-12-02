@@ -13,7 +13,8 @@ module dpe_tb_src
   import dpe_pkg::*;
   import dpe_tb_pkg::*;
 #(
-    parameter dpe_addr_t SRC = DPE_ADDR_CPU
+    parameter dpe_addr_t     SRC = DPE_ADDR_CPU,
+    parameter dpe_peer_idx_t TID = '0  // the tid of every beat
 ) (
     dpe_if.m_axis outp
 );
@@ -26,7 +27,7 @@ module dpe_tb_src
     outp.tuser.bypass_stage = 1'b0;
     outp.tuser.src          = SRC;
     outp.tuser.dst          = DPE_ADDR_CPU;
-    outp.tid                = '0;
+    outp.tid                = TID;
   end
 
   task automatic send(input test_pkt_t p);

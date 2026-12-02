@@ -57,8 +57,9 @@
 //   Every beat moves on its own handshake, so stalls on either side
 //   change only the timing.
 //
-//   An entry whose valid bit is clear (#105), or whose encrypt key is all
-//   zero (a backstop: valid is the authority), has no session (never
+//   An entry whose valid bit is clear (#105), whose encrypt key is all
+//   zero (a backstop: valid is the authority), or entry 0 (never a peer,
+//   #97: the firmware's drop routes point at it), has no session (never
 //   written, being written, or removed by the firmware): its frames are
 //   dropped whole, nothing out and nothing into the core, but send_cnt
 //   still counts them, so the firmware sees the demand and starts a
@@ -324,7 +325,9 @@ module dpe_wg_encryptor
 
       PEER_RSP: begin
         r_next.peer_cfg = peer_rsp;
-        r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key;
+        // entry 0 is never a peer (#97): no session, whatever it holds (the
+        // firmware's drop routes point at it)
+        r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key | ~|r.peer_idx;
         r_next.feed     = FEED_ETH;
         r_next.emit     = EMIT_HDR_0;
         r_next.in_done  = 1'b0;

@@ -226,7 +226,9 @@ module tb;
     check_peer(63, 0);
 
     // 3. the receiver index
-    foreach (model[e]) check_rcv(model[e][CK_LOCAL_ID], 1'b1, e);
+    // entry 0 is never a peer (#97: tid 0 means none): valid, with a
+    // local_id, its index matches nothing
+    foreach (model[e]) check_rcv(model[e][CK_LOCAL_ID], e != 0, e);
     check_rcv(model[9][CK_LOCAL_ID] ^ 32'h0100_0000, 1'b0, 9);  // other upper bits
     check_rcv(model[9][CK_LOCAL_ID] ^ 32'h0000_0001, 1'b0, 9);  // another entry's index
     // an unwritten (or cleared) entry holds local_id 0: index 0 must not match

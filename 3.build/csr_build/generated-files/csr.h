@@ -85,6 +85,10 @@ typedef union {
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_ALL_bp 7
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_ALL_bw 1
 #define CSR__CPU_FIFO__RX__CONTROL__TUSER_BYPASS_ALL_reset 0x0
+#define CSR__CPU_FIFO__RX__CONTROL__TID_bm 0x3f00
+#define CSR__CPU_FIFO__RX__CONTROL__TID_bp 8
+#define CSR__CPU_FIFO__RX__CONTROL__TID_bw 6
+#define CSR__CPU_FIFO__RX__CONTROL__TID_reset 0x0
 #define CSR__CPU_FIFO__RX__CONTROL__TLAST_bm 0x8000
 #define CSR__CPU_FIFO__RX__CONTROL__TLAST_bp 15
 #define CSR__CPU_FIFO__RX__CONTROL__TLAST_bw 1
@@ -99,7 +103,8 @@ typedef union {
         uint32_t tuser_src :3;
         uint32_t tuser_bypass_stage :1;
         uint32_t tuser_bypass_all :1;
-        uint32_t :7;
+        uint32_t tid :6;
+        uint32_t :1;
         uint32_t tlast :1;
         uint32_t tkeep :16;
     } f;
@@ -208,6 +213,10 @@ typedef union {
 #define CSR__CPU_FIFO__TX__CONTROL__TUSER_BYPASS_ALL_bp 7
 #define CSR__CPU_FIFO__TX__CONTROL__TUSER_BYPASS_ALL_bw 1
 #define CSR__CPU_FIFO__TX__CONTROL__TUSER_BYPASS_ALL_reset 0x0
+#define CSR__CPU_FIFO__TX__CONTROL__TID_bm 0x3f00
+#define CSR__CPU_FIFO__TX__CONTROL__TID_bp 8
+#define CSR__CPU_FIFO__TX__CONTROL__TID_bw 6
+#define CSR__CPU_FIFO__TX__CONTROL__TID_reset 0x0
 #define CSR__CPU_FIFO__TX__CONTROL__TLAST_bm 0x8000
 #define CSR__CPU_FIFO__TX__CONTROL__TLAST_bp 15
 #define CSR__CPU_FIFO__TX__CONTROL__TLAST_bw 1
@@ -222,7 +231,8 @@ typedef union {
         uint32_t tuser_src :3;
         uint32_t tuser_bypass_stage :1;
         uint32_t tuser_bypass_all :1;
-        uint32_t :7;
+        uint32_t tid :6;
+        uint32_t :1;
         uint32_t tlast :1;
         uint32_t tkeep :16;
     } f;

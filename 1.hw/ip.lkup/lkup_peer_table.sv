@@ -301,12 +301,13 @@ module lkup_peer_table
 
   // the disassembler: the entry from the receiver index, checked in full,
   // and valid. An unwritten or cleared entry holds local_id 0 (and an
-  // all-zero key, valid clear), and entry 0 is never used: a receiver index
-  // of 0 never matches. The firmware's indices carry their entry (1 to 63)
-  // in the low bits, so are never 0
+  // all-zero key, valid clear). Entry 0 is never a peer (#97: tid 0 means
+  // none), whatever it holds: an index of entry 0 (also index 0) never
+  // matches, so nothing decrypts under it. The firmware's indices carry
+  // their entry (1 to 63) in the low bits
   assign rcv_rsp = '{
           idx: dpe_peer_idx_t'(rcv_e),
-          match: valid_rcv_rd[CK_VALID_BIT%8] & (dp_rd[CK_LOCAL_ID] == rcv) & (rcv != '0)
+          match: valid_rcv_rd[CK_VALID_BIT%8] & (dp_rd[CK_LOCAL_ID] == rcv) & (rcv_e != '0)
       };
 
 endmodule

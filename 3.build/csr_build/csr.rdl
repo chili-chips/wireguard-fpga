@@ -125,6 +125,13 @@ addrmap csr {
             } tlast[15:15] = 0;
 
             field {
+               name = "csr.cpu_fifo.rx.control.tid[5:0]";
+               desc = "TID: 0, or the peer tag (cryptokey entry 1 - 63) a frame not bypass_all may leave by only: the egress lookup sends it on only through an encrypt route to that peer, else drops it (#97: an echo reply into the tunnel)";
+               sw = rw;
+               hw = r;
+            } tid[13:8] = 0;
+
+            field {
                name = "csr.cpu_fifo.rx.control.tuser_bypass_all";
                desc = "DPE is bypassed when active";
                sw = rw;
@@ -248,6 +255,13 @@ addrmap csr {
                sw = r;
                hw = w;
             } tlast[15:15] = 0;
+
+            field {
+               name = "csr.cpu_fifo.tx.control.tid[5:0]";
+               desc = "TID: on a frame neither bypass_all nor encrypted (bypass_stage set), the peer tag (cryptokey entry 1 - 63) it was decrypted for (#97): an ICMP echo request to one of our addresses through the tunnel, or a frame whose next hop has no MAC; 0 on every other such frame (entry 0 is never a peer)";
+               sw = r;
+               hw = w;
+            } tid[13:8] = 0;
 
             field {
                name = "csr.cpu_fifo.tx.control.tuser_bypass_all";

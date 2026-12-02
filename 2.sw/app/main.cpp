@@ -845,19 +845,7 @@ extern "C" int net_hw_route_on(uint32_t dst) {
 }
 
 void init_network(net_config_t* config) {
-   // eth1 192.168.1.98/24, WireGuard on it; eth2 to eth4 without an address
-   static const net_config_t def = {
-      {{{192, 168, 1, 98}, {255, 255, 255, 0}}}, {0xCC, 0xBA, 0xCA, 0xCA, 0x00, 0x01},
-      DPE_ADDR_ETH_1, 0};
-   static const uint8_t no_mac[6] = {0};
-   if (memcmp(config->mac, no_mac, 6) == 0) {  // not set: the defaults
-      uint16_t port = config->wg_port;
-      *config = def;
-      config->wg_port = port;
-   }
-   if (config->wg_port == 0) {
-      config->wg_port = 51820;
-   }
+   net_config_defaults(config);  // not set: the defaults
    for (int k = 0; !set_wg_addr(config, NULL); k++) {
       if (k == 2) {
          uart_send("Network: the DPE did not drain; address and port MACs not set\r\n");
@@ -938,6 +926,20 @@ void config_network(net_config_t* config) {
    }
    garp_ports(changed);
    if (net_nbr_recheck(config, &net_arp_cache) < 0) uart_send("  (neighbors not rechecked)\r\n");
+   // a route to a gateway out of a port that lost its address (#96): kept
+   // running, said: saved, the next boot skips it (config routes refuses a
+   // new one)
+   for (int r = 0; r < WG_ROUTES; r++) {
+      cfg_route_t rt;
+      uint8_t     p = cfg_hw_route_get(r, &rt) ? net_route_unnumbered(config, rt.dst, rt.encrypt, rt.gw, 1) : 0;
+      if (!p) continue;
+      uart_send("  Route ");
+      uart_send_dec((uint32_t)r);
+      uart_send(": its gateway is out of eth");
+      uart_send_dec(p);
+      uart_send(", which has no IP address: no ARP for it; kept now, skipped at the next boot "
+                "(config routes)\r\n");
+   }
    show_network(config);
 }
 
@@ -1012,6 +1014,19 @@ void config_routes(void) {
    uint32_t peer_idx = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
    uint32_t encrypt  = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
 
+   // to a gateway out of a port without an address (#96): it sends no ARP,
+   // so the gateway's MAC is never found
+   uint8_t dst   = (uint8_t)RDL_FIELD(v[3], CSR__ROUTING_TABLE__ENTRY__DST__DST);
+   int     valid = (int)RDL_FIELD(v[3], CSR__ROUTING_TABLE__ENTRY__DST__VALID);
+   uint8_t bare  = net_route_unnumbered(&net_config, dst, (int)encrypt, v[4], valid);
+   if (bare) {
+      uart_send("Routing table entry not updated: eth");
+      uart_send_dec(bare);
+      uart_send(" has no IP address, so it cannot ask for its gateway's MAC (ARP).\r\n"
+                "  Give it an address first (config network).\r\n");
+      return;
+   }
+
    if (!rt_write((int)e, v, (encrypt && wg_peer((int)peer_idx)) ? (int)peer_idx : 0)) return;
    cfg_changed(0);
 
@@ -1073,7 +1088,15 @@ extern "C" void cfg_hw_routes_end(void) { dpe_resume(); }
 
 // ---- neighbor table ----
 
-// the valid entries: the data plane's words, the firmware's port and age
+// The drops (below, csr.dpe_drops and the firmware's counts) as at the last
+// "clear drops": each shown as the count since
+#define N_DROPS 11
+#define D_HELD  8  // the misses held by another neighbor in use (#98)
+static uint32_t drops_base[N_DROPS];
+
+// the valid entries: the data plane's words, the firmware's port and age;
+// then the misses (since "clear drops") whose entry another neighbor in use
+// held, so their frames kept coming to the CPU (#98, #94)
 void show_neighbors(void) {
    uint32_t v[6], now = net_ms();
    uart_send("Neighbor table:\r\n");
@@ -1084,6 +1107,8 @@ void show_neighbors(void) {
       v[5] = (v[3] & NET_NBR_VALID) ? (now - net_arp_cache.e[e].seen) / 1000u : 0;
       show_fields(nb_fields, N_FIELDS(nb_fields), v, e);
    }
+   uart_send("  Misses held by a neighbor in use (since clear drops): ");
+   send_dec_s(net_arp_cache.held - drops_base[D_HELD], "\r\n");
 }
 
 // ---- the data plane's drops (csr.dpe_drops) ----
@@ -1091,11 +1116,9 @@ void show_neighbors(void) {
 // the counters are free-running (they wrap at 2^32): shown as the frames
 // dropped since the last "clear drops" (or the data plane's reset)
 // Then the firmware's own counts: the frames it dropped for a next hop off
-// its port's subnet (no ARP: nobody to ask), and the ICMP Time Exceeded it
-// sent and did not send (over its budget, #93)
-#define N_DROPS 10
-static uint32_t drops_base[N_DROPS];
-
+// its port's subnet (no ARP: nobody to ask) or whose entry another neighbor
+// in use held (#98), and the ICMP Time Exceeded it sent and did not send
+// (over its budget, #93)
 static void drops_read(uint32_t d[N_DROPS]) {
    d[0] = CSR_REG32(dpe_drops.l2);
    d[1] = CSR_REG32(dpe_drops.pending);
@@ -1105,8 +1128,9 @@ static void drops_read(uint32_t d[N_DROPS]) {
    d[5] = CSR_REG32(dpe_drops.tx_nosession);
    d[6] = CSR_REG32(dpe_drops.rx_nosession);
    d[7] = net_arp_cache.no_link;
-   d[8] = net_icmp_te.sent;
-   d[9] = net_icmp_te.limited;
+   d[D_HELD] = net_arp_cache.held;
+   d[9]  = net_icmp_te.sent;
+   d[10] = net_icmp_te.limited;
 }
 
 static void cmd_show_drops(const char *) {
@@ -1115,6 +1139,7 @@ static void cmd_show_drops(const char *) {
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
       "  TTL expired:                  ", "  To a peer without session:    ",
       "  From a peer without session:  ", "  CPU: next hop off its subnet: ",
+      "  CPU: next hop's entry held:   ",
       "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];
    drops_read(d);
@@ -1328,6 +1353,7 @@ static void udp_send(const wg_endpoint_t *dst, const uint8_t *data, uint32_t len
    eth_packet_tx.dst          = dst->ifc;
    eth_packet_tx.bypass_all   = 1;
    eth_packet_tx.bypass_stage = 0;
+   eth_packet_tx.tid          = 0;
    eth_packet_tx.len          = 14 + ip_len < 60 ? 60 : 14 + ip_len;
    if (eth_packet_tx.len > 14 + ip_len) memset(f + 14 + ip_len, 0, eth_packet_tx.len - 14 - ip_len);
    eth_send_packet(&eth_packet_tx);
@@ -1834,6 +1860,17 @@ static const char *cfg_why(int source) {
                                     : "not read";
 }
 
+// the saved routes the boot skipped (#96): to a gateway out of a port
+// without an address; a line each
+static void cfg_send_unnumbered(const cfg_state_t *s) {
+   for (int r = 0; r < WG_ROUTES; r++) {
+      if (!((s->unnumbered >> r) & 1)) continue;
+      uart_send("  Route ");
+      uart_send_dec((uint32_t)r);
+      uart_send(" skipped: to a gateway out of a port without an IP address (no ARP)\r\n");
+   }
+}
+
 static void cmd_show_config(const char *) {
    const cfg_state_t *s = cfg_state();
    cfg_copy_t         c[2];
@@ -1851,6 +1888,7 @@ static void cmd_show_config(const char *) {
       uart_send(cfg_why(s->source));
    }
    uart_send(s->unsaved ? "\r\n  Unsaved changes: yes\r\n" : "\r\n  Unsaved changes: no\r\n");
+   cfg_send_unnumbered(s);
    if (!rtc_flash_wait() || flash_busy() || flash_init() != 0) {
       uart_send("  Copies: not read (no flash, or busy).\r\n");
       return;
@@ -2072,7 +2110,23 @@ static void main_work(void) {
       // Parse packet header
       net_protocol_t protocol = net_parse_packet_header(&eth_packet_rx);
       debug_packet("<<", protocol, eth_packet_rx.len);
-      switch (protocol) {
+      // decrypted (tid set, #97): an ICMP echo request to us, answered back
+      // into the tunnel to the same peer; or a frame whose next hop has no
+      // MAC yet: dropped, an ARP request for the next hop. Never answered in
+      // the clear: the ARP, ICMP, Time Exceeded and WireGuard paths below
+      // never see it (nor anything with a tid that is not bypass_all)
+      if (eth_packet_rx.tid != 0 && !eth_packet_rx.bypass_all) {
+         consumed = true;
+         if (eth_packet_rx.bypass_stage) {  // decrypted (not the encryptor's)
+            reply = net_tunnel_echo(&net_config, &eth_packet_rx, &eth_packet_tx);
+            if (!reply) {
+               reply = net_nbr_miss(&net_config, &net_arp_cache, &eth_packet_rx, &eth_packet_tx,
+                                    net_ms()) == 2;
+               if (reply) protocol = NET_PROTO_ARP;
+            }
+         }
+      }
+      if (!consumed) switch (protocol) {
          case NET_PROTO_UNKNOWN:
             break;
          case NET_PROTO_ARP:
@@ -2171,6 +2225,7 @@ int main(void) {
          uart_send("Configuration: from the flash,");
          cfg_send_copy(c->copy, c->seq, c->len);
          uart_send(c->net_bad || c->skipped ? " (not all of it applied: show config)\r\n" : "\r\n");
+         cfg_send_unnumbered(c);
          if (c->nodrain) uart_send("Configuration: the data plane did not drain; routes written under pause all the same\r\n");
       } else if (c->source == CFG_SRC_EMPTY) {
          uart_send("No saved configuration: defaults (show config, save)\r\n");

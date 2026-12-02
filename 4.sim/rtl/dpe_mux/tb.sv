@@ -97,13 +97,31 @@ module tb;
     );
 
     // Sources and the sink
-    dpe_tb_src #(.SRC(DPE_ADDR_CPU))   src_cpu   (.outp(from_port[0]));
-    dpe_tb_src #(.SRC(DPE_ADDR_ETH_1)) src_eth_1 (.outp(from_port[1]));
+    // tid: the CPU's passes (#97: the peer of an echo reply), an Ethernet
+    // port's does not
+    dpe_tb_src #(.SRC(DPE_ADDR_CPU), .TID(8'h2A))   src_cpu   (.outp(from_port[0]));
+    dpe_tb_src #(.SRC(DPE_ADDR_ETH_1), .TID(8'h33)) src_eth_1 (.outp(from_port[1]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_2)) src_eth_2 (.outp(from_port[2]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_3)) src_eth_3 (.outp(from_port[3]));
     dpe_tb_src #(.SRC(DPE_ADDR_ETH_4)) src_eth_4 (.outp(from_port[4]));
 
     dpe_tb_sink #(.NAME("to_dpe")) snk (.ready(out_ready), .inp(to_dpe));
+
+    // every beat: the CPU's tid, 0 from an Ethernet port
+    int tid_beats, tid_errors;
+    always @(posedge clk) begin
+        if (rst) begin
+            tid_beats  <= 0;
+            tid_errors <= 0;
+        end
+        else if (to_dpe.tvalid && to_dpe.tready) begin
+            tid_beats <= tid_beats + 1;
+            if (to_dpe.tid !== ((to_dpe.tuser.src == DPE_ADDR_CPU) ? 8'h2A : 8'h00)) begin
+                $display("ERROR: a beat from %0d with tid %h", to_dpe.tuser.src, to_dpe.tid);
+                tid_errors <= tid_errors + 1;
+            end
+        end
+    end
 
     // Main stimulus process
     initial begin
@@ -146,6 +164,11 @@ module tb;
         snk.expect_pkt(one_beat, DPE_ADDR_ETH_2);
 
         snk.report();
+        errors += tid_errors;
+        if (tid_beats == 0) begin
+            $display("ERROR: no beat's tid checked");
+            errors++;
+        end
         if (snk.errors + errors == 0) $display("RESULT: PASS");
         else                          $display("RESULT: FAIL (%0d errors)", snk.errors + errors);
         $finish(2);

@@ -290,8 +290,13 @@ int main(void) {
     check("to .69, its entry valid here: no request", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1);
     hw[5].valid = 1;
     ipv4(0xC0A80105u, 1);
+    uint32_t held = cache.held;
     check("to .5 (entry 5 holds .69): a request for .5 out of port 2",
           net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1300) == 2 && is_request(IP_A, 2) && learnt(IP_B, B));
+    check("... counted as held (#98): .69 in use keeps the entry, not pending",
+          cache.held == held + 1 && cache.e[5].valid == NET_NBR_VALID);
+    check("... the next one to .5 (no request within the second): counted again",
+          net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1400) == 1 && cache.held == held + 2);
     ipv4(US1, 1);
     int rc = net_route_calls;
     check("to us: not a miss (no route read)", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0 &&
@@ -314,10 +319,11 @@ int main(void) {
           net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 1 && net_route_calls == rc);
     {
         uint32_t nl = cache.no_link;  // (after the gateway is learnt, t + 1100)
+        held = cache.held;
         ipv4(0xAC140006u, 1);  // routed out of port 3, which has no address; entry 6: free
         check("out of a port without an address: dropped, no request, pending, counted",
               net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1 && pending(0xAC140006u) &&
-              cache.no_link == nl + 1);
+              cache.no_link == nl + 1 && cache.held == held);
         check("... the pending entry has the route's port (show neighbors)",
               cache.e[0xAC140006u & 63].port == 3);
         check("... the next frame to it: dropped in the data plane, not here",
@@ -326,6 +332,7 @@ int main(void) {
         check("... another one whose entry is in use: dropped, counted, not pending (#94)",
               net_nbr_miss(&cfg, &cache, &rx, &tx, t + 1200) == 1 && learnt(GW, G) &&
               cache.no_link == nl + 2);
+        check("... counted in no_link only, not in held (#98)", cache.held == held);
     }
     arp(1, A, IP_A, US, 2);
     check("ARP: not a miss", net_nbr_miss(&cfg, &cache, &rx, &tx, t) == 0);
@@ -342,6 +349,49 @@ int main(void) {
     check("an echo to another address: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
     echo(US, 0, A);
     check("an echo from the CPU port: not answered", net_process_icmp(&cfg, &rx, &tx) == 0);
+    echo(US1, 2, A);
+    check("... a plain one: not one for the tunnel", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+
+    // ---- ICMP through the tunnel (#97): decrypted, tid its peer; the reply pinned to it ----
+    echo(US1, 1, A);
+    rx.tid = 5;
+    rx.bypass_stage = 1;
+    check("a decrypted echo (tid 5): never answered in the clear", net_process_icmp(&cfg, &rx, &tx) == 0);
+    memset(&tx, 0, sizeof(tx));
+    check("... answered into the tunnel: tid 5, not bypass_all, past the decryptor",
+          net_tunnel_echo(&cfg, &rx, &tx) == 1 && tx.tid == 5 && !tx.bypass_all && tx.bypass_stage &&
+          tx.len == 60 && tx.payload[12] == 0x08 && tx.payload[13] == 0x00 &&
+          word_at(tx.payload + 26) == US1 && word_at(tx.payload + 30) == 0xC0A80105u &&
+          tx.payload[34] == 0 && tx.payload[35] == 0 && net_calculate_checksum(tx.payload + 14, 20) == 0 &&
+          net_calculate_checksum(tx.payload + 34, 16) == 0 &&
+          memcmp(tx.payload + 38, rx.payload + 38, 12) == 0);
+    check("... the next frame the CPU sends (a gratuitous ARP): tid 0 again",
+          net_garp(&cfg, &tx, 1) == 1 && tx.tid == 0 && tx.bypass_all && !tx.bypass_stage);
+    echo(US1, 1, A);
+    rx.bypass_stage = 1;
+    check("tid 0: not one", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    rx.tid = 64;
+    check("tid 64 (no cryptokey entry): not one", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    rx.tid = 5;
+    rx.bypass_stage = 0;
+    check("encrypted (bypass_stage clear): not one", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    rx.bypass_stage = 1;
+    rx.bypass_all = 1;
+    check("bypass_all: not one", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    echo(0xC0A80163u, 1, A);
+    rx.tid = 5;
+    rx.bypass_stage = 1;
+    check("decrypted, to another address: not answered", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    echo(US1, 1, A);
+    rx.tid = 5;
+    rx.bypass_stage = 1;
+    rx.payload[34] = 0;  // an echo reply
+    check("decrypted, an echo reply: not answered", net_tunnel_echo(&cfg, &rx, &tx) == 0);
+    echo(US1, 1, A);
+    rx.tid = 5;
+    rx.bypass_stage = 1;
+    rx.payload[20] = 0x20;  // MF: a first fragment (its header checksum now wrong too)
+    check("decrypted, a fragment: not answered", net_tunnel_echo(&cfg, &rx, &tx) == 0);
 
     // ---- ICMP Time Exceeded (#93): from the port's address, out of it ----
     {
