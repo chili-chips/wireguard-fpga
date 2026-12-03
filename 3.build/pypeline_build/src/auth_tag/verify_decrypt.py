@@ -134,27 +134,28 @@ def make_wait_to_verify(depth=128, *, sizing=None):
             1,
         )
 
-        if state == wait_to_verify_state_t.WAIT_TO_VERIFY_BIT:
-            # Hold plaintext until this packet's verdict is accepted.
-            verify_fifo_out_ready_s = 0
-            o.axis_out_if.stream.valid = 0
-            o.verify_bit_if.ready = 1
+        match state:
+            case wait_to_verify_state_t.WAIT_TO_VERIFY_BIT:
+                # Hold plaintext until this packet's verdict is accepted.
+                verify_fifo_out_ready_s = 0
+                o.axis_out_if.stream.valid = 0
+                o.verify_bit_if.ready = 1
 
-            if verify_bit_if.stream.valid:
-                tags_match_reg = verify_bit_if.stream.data
-                state = wait_to_verify_state_t.OUTPUT_PLAINTEXT
-        else:  # if state == wait_to_verify_state_t.OUTPUT_PLAINTEXT
-            # Forward the packet with a constant verdict on every valid beat.
-            verify_fifo_out_ready_s = axis_out_if.ready
-            o.axis_out_if.stream.valid = verify_fifo_out.valid
-            o.is_verified_out = tags_match_reg
+                if verify_bit_if.stream.valid:
+                    tags_match_reg = verify_bit_if.stream.data
+                    state = wait_to_verify_state_t.OUTPUT_PLAINTEXT
+            case wait_to_verify_state_t.OUTPUT_PLAINTEXT:
+                # Forward the packet with a constant verdict on every valid beat.
+                verify_fifo_out_ready_s = axis_out_if.ready
+                o.axis_out_if.stream.valid = verify_fifo_out.valid
+                o.is_verified_out = tags_match_reg
 
-            if o.axis_out_if.stream.valid & axis_out_if.ready:
-                if o.axis_out_if.stream.data.eod[0]:
-                    state = wait_to_verify_state_t.WAIT_TO_VERIFY_BIT
+                if o.axis_out_if.stream.valid & axis_out_if.ready:
+                    if o.axis_out_if.stream.data.eod[0]:
+                        state = wait_to_verify_state_t.WAIT_TO_VERIFY_BIT
 
-            # Accept the next verdict only after this packet has drained.
-            o.verify_bit_if.ready = 0
+                # Accept the next verdict only after this packet has drained.
+                o.verify_bit_if.ready = 0
 
         fifo_result = verify_fifo_func(
             in_stream_if=aead_axis_if_t.fwd_t(verify_fifo_in_s),
@@ -230,28 +231,29 @@ def poly1305_verify_decrypt(
     o.calc_tag_if.ready = 0
     o.tags_match_if.stream = uint1_stream_null()
 
-    if state == poly1305_verify_state_t.TAKE_AUTH_TAG:
-        o.auth_tag_if.ready = 1
+    match state:
+        case poly1305_verify_state_t.TAKE_AUTH_TAG:
+            o.auth_tag_if.ready = 1
 
-        if auth_tag_if.stream.valid & o.auth_tag_if.ready:
-            auth_tag_reg = auth_tag_if.stream.data
-            state = poly1305_verify_state_t.TAKE_CALC_TAG
-    elif state == poly1305_verify_state_t.TAKE_CALC_TAG:
-        o.calc_tag_if.ready = 1
+            if auth_tag_if.stream.valid & o.auth_tag_if.ready:
+                auth_tag_reg = auth_tag_if.stream.data
+                state = poly1305_verify_state_t.TAKE_CALC_TAG
+        case poly1305_verify_state_t.TAKE_CALC_TAG:
+            o.calc_tag_if.ready = 1
 
-        if calc_tag_if.stream.valid & o.calc_tag_if.ready:
-            calc_tag_reg = calc_tag_if.stream.data
-            state = poly1305_verify_state_t.COMPARE_TAGS
-    elif state == poly1305_verify_state_t.COMPARE_TAGS:
-        tags_match_reg = auth_tag_reg == calc_tag_reg
-        state = poly1305_verify_state_t.OUTPUT_COMPARE_RESULT
-    else:  # state == poly1305_verify_state_t.OUTPUT_COMPARE_RESULT
-        # Hold the registered result until it is accepted.
-        o.tags_match_if.stream.data = tags_match_reg
-        o.tags_match_if.stream.valid = 1
+            if calc_tag_if.stream.valid & o.calc_tag_if.ready:
+                calc_tag_reg = calc_tag_if.stream.data
+                state = poly1305_verify_state_t.COMPARE_TAGS
+        case poly1305_verify_state_t.COMPARE_TAGS:
+            tags_match_reg = auth_tag_reg == calc_tag_reg
+            state = poly1305_verify_state_t.OUTPUT_COMPARE_RESULT
+        case poly1305_verify_state_t.OUTPUT_COMPARE_RESULT:
+            # Hold the registered result until it is accepted.
+            o.tags_match_if.stream.data = tags_match_reg
+            o.tags_match_if.stream.valid = 1
 
-        if tags_match_if.ready & o.tags_match_if.stream.valid:
-            state = poly1305_verify_state_t.TAKE_AUTH_TAG
+            if tags_match_if.ready & o.tags_match_if.stream.valid:
+                state = poly1305_verify_state_t.TAKE_AUTH_TAG
 
     # Sample handshakes after all output assignments.
     perf_taps.hs("verify.auth_tag", auth_tag_if.stream.valid, o.auth_tag_if.ready)

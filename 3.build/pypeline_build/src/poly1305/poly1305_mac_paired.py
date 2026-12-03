@@ -225,30 +225,32 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         response_ready: uint1_t = state == init_state_t.INIT_WAIT
         perf_taps.state("poly1305.prologue.fsm", state, INIT_STATE_NAMES)
 
-        if state == init_state_t.IDLE:
-            if key_if.stream.valid:
-                key_bytes: uint8_t[32] = uint_to_array_le(key_if.stream.data, 8)
-                r_bytes: u8_16_t
-                s_bytes: uint8_t[16]
-                for j in range(16):
-                    r_bytes.bytes[j] = key_bytes[j]
-                    s_bytes[j] = key_bytes[j + 16]
-                r_bytes = clamp(r_bytes)
-                r = array_to_uint_le(r_bytes.bytes)
-                descriptor.r = r
-                descriptor.s = array_to_uint_le(s_bytes)
-                descriptor.context = next_context
-                next_context = ~next_context
-                state = init_state_t.INIT_LAUNCH
-        elif state == init_state_t.INIT_LAUNCH:
-            if result.stream_in_if.ready:
-                state = init_state_t.INIT_WAIT
-        elif state == init_state_t.INIT_WAIT:
-            if result.stream_out_if.stream.valid:
-                descriptor.powers = result.stream_out_if.stream.data
-                state = init_state_t.OUTPUT_DESCRIPTOR
-        elif prepared_if.ready:
-            state = init_state_t.IDLE
+        match state:
+            case init_state_t.IDLE:
+                if key_if.stream.valid:
+                    key_bytes: uint8_t[32] = uint_to_array_le(key_if.stream.data, 8)
+                    r_bytes: u8_16_t
+                    s_bytes: uint8_t[16]
+                    for j in range(16):
+                        r_bytes.bytes[j] = key_bytes[j]
+                        s_bytes[j] = key_bytes[j + 16]
+                    r_bytes = clamp(r_bytes)
+                    r = array_to_uint_le(r_bytes.bytes)
+                    descriptor.r = r
+                    descriptor.s = array_to_uint_le(s_bytes)
+                    descriptor.context = next_context
+                    next_context = ~next_context
+                    state = init_state_t.INIT_LAUNCH
+            case init_state_t.INIT_LAUNCH:
+                if result.stream_in_if.ready:
+                    state = init_state_t.INIT_WAIT
+            case init_state_t.INIT_WAIT:
+                if result.stream_out_if.stream.valid:
+                    descriptor.powers = result.stream_out_if.stream.data
+                    state = init_state_t.OUTPUT_DESCRIPTOR
+            case init_state_t.OUTPUT_DESCRIPTOR:
+                if prepared_if.ready:
+                    state = init_state_t.IDLE
 
         result = init_unit(
             init_unit.in_fwd_t(stream=request),
@@ -488,18 +490,20 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         response_ready: uint1_t = state == finish_state_t.FINISH_WAIT
         perf_taps.state("poly1305.epilogue.fsm", state, FINISH_STATE_NAMES)
 
-        if state == finish_state_t.IDLE:
-            if request.valid & result.stream_in_if.ready:
-                owner_context = completed_if.stream.data.context
-                state = finish_state_t.FINISH_WAIT
-        elif state == finish_state_t.FINISH_WAIT:
-            if result.stream_out_if.stream.valid:
-                tag = result.stream_out_if.stream.data
-                tag_context = owner_context
-                state = finish_state_t.OUTPUT_TAG
-        elif auth_tag_if.ready:
-            sim_assert(tag_context == owner_context, "Poly1305 tag ownership mismatch")
-            state = finish_state_t.IDLE
+        match state:
+            case finish_state_t.IDLE:
+                if request.valid & result.stream_in_if.ready:
+                    owner_context = completed_if.stream.data.context
+                    state = finish_state_t.FINISH_WAIT
+            case finish_state_t.FINISH_WAIT:
+                if result.stream_out_if.stream.valid:
+                    tag = result.stream_out_if.stream.data
+                    tag_context = owner_context
+                    state = finish_state_t.OUTPUT_TAG
+            case finish_state_t.OUTPUT_TAG:
+                if auth_tag_if.ready:
+                    sim_assert(tag_context == owner_context, "Poly1305 tag ownership mismatch")
+                    state = finish_state_t.IDLE
 
         result = finish_unit(
             finish_unit.in_fwd_t(stream=request),

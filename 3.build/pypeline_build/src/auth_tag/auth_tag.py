@@ -92,52 +92,53 @@ def append_auth_tag(
     for i in range(POLY1305_AUTH_TAG_SIZE):
         merged[held_keep_count_reg + i] = tag_bytes[i]
 
-    if state == append_auth_tag_state_t.CIPHERTEXT:
-        # Forward ciphertext; TAG_TAIL emits the packet's final beat.
-        o.axis_out_if = axis_in_if
-        o.axis_in_if.ready = axis_out_if.ready
-        o.axis_out_if.stream.data.eod[0] = 0
-        keep_count: axis128_keep_count_t = axis128_keep_count(
-            axis_in_if.stream.data.frag
-        )
-        if axis_in_if.stream.data.eod[0] & (keep_count != POLY1305_AUTH_TAG_SIZE):
-            # Buffer a partial tail for merging, suppressing output even when
-            # stalled. Keep ready independent of valid to avoid a loop through
-            # the ciphertext fork. Waiting for the tag could deadlock that fork.
-            o.axis_out_if.stream.valid = 0
-            o.axis_in_if.ready = 1
-        if axis_in_if.stream.data.eod[0] & axis_in_if.stream.valid & o.axis_in_if.ready:
-            sim_assert(
-                keep_count != 0,
-                "append_auth_tag: zero-length payload (tlast beat with tkeep all zero)",
+    match state:
+        case append_auth_tag_state_t.CIPHERTEXT:
+            # Forward ciphertext; TAG_TAIL emits the packet's final beat.
+            o.axis_out_if = axis_in_if
+            o.axis_in_if.ready = axis_out_if.ready
+            o.axis_out_if.stream.data.eod[0] = 0
+            keep_count: axis128_keep_count_t = axis128_keep_count(
+                axis_in_if.stream.data.frag
             )
-            held_data_reg = axis_in_if.stream.data.frag.data
-            held_keep_count_reg = keep_count
-            if keep_count == POLY1305_AUTH_TAG_SIZE:
-                # The full ciphertext beat was already forwarded.
+            if axis_in_if.stream.data.eod[0] & (keep_count != POLY1305_AUTH_TAG_SIZE):
+                # Buffer a partial tail for merging, suppressing output even when
+                # stalled. Keep ready independent of valid to avoid a loop through
+                # the ciphertext fork. Waiting for the tag could deadlock that fork.
+                o.axis_out_if.stream.valid = 0
+                o.axis_in_if.ready = 1
+            if axis_in_if.stream.data.eod[0] & axis_in_if.stream.valid & o.axis_in_if.ready:
+                sim_assert(
+                    keep_count != 0,
+                    "append_auth_tag: zero-length payload (tlast beat with tkeep all zero)",
+                )
+                held_data_reg = axis_in_if.stream.data.frag.data
+                held_keep_count_reg = keep_count
+                if keep_count == POLY1305_AUTH_TAG_SIZE:
+                    # The full ciphertext beat was already forwarded.
+                    state = append_auth_tag_state_t.TAG_TAIL
+                else:
+                    state = append_auth_tag_state_t.MERGED_WORD
+        case append_auth_tag_state_t.MERGED_WORD:
+            # r ct bytes || tag[0 : 16-r], full keep, not yet eod (r < 16 here)
+            for i in range(POLY1305_AUTH_TAG_SIZE):
+                o.axis_out_if.stream.data.frag.data[i] = merged[i]
+                o.axis_out_if.stream.data.frag.keep[i] = 1
+            o.axis_out_if.stream.data.eod[0] = 0
+            o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
+            # Leave the tag unconsumed until TAG_TAIL.
+            if o.axis_out_if.stream.valid & axis_out_if.ready:
                 state = append_auth_tag_state_t.TAG_TAIL
-            else:
-                state = append_auth_tag_state_t.MERGED_WORD
-    elif state == append_auth_tag_state_t.MERGED_WORD:
-        # r ct bytes || tag[0 : 16-r], full keep, not yet eod (r < 16 here)
-        for i in range(POLY1305_AUTH_TAG_SIZE):
-            o.axis_out_if.stream.data.frag.data[i] = merged[i]
-            o.axis_out_if.stream.data.frag.keep[i] = 1
-        o.axis_out_if.stream.data.eod[0] = 0
-        o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
-        # Leave the tag unconsumed until TAG_TAIL.
-        if o.axis_out_if.stream.valid & axis_out_if.ready:
-            state = append_auth_tag_state_t.TAG_TAIL
-    else:  # TAG_TAIL
-        # tag[16-r : 16], keep = r ones, eod = 1 -- the true final beat
-        for i in range(POLY1305_AUTH_TAG_SIZE):
-            o.axis_out_if.stream.data.frag.data[i] = merged[POLY1305_AUTH_TAG_SIZE + i]
-        o.axis_out_if.stream.data.frag.keep = axis128_count_to_keep(held_keep_count_reg)
-        o.axis_out_if.stream.data.eod[0] = 1
-        o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
-        o.auth_tag_in_if.ready = axis_out_if.ready
-        if o.axis_out_if.stream.valid & axis_out_if.ready:
-            state = append_auth_tag_state_t.CIPHERTEXT
+        case append_auth_tag_state_t.TAG_TAIL:
+            # tag[16-r : 16], keep = r ones, eod = 1 -- the true final beat
+            for i in range(POLY1305_AUTH_TAG_SIZE):
+                o.axis_out_if.stream.data.frag.data[i] = merged[POLY1305_AUTH_TAG_SIZE + i]
+            o.axis_out_if.stream.data.frag.keep = axis128_count_to_keep(held_keep_count_reg)
+            o.axis_out_if.stream.data.eod[0] = 1
+            o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
+            o.auth_tag_in_if.ready = axis_out_if.ready
+            if o.axis_out_if.stream.valid & axis_out_if.ready:
+                state = append_auth_tag_state_t.CIPHERTEXT
 
     # Sample handshakes after all output assignments.
     perf_taps.hs(

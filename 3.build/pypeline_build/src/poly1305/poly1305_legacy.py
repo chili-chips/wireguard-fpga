@@ -146,51 +146,52 @@ def poly1305_mac_fsm(
     # probe would count the next state rather than the current one.
     perf_taps.state("poly1305.fsm", state, POLY1305_STATE_NAMES)
 
-    if state == poly1305_state_t.IDLE:
-        # Reset state
-        is_last_block = 0  # Not the last block yet
-        u320_zero: u320_t = u320_null()
-        a = u320_zero  # Initialize accumulator to 0
-        r = u320_zero  # Initialize r to 0
-        s = u320_zero  # Initialize s to 0
-        # Wait for poly1305_key
-        o.key_if.ready = 1
-        if key_if.stream.valid & o.key_if.ready:
-            key_bytes: uint8_t[POLY1305_KEY_SIZE] = uint_to_array_le(key_if.stream.data, 8)
-            # Split key into r and s
-            r_bytes: u8_16_t  # r part of the key
-            s_bytes: u8_16_t  # s part of the key
-            for i in range(POLY1305_KEY_SIZE // 2):
-                r_bytes.bytes[i] = key_bytes[i]
-                s_bytes.bytes[i] = key_bytes[i + 16]
-            # Clamp r according to the spec
-            r_bytes = clamp(r_bytes)
-            # Convert r and s to u320_t and save in regs
-            r = bytes16_to_uint320(r_bytes.bytes)
-            s = bytes16_to_uint320(s_bytes.bytes)
-            # Then start per block iterations
-            state = poly1305_state_t.START_ITER
-    elif state == poly1305_state_t.FINISH_ITER:
-        # Wait for 'a' data out of compute
-        if from_compute_if.stream.valid:
-            a = from_compute_if.stream.data
-            # if last block do final step
-            if is_last_block:
-                state = poly1305_state_t.A_PLUS_S
-            else:
-                # More blocks using 'a' next
+    match state:
+        case poly1305_state_t.IDLE:
+            # Reset state
+            is_last_block = 0  # Not the last block yet
+            u320_zero: u320_t = u320_null()
+            a = u320_zero  # Initialize accumulator to 0
+            r = u320_zero  # Initialize r to 0
+            s = u320_zero  # Initialize s to 0
+            # Wait for poly1305_key
+            o.key_if.ready = 1
+            if key_if.stream.valid & o.key_if.ready:
+                key_bytes: uint8_t[POLY1305_KEY_SIZE] = uint_to_array_le(key_if.stream.data, 8)
+                # Split key into r and s
+                r_bytes: u8_16_t  # r part of the key
+                s_bytes: u8_16_t  # s part of the key
+                for i in range(POLY1305_KEY_SIZE // 2):
+                    r_bytes.bytes[i] = key_bytes[i]
+                    s_bytes.bytes[i] = key_bytes[i + 16]
+                # Clamp r according to the spec
+                r_bytes = clamp(r_bytes)
+                # Convert r and s to u320_t and save in regs
+                r = bytes16_to_uint320(r_bytes.bytes)
+                s = bytes16_to_uint320(s_bytes.bytes)
+                # Then start per block iterations
                 state = poly1305_state_t.START_ITER
-    elif state == poly1305_state_t.A_PLUS_S:
-        # a += s
-        a = uint320_add(a, s)
-        # Output a next
-        state = poly1305_state_t.OUTPUT_AUTH_TAG
-    elif state == poly1305_state_t.OUTPUT_AUTH_TAG:
-        # First 16 bytes of 'a' are the output
-        o.auth_tag_if.stream.data = concat(a.limbs[1], a.limbs[0])
-        o.auth_tag_if.stream.valid = 1
-        if o.auth_tag_if.stream.valid & auth_tag_if.ready:
-            state = poly1305_state_t.IDLE
+        case poly1305_state_t.FINISH_ITER:
+            # Wait for 'a' data out of compute
+            if from_compute_if.stream.valid:
+                a = from_compute_if.stream.data
+                # if last block do final step
+                if is_last_block:
+                    state = poly1305_state_t.A_PLUS_S
+                else:
+                    # More blocks using 'a' next
+                    state = poly1305_state_t.START_ITER
+        case poly1305_state_t.A_PLUS_S:
+            # a += s
+            a = uint320_add(a, s)
+            # Output a next
+            state = poly1305_state_t.OUTPUT_AUTH_TAG
+        case poly1305_state_t.OUTPUT_AUTH_TAG:
+            # First 16 bytes of 'a' are the output
+            o.auth_tag_if.stream.data = concat(a.limbs[1], a.limbs[0])
+            o.auth_tag_if.stream.valid = 1
+            if o.auth_tag_if.stream.valid & auth_tag_if.ready:
+                state = poly1305_state_t.IDLE
 
     # Keep this separate: same-cycle state readback lets FINISH_ITER launch
     # the next block immediately after receiving the accumulator result.

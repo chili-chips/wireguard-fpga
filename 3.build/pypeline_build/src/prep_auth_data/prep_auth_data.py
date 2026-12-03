@@ -76,67 +76,68 @@ def prep_auth_data_fsm(
     o.axis_in_if.ready = 0
     o.axis_if.stream = axis128_stream_null()
 
-    if state == prep_auth_data_state_t.IDLE:
-        # Wait for ciphertext, holding it until any AAD has been emitted.
-        if axis_in_if.stream.valid:
-            if aad_len > 0:
-                aad_reg = aad
-                counter = aad_len
-                state = prep_auth_data_state_t.AAD_STATE
-            else:
-                state = prep_auth_data_state_t.CIPHERTEXT
-                counter = 0
-    elif state == prep_auth_data_state_t.AAD_STATE:
-        # Emit up to 16 AAD bytes, zero-padded to a full block.
-        for i in range(16):
-            if counter > i:
-                o.axis_if.stream.data.frag.data[i] = aad_reg[i]
-            o.axis_if.stream.data.frag.keep[i] = 1
-        o.axis_if.stream.valid = 1
+    match state:
+        case prep_auth_data_state_t.IDLE:
+            # Wait for ciphertext, holding it until any AAD has been emitted.
+            if axis_in_if.stream.valid:
+                if aad_len > 0:
+                    aad_reg = aad
+                    counter = aad_len
+                    state = prep_auth_data_state_t.AAD_STATE
+                else:
+                    state = prep_auth_data_state_t.CIPHERTEXT
+                    counter = 0
+        case prep_auth_data_state_t.AAD_STATE:
+            # Emit up to 16 AAD bytes, zero-padded to a full block.
+            for i in range(16):
+                if counter > i:
+                    o.axis_if.stream.data.frag.data[i] = aad_reg[i]
+                o.axis_if.stream.data.frag.keep[i] = 1
+            o.axis_if.stream.valid = 1
 
-        if o.axis_if.stream.valid & axis_if.ready:
-            if counter > 16:
-                # Shift the next AAD bytes to the bottom of the array.
-                for i in range(AAD_MAX_LEN - 16):
-                    aad_reg[i] = aad_reg[i + 16]
-                counter = counter - 16
-            else:
-                state = prep_auth_data_state_t.CIPHERTEXT
-                counter = 0
-    elif state == prep_auth_data_state_t.CIPHERTEXT:
-        # Forward ciphertext, zero-padding unused bytes to a full block.
-        o.axis_if = axis_in_if
-        o.axis_in_if.ready = axis_if.ready
-        # The lengths block, not ciphertext, ends the authentication stream.
-        o.axis_if.stream.data.eod[0] = 0
-        for i in range(16):
-            o.axis_if.stream.data.frag.keep[i] = 1
-            if ~axis_in_if.stream.data.frag.keep[i]:
-                o.axis_if.stream.data.frag.data[i] = 0
+            if o.axis_if.stream.valid & axis_if.ready:
+                if counter > 16:
+                    # Shift the next AAD bytes to the bottom of the array.
+                    for i in range(AAD_MAX_LEN - 16):
+                        aad_reg[i] = aad_reg[i + 16]
+                    counter = counter - 16
+                else:
+                    state = prep_auth_data_state_t.CIPHERTEXT
+                    counter = 0
+        case prep_auth_data_state_t.CIPHERTEXT:
+            # Forward ciphertext, zero-padding unused bytes to a full block.
+            o.axis_if = axis_in_if
+            o.axis_in_if.ready = axis_if.ready
+            # The lengths block, not ciphertext, ends the authentication stream.
+            o.axis_if.stream.data.eod[0] = 0
+            for i in range(16):
+                o.axis_if.stream.data.frag.keep[i] = 1
+                if ~axis_in_if.stream.data.frag.keep[i]:
+                    o.axis_if.stream.data.frag.data[i] = 0
 
-        # Count transferred ciphertext bytes, excluding padding.
-        if axis_in_if.stream.valid & o.axis_in_if.ready:
-            counter = counter + aead_types.axis128_keep_count(axis_in_if.stream.data.frag)
-            if axis_in_if.stream.data.eod[0]:
-                state = prep_auth_data_state_t.LENGTHS
-    else:  # LENGTHS
-        # Two little-endian 64-bit byte lengths fill the final block.
-        pos = 0
-        # AAD length
-        for i in range(8):
-            o.axis_if.stream.data.frag.data[pos] = aad_len >> (i * 8)
-            o.axis_if.stream.data.frag.keep[pos] = 1
-            pos += 1
-        # Ciphertext length
-        for i in range(8):
-            o.axis_if.stream.data.frag.data[pos] = counter >> (i * 8)
-            o.axis_if.stream.data.frag.keep[pos] = 1
-            pos += 1
-        o.axis_if.stream.data.eod[0] = 1
-        o.axis_if.stream.valid = 1
+            # Count transferred ciphertext bytes, excluding padding.
+            if axis_in_if.stream.valid & o.axis_in_if.ready:
+                counter = counter + aead_types.axis128_keep_count(axis_in_if.stream.data.frag)
+                if axis_in_if.stream.data.eod[0]:
+                    state = prep_auth_data_state_t.LENGTHS
+        case prep_auth_data_state_t.LENGTHS:
+            # Two little-endian 64-bit byte lengths fill the final block.
+            pos = 0
+            # AAD length
+            for i in range(8):
+                o.axis_if.stream.data.frag.data[pos] = aad_len >> (i * 8)
+                o.axis_if.stream.data.frag.keep[pos] = 1
+                pos += 1
+            # Ciphertext length
+            for i in range(8):
+                o.axis_if.stream.data.frag.data[pos] = counter >> (i * 8)
+                o.axis_if.stream.data.frag.keep[pos] = 1
+                pos += 1
+            o.axis_if.stream.data.eod[0] = 1
+            o.axis_if.stream.valid = 1
 
-        if o.axis_if.stream.valid & axis_if.ready:
-            state = prep_auth_data_state_t.IDLE
+            if o.axis_if.stream.valid & axis_if.ready:
+                state = prep_auth_data_state_t.IDLE
 
     # Simulation-only handshake probes at the formatter boundaries.
     perf_taps.hs(
@@ -228,64 +229,65 @@ def prep_auth_data_wide(
     incoming: block_t[2]
     push: count_t = 0
     nbytes = aead_keep_count(axis_in_if.stream.data.frag)
-    if state == state_t.IDLE:
-        if axis_in_if.stream.valid:
-            sim_assert(aad_len <= AAD_MAX_LEN, "AAD exceeds supported size")
-            aad_reg = aad
-            aad_length = aad_len
-            ct_length = 0
-            if aad_len > 0:
-                state = state_t.AAD_STATE
-            else:
+    match state:
+        case state_t.IDLE:
+            if axis_in_if.stream.valid:
+                sim_assert(aad_len <= AAD_MAX_LEN, "AAD exceeds supported size")
+                aad_reg = aad
+                aad_length = aad_len
+                ct_length = 0
+                if aad_len > 0:
+                    state = state_t.AAD_STATE
+                else:
+                    state = state_t.CIPHERTEXT
+        case state_t.AAD_STATE:
+            if remaining <= 2:
+                push = 1
+                if aad_length > 16:
+                    push = 2
+                for j in range(16):
+                    incoming[0].data[j] = 0
+                    incoming[1].data[j] = 0
+                    if aad_length > j:
+                        incoming[0].data[j] = aad_reg[j]
+                    if aad_length > j + 16:
+                        incoming[1].data[j] = aad_reg[j + 16]
                 state = state_t.CIPHERTEXT
-    elif state == state_t.AAD_STATE:
-        if remaining <= 2:
-            push = 1
-            if aad_length > 16:
-                push = 2
-            for j in range(16):
-                incoming[0].data[j] = 0
-                incoming[1].data[j] = 0
-                if aad_length > j:
-                    incoming[0].data[j] = aad_reg[j]
-                if aad_length > j + 16:
-                    incoming[1].data[j] = aad_reg[j + 16]
-            state = state_t.CIPHERTEXT
-    elif state == state_t.CIPHERTEXT:
-        # Reserve room for both halves without depending on source valid.
-        o.axis_in_if.ready = remaining <= 2
-        if axis_in_if.stream.valid & o.axis_in_if.ready:
-            sim_assert(nbytes > 0, "Empty ciphertext frame")
-            sim_assert(
-                (nbytes == 32) | axis_in_if.stream.data.eod[0],
-                "Partial nonfinal ciphertext beat",
-            )
-            push = 1
-            if nbytes > 16:
-                push = 2
-            for j in range(16):
-                incoming[0].data[j] = 0
-                incoming[1].data[j] = 0
-                if axis_in_if.stream.data.frag.keep[j]:
-                    incoming[0].data[j] = axis_in_if.stream.data.frag.data[j]
-                if axis_in_if.stream.data.frag.keep[j + 16]:
-                    incoming[1].data[j] = axis_in_if.stream.data.frag.data[j + 16]
-            ct_length += nbytes
-            if axis_in_if.stream.data.eod[0]:
-                state = state_t.LENGTHS
-    elif state == state_t.LENGTHS:
-        if remaining < 4:
-            push = 1
-            # Two little-endian 64-bit byte lengths form the final block.
-            for j in range(8):
-                incoming[0].data[j] = aad_length >> (8 * j)
-                incoming[0].data[j + 8] = ct_length >> (8 * j)
-            incoming[0].last = 1
-            state = state_t.DRAIN
-    else:  # DRAIN
-        # Finish this packet before accepting the next packet's AAD.
-        if remaining == 0:
-            state = state_t.IDLE
+        case state_t.CIPHERTEXT:
+            # Reserve room for both halves without depending on source valid.
+            o.axis_in_if.ready = remaining <= 2
+            if axis_in_if.stream.valid & o.axis_in_if.ready:
+                sim_assert(nbytes > 0, "Empty ciphertext frame")
+                sim_assert(
+                    (nbytes == 32) | axis_in_if.stream.data.eod[0],
+                    "Partial nonfinal ciphertext beat",
+                )
+                push = 1
+                if nbytes > 16:
+                    push = 2
+                for j in range(16):
+                    incoming[0].data[j] = 0
+                    incoming[1].data[j] = 0
+                    if axis_in_if.stream.data.frag.keep[j]:
+                        incoming[0].data[j] = axis_in_if.stream.data.frag.data[j]
+                    if axis_in_if.stream.data.frag.keep[j + 16]:
+                        incoming[1].data[j] = axis_in_if.stream.data.frag.data[j + 16]
+                ct_length += nbytes
+                if axis_in_if.stream.data.eod[0]:
+                    state = state_t.LENGTHS
+        case state_t.LENGTHS:
+            if remaining < 4:
+                push = 1
+                # Two little-endian 64-bit byte lengths form the final block.
+                for j in range(8):
+                    incoming[0].data[j] = aad_length >> (8 * j)
+                    incoming[0].data[j + 8] = ct_length >> (8 * j)
+                incoming[0].last = 1
+                state = state_t.DRAIN
+        case state_t.DRAIN:
+            # Finish this packet before accepting the next packet's AAD.
+            if remaining == 0:
+                state = state_t.IDLE
 
     # Shift out transferred blocks, then append new blocks at constant indices.
     shifted: block_t[4]

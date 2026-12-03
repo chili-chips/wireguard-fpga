@@ -297,30 +297,31 @@ def chacha20_fsm(
     if input_side_state == chacha20_state_t.PLAINTEXT:
         o.axis_in_if = in_to_block.narrow_in_if
 
-    if input_side_state == chacha20_state_t.POLY_KEY:
-        # Wait for incoming plaintext
-        if axis_in_if.stream.valid | block_in_stream.valid:
-            # Do poly1305_key_gen, use counter 0 and generate a block
-            # Start by putting zero data and block_count=0 into chacha pipeline
-            for i in range(CHACHA20_BLOCK_SIZE):
-                o.to_pipeline_if.stream.data.axis_in.frag.data[i] = 0
-                o.to_pipeline_if.stream.data.axis_in.frag.keep[i] = 1
-            o.to_pipeline_if.stream.valid = 1
-            # Wait until data accepted into pipeline
-            if to_pipeline_if.ready:
+    match input_side_state:
+        case chacha20_state_t.POLY_KEY:
+            # Wait for incoming plaintext
+            if axis_in_if.stream.valid | block_in_stream.valid:
+                # Do poly1305_key_gen, use counter 0 and generate a block
+                # Start by putting zero data and block_count=0 into chacha pipeline
+                for i in range(CHACHA20_BLOCK_SIZE):
+                    o.to_pipeline_if.stream.data.axis_in.frag.data[i] = 0
+                    o.to_pipeline_if.stream.data.axis_in.frag.keep[i] = 1
+                o.to_pipeline_if.stream.valid = 1
+                # Wait until data accepted into pipeline
+                if to_pipeline_if.ready:
+                    block_count = block_count + 1
+                    # then allow a packet of plaintext to flow into the pipeline
+                    input_side_state = chacha20_state_t.PLAINTEXT
+        case chacha20_state_t.PLAINTEXT:
+            o.to_pipeline_if.stream.data.axis_in = block_in_stream.data
+            o.to_pipeline_if.stream.valid = block_in_stream.valid
+            block_in_ready = to_pipeline_if.ready  # FEEDBACK
+            if o.to_pipeline_if.stream.valid & to_pipeline_if.ready:
                 block_count = block_count + 1
-                # then allow a packet of plaintext to flow into the pipeline
-                input_side_state = chacha20_state_t.PLAINTEXT
-    else:  # if input_side_state == chacha20_state_t.PLAINTEXT:
-        o.to_pipeline_if.stream.data.axis_in = block_in_stream.data
-        o.to_pipeline_if.stream.valid = block_in_stream.valid
-        block_in_ready = to_pipeline_if.ready  # FEEDBACK
-        if o.to_pipeline_if.stream.valid & to_pipeline_if.ready:
-            block_count = block_count + 1
-            # if this was last block into pipeline then reset counter and poly key next
-            if o.to_pipeline_if.stream.data.axis_in.eod[0]:
-                block_count = 0
-                input_side_state = chacha20_state_t.POLY_KEY
+                # if this was last block into pipeline then reset counter and poly key next
+                if o.to_pipeline_if.stream.data.axis_in.eod[0]:
+                    block_count = 0
+                    input_side_state = chacha20_state_t.POLY_KEY
 
     # Output side FSM
     # Get poly1305_key_gen data or ciphertext out of pipeline
@@ -333,27 +334,28 @@ def chacha20_fsm(
     # Default no block going out
     block_to_out_axis_in: axis512_if_t.stream_t = axis512_stream_null()
     block_to_out_axis_in_ready: Feedback[uint1_t]
-    if output_side_state == chacha20_state_t.POLY_KEY:
-        # Wait for the poly key cycle of data to come out of the pipeline
-        # it goes out the poly1305_key output stream
-        # First 32 bytes of the block become the Poly1305 key
-        poly_key_bytes: uint8_t[POLY1305_KEY_SIZE]
-        for i in range(POLY1305_KEY_SIZE):
-            poly_key_bytes[i] = from_pipeline_if.stream.data.frag.data[i]
-        o.key_if.stream.data = array_to_uint_le(poly_key_bytes)
-        o.key_if.stream.valid = from_pipeline_if.stream.valid
-        o.from_pipeline_if.ready = key_if.ready
-        # When output of key happens move on to plaintext
-        if o.key_if.stream.valid & key_if.ready:
-            output_side_state = chacha20_state_t.PLAINTEXT
-    else:  # if output_side_state == chacha20_state_t.PLAINTEXT
-        # Wait for the last cycle of ciphertext data to come out of the pipeline
-        block_to_out_axis_in = from_pipeline_if.stream
-        o.from_pipeline_if.ready = block_to_out_axis_in_ready
-        if from_pipeline_if.stream.valid & o.from_pipeline_if.ready:
-            # If this was last block then reset state
-            if from_pipeline_if.stream.data.eod[0]:
-                output_side_state = chacha20_state_t.POLY_KEY
+    match output_side_state:
+        case chacha20_state_t.POLY_KEY:
+            # Wait for the poly key cycle of data to come out of the pipeline
+            # it goes out the poly1305_key output stream
+            # First 32 bytes of the block become the Poly1305 key
+            poly_key_bytes: uint8_t[POLY1305_KEY_SIZE]
+            for i in range(POLY1305_KEY_SIZE):
+                poly_key_bytes[i] = from_pipeline_if.stream.data.frag.data[i]
+            o.key_if.stream.data = array_to_uint_le(poly_key_bytes)
+            o.key_if.stream.valid = from_pipeline_if.stream.valid
+            o.from_pipeline_if.ready = key_if.ready
+            # When output of key happens move on to plaintext
+            if o.key_if.stream.valid & key_if.ready:
+                output_side_state = chacha20_state_t.PLAINTEXT
+        case chacha20_state_t.PLAINTEXT:
+            # Wait for the last cycle of ciphertext data to come out of the pipeline
+            block_to_out_axis_in = from_pipeline_if.stream
+            o.from_pipeline_if.ready = block_to_out_axis_in_ready
+            if from_pipeline_if.stream.valid & o.from_pipeline_if.ready:
+                # If this was last block then reset state
+                if from_pipeline_if.stream.data.eod[0]:
+                    output_side_state = chacha20_state_t.POLY_KEY
 
     # Convert pipeline output back to the selected AEAD bus width.
     block_to_out = axis512_to_aead(

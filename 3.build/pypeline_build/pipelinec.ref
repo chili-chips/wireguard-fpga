@@ -8,6 +8,7 @@
 # the native testbenches; native sim casting every wire write to the wire's type
 # (PipelineC#392: the testbenches write plain ints, port_waves packs them);
 # a PipelineC that imports without distutils (CI runs Python 3.12);
-# --module_prefix (PipelineC#400), which build.py --enc and --dec pass; and,
+# --module_prefix (PipelineC#400), which build.py --enc and --dec pass;
+# match statements (PipelineC#76); and,
 # on Python 3.14 and later, lazy annotations (PipelineC#417).
-52ece57c941b0c9487efea111d11291f408194f7
+8a7be595b789fa314ee00bb777eb98a74052e549
