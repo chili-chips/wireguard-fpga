@@ -404,6 +404,13 @@ set_property PACKAGE_PIN R16 [get_ports e4_reset]
 
 ### Clocks Routing ###
 
+# MII TX clock pins and eth PLL clock off the CMT column: without these, Vivado place fails (30-120/30-99)
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e1_txc_IBUF]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e2_txc_IBUF]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e3_txc_IBUF]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e4_txc_IBUF]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -of_objects [get_pins u_clk_rst_gen/u_eth_pll/eth_gtx_bufg_inst/O]]
+
 # the PLL clocks by their output pins, not by their derived names (TIMING-28)
 set sys_clk [get_clocks -of_objects [get_pins u_clk_rst_gen/u_sys_pll/sys_pll/CLKOUT0]]
 set eth_clk [get_clocks -of_objects [get_pins u_clk_rst_gen/u_eth_pll/eth_pll/CLKOUT0]]

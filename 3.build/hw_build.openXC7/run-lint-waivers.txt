@@ -103,6 +103,11 @@ reset 'u_dpe\.u_dpe_mux\.u_dpe_if_skid_buffer_to_dpe\.sbuff\.g_skid\.m_axis_tdat
 #   The register slice on the shared core's decrypt output: tdata (the
 #   plaintext's first beat, its IPv4 length), read only with its tvalid
 reset 'u_dpe\.u_dpe_switch\.u_dec_out_reg\.g_skid\.m_axis_tdata_reg'
+#   The decryptor's output skid buffer: tdata (the plaintext's beat 2, its IPv4
+#   destination's lower half), which the egress route lookup compares as it
+#   comes in and picks the first match by (lkup_route_mem pick); read only
+#   with its tvalid
+reset 'u_dpe\.u_dpe_switch\.u_decryptor\.u_dpe_if_skid_buffer_output\.sbuff\.g_skid\.m_axis_tdata_reg'
 
 # external_lib: a reset synchronizer's output resets the async FIFO reset
 # synchronizers (async) and the logic of its clock domain (sync), by design

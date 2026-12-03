@@ -360,21 +360,21 @@ module lkup_egress
   assign nb_sta.rd_ack  = nb_rd_ack;
   assign nb_sta.rd_data = nb_rd_data;
 
-  // what the entry the lookup picks for lookup_ip does, and its gateway when
-  // it has one. lkup_route_mem answers a clock after lookup_ip (its compares
-  // registered), so the lookups start as the addresses come in, from the
-  // beats themselves (COLLECT): the inner source with beat 1, its answer
-  // kept (src_peer, src_enc) the clock after; the destination with beat 2, its
-  // answer there in DECIDE. No clock is lost to the register
-  route_act_t    route;
-  logic          route_has_gw;
-  ipv4_addr_t    route_gw;
-  ipv4_addr_t    route_req_ip;  // the destination, once in
-  ipv4_addr_t    lookup_ip;
-  // the inner source's route, what SRC needs of it: its peer, through the tunnel
-  dpe_peer_idx_t src_peer;
-  logic          src_enc;
-  logic          src_pend;  // the lookup answers for the inner source now
+  // what the entry the lookup picks does, and its gateway when it has one,
+  // all registered. lkup_route_mem takes an address in two halves a clock
+  // apart (lookup_hi, lookup_lo) and answers the clock after the second, so
+  // the lookups go as the addresses come in, from the beats themselves: the
+  // destination's upper half with beat 1, its lower half with beat 2, its
+  // answer there in DECIDE; then the inner source (all in beat 1, kept in
+  // src_ip), its halves with beat 2 and in DECIDE, its answer there in SRC.
+  // No clock is lost to the registers
+  route_act_t        route;
+  logic              route_has_gw;
+  ipv4_addr_t        route_gw;
+  ipv4_addr_t        route_req_ip;  // the destination, once in
+  ipv4_addr_t        src_ip;  // the inner source, from beat 1
+  logic       [15:0] lookup_hi;
+  logic       [15:0] lookup_lo;
 
   lkup_route_mem #(
       .ENTRY_COUNT (ENTRY_COUNT)
@@ -389,7 +389,8 @@ module lkup_egress
       .raddr (mem_idx),
       .rdata (rdata),
 
-      .req_ip        (lookup_ip),
+      .req_hi        (lookup_hi),
+      .req_lo        (lookup_lo),
       .rsp_hit       (  /*LINT:OK*/),  // a miss takes the defaults
       .rsp_route_idx (  /*LINT:OK*/),  // not needed: the entry comes with it
       .rsp           (route),
@@ -623,16 +624,25 @@ module lkup_egress
 
   drop_t drop_next;  // the frame is dropped now, and why
 
-  // what the route lookup compares this clock: with beat 1 the inner source
-  // (all in it), with beat 2 the destination (its first half from beat 1),
-  // else the destination as held
+  // what the route lookup compares this clock. The upper halves: the
+  // destination's with beat 1, the inner source's with beat 2; the lower
+  // halves: the destination's with beat 2, the inner source's in DECIDE (the
+  // clock after beat 2). Else the destination's, as held
   always_comb begin
-    lookup_ip = route_req_ip;
+    lookup_hi = route_req_ip[31:16];
+    lookup_lo = route_req_ip[15:0];
     if (state == COLLECT && in_beat == DA_HI_BEAT) begin
-      lookup_ip = {be16(inp.tdata, IPV4_SRC_OFFSET), be16(inp.tdata, IPV4_SRC_OFFSET + 2)};
+      lookup_hi = be16(inp.tdata, IPV4_DST_OFFSET);
     end
     else if (state == COLLECT && in_beat == DA_LO_BEAT) begin
-      lookup_ip = {route_req_ip[31:16], be16(inp.tdata, IPV4_DST_OFFSET + 2)};
+      lookup_lo = be16(inp.tdata, IPV4_DST_OFFSET + 2);
+      // until beat 2 is in, the upper half stays the destination's
+      if (in_hs) begin
+        lookup_hi = src_ip[31:16];
+      end
+    end
+    else if (state == DECIDE) begin
+      lookup_lo = src_ip[15:0];
     end
   end
 
@@ -771,15 +781,15 @@ module lkup_egress
         end
       end
 
-      // the inner source's route (src_peer, src_enc: looked up in COLLECT): through
-      // the tunnel from that peer, or the packet goes (WireGuard's AllowedIPs)
-      // (and a next hop the CPU waits for: dropped). A pinned frame (the
-      // CPU's for one peer, #97): its destination's route (decided) through
-      // the tunnel to that peer, or it goes
+      // the inner source's route (route: its answer now, looked up from beat 2
+      // and DECIDE): through the tunnel from that peer, or the packet goes
+      // (WireGuard's AllowedIPs) (and a next hop the CPU waits for: dropped).
+      // A pinned frame (the CPU's for one peer, #97): its destination's route
+      // (decided) through the tunnel to that peer, or it goes
       SRC: begin
         // (tag 0: no peer, #97; a pinned frame never has it)
         if (from_peer == '0 || (pinned ? !(decided.encrypt && decided.peer_idx == from_peer) :
-                                         !(src_enc && src_peer == from_peer))) begin
+                                         !(route.encrypt && route.peer_idx == from_peer))) begin
           state_next    = DROP;
           drop_next.src = 1'b1;
         end
@@ -865,9 +875,7 @@ module lkup_egress
       end
       decided          <= ROUTE_DEFAULT;
       route_req_ip     <= '0;
-      src_peer         <= '0;
-      src_enc          <= 1'b0;
-      src_pend         <= 1'b0;
+      src_ip           <= '0;
       flush_limit      <= '0;
       frame_src        <= DPE_ADDR_CPU;
       frame_bypass_all <= 1'b0;
@@ -940,12 +948,6 @@ module lkup_egress
       if ((state == IDLE || state == COLLECT) && in_hs) begin
         last_in <= inp.tlast;
       end
-      // the lookup's answer for the inner source (beat 1 a clock ago)
-      src_pend <= (state == COLLECT) & in_hs & (in_beat == DA_HI_BEAT);
-      if (src_pend) begin
-        src_peer <= route.peer_idx;
-        src_enc  <= route.encrypt;
-      end
 
       if (state == IDLE) begin
         if (in_hs && !inp.tuser.bypass_all) begin
@@ -971,6 +973,7 @@ module lkup_egress
 
         if (in_beat == DA_HI_BEAT) begin
           route_req_ip[31:16] <= be16(inp.tdata, IPV4_DST_OFFSET);
+          src_ip <= {be16(inp.tdata, IPV4_SRC_OFFSET), be16(inp.tdata, IPV4_SRC_OFFSET + 2)};
         end
         if (in_beat == TTL_BEAT) begin
           ttl_le1 <= ~|in_ttl[7:1];
@@ -987,7 +990,7 @@ module lkup_egress
           hdr_in <= inp.tkeep[$clog2(BEAT_BYTES)'(IPV4_OFFSET-1+4*hdr_ihl)];
           route_req_ip[15:0] <= be16(inp.tdata, IPV4_DST_OFFSET + 2);
           da_ok <= inp.tkeep[(IPV4_DST_OFFSET+3)%BEAT_BYTES];
-          to_us <= is_ours(lookup_ip);  // the destination, as it comes in
+          to_us <= is_ours({route_req_ip[31:16], lookup_lo});  // the destination, as it comes in
           // an echo request: type 8, code 0, both in the frame
           echo_req <= echo_req
                    & (byte_at(inp.tdata, ICMP_TYPE_OFFSET) == ICMP_ECHO_REQ)

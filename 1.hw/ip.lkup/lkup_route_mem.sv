@@ -50,6 +50,10 @@
 //     entry the match picks, not 2k flops behind a 64-way multiplexer.
 //   - A free entry (valid clear: after reset, or freed by the CPU) matches
 //     nothing; no prefix and mask can say that (0/0 matches every address).
+//   - The address in two halves a clock apart (req_hi, req_lo), as an IPv4
+//     destination comes in over two beats: the upper halves' compares are
+//     registered (hi_q), then the first match's action and index (rsp*),
+//     the gateway read at that index.
 //==========================================================================
 
 module lkup_route_mem
@@ -62,7 +66,7 @@ module lkup_route_mem
     parameter route_act_t DEFAULT     = ROUTE_DEFAULT         // no entry matches
 ) (
     input  logic                         clk,
-    input  logic                         rst,            // hit_q, the valid and has_gw flags
+    input  logic                         rst,            // hi_q, rsp, the valid and has_gw flags
     // Write Interface: the fields of entry waddr that we selects
     input  logic       [ROUTE_IDX_W-1:0] waddr,
     input  route_we_t                    we,
@@ -72,8 +76,11 @@ module lkup_route_mem
     input  logic       [ROUTE_IDX_W-1:0] raddr,
     output route_t                       rdata,
 
-    // Lookup Interface: the first entry that matches req_ip
-    input  logic       [           31:0] req_ip,
+    // Lookup Interface: the first entry that matches an IPv4 address given in
+    // two halves, req_hi, then req_lo a clock later; the answer a clock after
+    // req_lo. One address a clock, overlapped (req_hi of the next with req_lo)
+    input  logic       [           15:0] req_hi,
+    input  logic       [           15:0] req_lo,
     output logic                         rsp_hit,
     output logic       [ROUTE_IDX_W-1:0] rsp_route_idx,
     output route_act_t                   rsp,            // what it does
@@ -156,47 +163,84 @@ module lkup_route_mem
   // ---------------------------
   // LOOKUP LOGIC (Priority Encoder)
   // ---------------------------
-  // The 64 compares, registered (hit_q): the answer comes a clock after
-  // req_ip. The compares and the first-match select after them did not fit
-  // one 80 MHz clock with the egress lookup's decisions (Vivado: -3 ns)
-  logic [ENTRY_COUNT-1:0] hit_vec, hit_q;
+  // Two registered steps, as an IPv4 destination comes in over two beats:
+  // the upper halves of the 64 compares (hi_q, from req_hi), then with
+  // req_lo the lower halves, the first match, its action and index (rsp*).
+  // So the egress lookup decides from flops. With the whole compares
+  // registered and the select after them, select and decisions in one clock
+  // were up to 25 LUT levels, the worst bus_cpu.clk path (#99)
+  logic [ENTRY_COUNT-1:0] hi_vec, hi_q, hit_vec;
 
   for (genvar k = 0; k < ENTRY_COUNT; k++) begin : g_cam_match
-    assign hit_vec[k] = valid[k]
-                      & ((req_ip & routes[k].mask) == (routes[k].prefix & routes[k].mask));
+    assign hi_vec[k]  = valid[k]
+                      & ((req_hi & routes[k].mask[31:16]) ==
+                         (routes[k].prefix[31:16] & routes[k].mask[31:16]));
+    assign hit_vec[k] = hi_q[k]
+                      & ((req_lo & routes[k].mask[15:0]) ==
+                         (routes[k].prefix[15:0] & routes[k].mask[15:0]));
   end
 
   always_ff @(posedge clk) begin
     if (rst) begin
-      hit_q <= '0;
+      hi_q <= '0;
     end
     else begin
-      hit_q <= hit_vec;
+      hi_q <= hi_vec;
     end
   end
 
-  logic [ROUTE_IDX_W-1:0] best_idx;
-  logic                   hit_found;
+  // The first match: a balanced tree of 2-way picks (log2 ENTRY_COUNT
+  // levels), not a 64-long priority chain. Node n picks its lower child
+  // (2n+1, the lower entries) when that has a hit, else its upper one
+  // (2n+2); the leaves, ENTRY_COUNT-1 to 2*ENTRY_COUNT-2, are the entries
+  // in order, each with what it does, so no 64:1 multiplexer follows
+  if ((1 << ROUTE_IDX_W) != ENTRY_COUNT) begin : g_param_check
+    $error("lkup_route_mem: ENTRY_COUNT must be a power of 2");
+  end
 
-  always_comb begin
-    best_idx  = '0;
-    hit_found = 1'b0;
+  typedef struct packed {
+    logic                   hit;
+    logic [ROUTE_IDX_W-1:0] idx;
+    route_act_t             act;
+    logic                   has_gw;
+  } pick_t;
 
-    for (int i = 0; i < ENTRY_COUNT; i++) begin
-      if (hit_q[i]) begin
-        if (!hit_found) begin
-          hit_found = 1'b1;
-          best_idx  = i[ROUTE_IDX_W-1:0];
-        end
-      end
+  pick_t pick[2*ENTRY_COUNT-1];
+
+  for (genvar k = 0; k < ENTRY_COUNT; k++) begin : g_leaf
+    assign pick[ENTRY_COUNT-1+k] = '{
+            hit: hit_vec[k],
+            idx: ROUTE_IDX_W'(k),
+            act: routes[k].act,
+            has_gw: has_gw[k]
+        };
+  end
+
+  for (genvar n = 0; n < ENTRY_COUNT - 1; n++) begin : g_pick
+    assign pick[n] = pick[2*n+1].hit ? pick[2*n+1] : pick[2*n+2];
+  end
+
+  // the first match, registered (rsp*): what it does, its index and whether it
+  // has a gateway (control, reset)
+  always_ff @(posedge clk) begin
+    if (rst) begin
+      rsp_hit       <= 1'b0;
+      rsp_route_idx <= '0;
+      rsp           <= DEFAULT;
+      rsp_has_gw    <= 1'b0;
+    end
+    else begin
+      rsp_hit       <= pick[0].hit;
+      rsp_route_idx <= pick[0].hit ? pick[0].idx : '0;
+      rsp           <= pick[0].hit ? pick[0].act : DEFAULT;
+      rsp_has_gw    <= pick[0].hit & pick[0].has_gw;
     end
   end
 
-  assign rsp_hit       = hit_found;
-  assign rsp_route_idx = hit_found ? best_idx             : '0;
-  assign rsp           = hit_found ? routes[best_idx].act : DEFAULT;
-  assign rsp_has_gw    = hit_found & has_gw[best_idx];
-  assign rsp_gateway   = gateways[best_idx];
+  // the gateway: a LUTRAM read at the registered index, in the clock of rsp.
+  // Not a RAM address off the pick tree: at full fill that was the worst
+  // egress path (Vivado: -3.1 ns)
+  assign rsp_gateway = gateways[rsp_route_idx];
 
 endmodule
 

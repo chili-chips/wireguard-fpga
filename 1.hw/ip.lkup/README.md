@@ -18,12 +18,14 @@ To implement LPM correctly, routing entries must be ordered by prefix length in 
 
 ### Route Memory Implementation
 
-The module `lkup_route_mem.sv` implements the TCAM table. For each entry `k`, a hit signal `hit_vec[k]` is asserted when:
+The module `lkup_route_mem.sv` implements the TCAM table. For each entry `k`, a hit signal `hit_vec[k]` is asserted when, for the address `ip`:
 ```
-valid[k] && (req_ip & routes[k].mask) == (routes[k].prefix & routes[k].mask)
+valid[k] && (ip & routes[k].mask) == (routes[k].prefix & routes[k].mask)
 ```
 A free entry (`valid` clear: after reset, or freed by the CPU) matches nothing; 0/0 would match every address.
-The entries are scanned in ascending index order, and the first matching index is selected as `best_idx`. The compares are registered (`hit_q`), so the answer comes a clock after `req_ip`: `lkup_egress` starts the lookups from the beats as they arrive (the inner source with beat 1, kept as `src_peer`, `src_enc`; the destination with beat 2), so nothing waits for it. Because the table is pre-sorted by prefix length in descending order, this selection logic yields the correct longest prefix match.
+The first matching entry in ascending index order wins: a balanced tree of 2-way picks (`pick`, 6 levels for 64 entries), each carrying the entry's index and action, so no 64:1 multiplexer follows it. Because the table is pre-sorted by prefix length in descending order, this selection logic yields the correct longest prefix match.
+
+The address comes in two halves a clock apart, as an IPv4 destination spans two beats: `req_hi` (bits 31:16), then `req_lo`. The upper halves of the 64 compares are registered (`hi_q`); with `req_lo` come the lower halves, the select, and the first match's action and index, registered too (`rsp`, `rsp_has_gw`, `rsp_route_idx`), with its gateway a LUTRAM read at that index (`rsp_gateway`): the answer a clock after `req_lo`, and `lkup_egress` decides from flops. The halves overlap, one address a clock. `lkup_egress` starts the lookups from the beats as they arrive: the destination's upper half with beat 1, its lower half with beat 2, the answer there in DECIDE; then the inner source (all in beat 1, kept in `src_ip`), its halves with beat 2 and in DECIDE, the answer there in SRC. Nothing waits for it. With the whole compares registered and the select after them, select and decisions in one clock were up to 25 LUT levels, the worst `bus_cpu.clk` path ([#99](https://github.com/chili-chips/wireguard-fpga/issues/99)).
 
 ### Top-Level Module: lkup_egress
 
@@ -45,7 +47,7 @@ The lookup table contains ENTRY_COUNT entries (default: 64), each a `route_t` (`
 - Prefix: 32 bits
 - Mask: 32 bits
 - Its action, a `route_act_t`: peer ID (8 bits), encrypt (1 bit: through the tunnel to that peer), destination port (3 bits)
-- Gateway: 32 bits, the next hop (0: directly connected). It takes no part in the match, so it is LUTRAM read at the entry the match picks, not flops behind a 64-way multiplexer. Whether it is set (not 0) is a flop per entry, written with it, so the next-hop select needs no 32-bit compare after the LUTRAM read. The neighbor step costs `lkup_egress` about 0.7k LUTs and 0.2k flops (Yosys `synth_xilinx`); with the gateways in flops it was 2.8k LUTs and 2.2k flops
+- Gateway: 32 bits, the next hop (0: directly connected). It takes no part in the match, so it is a LUTRAM read at the entry the match picks (at the registered index: `rsp_gateway`), not flops behind a 64-way multiplexer. Whether it is set (not 0) is a flop per entry, written with it, so the next-hop select needs no 32-bit compare after the LUTRAM read. The neighbor step costs `lkup_egress` about 0.7k LUTs and 0.2k flops (Yosys `synth_xilinx`); with the gateways in flops it was 2.8k LUTs and 2.2k flops
 
 The neighbor table: 64 entries of IPv4 address (32 bits) and MAC (48 bits) in LUTRAM, 32 sets of 2 ways (`g_way`: one 32-entry RAM per way, `lkup_pkg::NB_WAYS`, `NB_SETS`), and a valid and a pending bit each in flops (clear after reset; the valid word, bits 0 and 1). Yosys maps the ways to 40 `RAM32M` (160 LUTs, as the 80 `RAM64X1D` of the direct-mapped table before [#94](https://github.com/chili-chips/wireguard-fpga/issues/94)).
 
