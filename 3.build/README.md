@@ -84,6 +84,8 @@ To run synthesis, place-and-route (PnR), and generate the FPGA bitfile, execute:
 make -f MakefileHW
 ```
 
+The project synthesizes with Vivado's default, `-flatten_hierarchy rebuilt` (since 2026-12-02; `none` before). Keep it: PipelineC writes every operator of the crypto core as a module of its own, and with `none` Vivado cannot pack LUTs across them. A build with `none` needed 156k LUTs and did not fit; with the default the SoC takes 86k ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
+
 After the bitfile has been successfully generated, the FPGA device can be programmed using:
 
 ```

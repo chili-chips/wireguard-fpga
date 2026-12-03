@@ -6,8 +6,10 @@
 # pyright: reportInvalidTypeForm=none
 """128-bit Poly1305: independent initialization, two-bank body, and finalization.
 
-The body is free running and valid-only. L = AUTO_PIPELINE.latency + 2
-includes its input/output registers and sets the accumulator count per bank.
+The body is free running and valid-only: a hand-pipelined A*r^L + c mod p
+in BODY_CORE_REGISTERS explicit stages between its input and output registers
+(DSP tiles, carry-save adders, one 133-bit add, a selected subtraction).
+L = BODY_CORE_REGISTERS + 2 sets the accumulator count per bank.
 Same-cycle forwarding permits one accepted block per clock. See poly1305_design.md
 for the feedback path, packet ownership, and bank-reuse rules.
 """
@@ -15,7 +17,7 @@ import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
-    AUTO_PIPELINE, NamedTuple, Reg, Feedback, struct, enum, hw_func,
+    NamedTuple, Reg, Feedback, struct, enum, hw_func,
     uint1_t, uint8_t, make_uint_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
 from stream import make_stream_t, make_stream_interface
@@ -24,8 +26,8 @@ from aead_types import (
     axis128_if_t, poly1305_key_stream_if_t, poly1305_auth_tag_stream_if_t,
 )
 from poly1305_math import (
-    u8_16_t, uint128_t, uint130_t, clamp,
-    feedback_mul_add_mod,
+    u8_16_t, uint128_t, uint130_t, uint133_t, clamp, uint133_mod_prime,
+    partial6_t, csa133_t, tile_products, tile_words, tile_reduce16, tile_fold,
 )
 from stream import stream_perf_probe as perf_taps
 
@@ -42,10 +44,18 @@ body_out_stream_t = make_stream_t(uint130_t)
 
 
 @hw_func
-def poly1305_body(x: body_in_t) -> uint130_t:
-    c: uint130_t = array_to_uint_le(x.block)
+def block_coefficient(block: uint8_t[16]) -> uint130_t:
+    c: uint130_t = array_to_uint_le(block)
     c = c | (1 << 128)  # Complete, AEAD-padded 16-byte authentication block.
-    return feedback_mul_add_mod(x.accumulator, x.stride, c)
+    return c
+
+
+# Explicit body stages after the input register, each one plain single-cycle
+# register (#67): the tile products twice (DSP MREG, PREG), the first
+# carry-save level, the carry-save fold, the 133-bit add. The output register
+# then takes the selected subtraction. Each register adds a lane, not a
+# stall: the L lanes share the stages in turn (C-slow), with no multicycle path.
+BODY_CORE_REGISTERS = 5
 
 
 # Architectural storage/phase boundaries, also consumed by FIFO sizing.
@@ -94,18 +104,23 @@ class mac_result_t(NamedTuple):
     auth_tag_if: poly1305_auth_tag_stream_if_t.fwd_t
 
 
-def get_body_auto_pipeline(body_latency=None):
-    """Use one named body latency group for both MACs and shared-unit sizing.
+def body_lane_count(extra_registers=0):
+    """L: the body's whole loop latency in clocks, one lane per clock.
 
-    body_latency fixes the depth only for the standalone testbench.
+    Both MACs and the shared compute units use this one count.
+    extra_registers lengthens the loop for the standalone testbench only.
     """
-    return AUTO_PIPELINE(poly1305_body, latency=body_latency, name="poly1305_body")
+    return BODY_CORE_REGISTERS + extra_registers + 2
 
 
 def make_poly1305_mac_pipelined(direction, share_compute=False, *, body_latency=None):
-    """Build one MAC with private packet state and optional shared compute."""
-    body_ap = get_body_auto_pipeline(body_latency)
-    lanes = body_ap.latency + 2
+    """Build one MAC with private packet state and optional shared compute.
+
+    body_latency adds that many delay registers to the body, for the
+    standalone testbench's lane-count variations only.
+    """
+    extra = body_latency or 0
+    lanes = body_lane_count(extra)
     valid_delay_t = make_uint_t(lanes)
     lane_t = make_uint_t(max(1, (lanes - 1).bit_length()))
     count_t = make_uint_t(lanes.bit_length())
@@ -113,20 +128,50 @@ def make_poly1305_mac_pipelined(direction, share_compute=False, *, body_latency=
     powers_t, finish_in_t = compute.powers_t, compute.finish_in_t
     init, finish = compute.init, compute.finish
 
+    # Registers are assigned last stage first, each from its predecessor's
+    # old value. tile_products holds the first three stages in its DSPs
+    # (input, M and P registers); block_reg, c_m and c_p keep the block's
+    # coefficient beside them. Datapath registers take no reset.
     @hw_func
-    def body_pipeline(x: body_in_stream_t) -> body_out_stream_t:
-        input_reg: Reg[body_in_t]
+    def body_core(x: body_in_stream_t) -> body_out_stream_t:
+        block_reg: Reg[uint8_t[16]]
+        c_m: Reg[uint130_t]
+        c_p: Reg[uint130_t]
+        partial_reg: Reg[partial6_t]
+        fold_reg: Reg[csa133_t]
+        folded_reg: Reg[uint133_t]
         output_reg: Reg[uint130_t]
-        # AUTO_PIPELINE data can be unknown at power-up. An initially empty
-        # valid line covers the same core and both boundary registers.
+        # Datapath registers can be unknown at power-up. An initially empty
+        # valid line covers every register of the body.
         valid_delay: Reg[valid_delay_t]
         result: body_out_stream_t
         result.data = output_reg
         result.valid = valid_delay[lanes - 1]
-        output_reg = body_ap(input_reg)
-        input_reg = x.data
+        output_reg = uint133_mod_prime(folded_reg)
+        folded_reg = fold_reg.sum + fold_reg.carry
+        fold_reg = tile_fold(partial_reg)
+        partial_reg = tile_reduce16(tile_words(
+            tile_products(x.data.accumulator, x.data.stride), c_p))
+        c_p = c_m
+        c_m = block_coefficient(block_reg)
+        block_reg = x.data.block
         valid_delay = (valid_delay << 1) | x.valid
         return result
+
+    if extra == 0:
+        body_pipeline = body_core
+    else:
+        @hw_func
+        def body_pipeline(x: body_in_stream_t) -> body_out_stream_t:
+            delay: Reg[uint130_t[extra]]
+            core = body_core(x)
+            result: body_out_stream_t
+            result.data = delay[extra - 1]
+            result.valid = core.valid
+            for k in range(extra - 1, 0, -1):
+                delay[k] = delay[k - 1]
+            delay[0] = core.data
+            return result
 
     if share_compute:
         from poly1305_compute_shared import make_shared_compute_adapters
@@ -444,7 +489,8 @@ def make_poly1305_mac_pipelined(direction, share_compute=False, *, body_latency=
         return o
 
     # Plain Python metadata/test hooks; these do not add hardware ports.
-    poly1305_mac_pipelined.body_auto_pipeline = body_ap
+    poly1305_mac_pipelined.body_core_latency = lanes - 2
+    poly1305_mac_pipelined.total_body_latency = lanes
     poly1305_mac_pipelined.body_pipeline = body_pipeline
     poly1305_mac_pipelined.accumulator_count = lanes
     poly1305_mac_pipelined.init_unit = init_unit

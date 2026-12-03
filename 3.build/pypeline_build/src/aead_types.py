@@ -121,9 +121,7 @@ def overlap_fifo_sizing(name, chacha_func, mac_func, *, auth_capacity_beats=None
     # A partial ciphertext beat plus the 16-byte tag occupies at most two
     # beats at either supported width (128 or 256 bits).
     tag_words = 2
-    body_latency = getattr(
-        mac_func, "total_body_latency", mac_func.body_auto_pipeline.latency + 2
-    )
+    body_latency = mac_func.total_body_latency
     completion = (
         body_latency + mac_func.body_commit_cycles
         + (1 + peer_requests) * (finish_latency + 1)

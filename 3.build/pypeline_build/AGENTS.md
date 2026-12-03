@@ -55,6 +55,13 @@ the exceptions above, even though `REUSE.toml` also covers this directory.
   [dataflow cores](README.md#data-flow). Keep explicit `Wire` assignments at
   top-level and shared-resource boundaries. Interface ports use matching `_if`
   names across arguments and results; interface types use `_if_t`.
+- One small function per DSP tile, with its own input, M and P `Reg`s
+  (`tile_dsp`), never one `Reg` that holds all tiles. In the Verilog export
+  one array `Reg` becomes one wide vector, and Vivado then leaves MREG unused.
+  Our 64-tile body: MREG on 0 of 64 DSPs and 3787 FFs, against 64 of 64 and
+  1707 FFs with a function per tile (Vivado 2026.2, 2026-12-02). PipelineC's
+  VHDL read directly packs both forms
+  ([PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396)).
 - Size buffers from the selected instances' resolved pipeline metadata, ex. using
   [aead_types.py](src/aead_types.py).
 - Declare `wireguard_env.TARGET_MHZ` on every hardware MAIN. A testbench's
@@ -245,25 +252,27 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   `{counter, 32'd0}` (4 zero bytes, then the little-endian counter); no AAD.
   Key and nonce stay put while a packet is in the core: one packet at a time
   for now, so the core's throughput is not yet the limit.
-- **Open for you: 80 MHz timing in the SoC**
-  ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67), 2026-11-24).
-  The shared `--soc` core passes PipelineC's confirmation run at 12.18 ns, but
-  the routed SoC (Vivado 2026.2) measures 20.65 ns on the Poly1305
-  `feedback_mul_add_mod` / `uint260_mod_prime` path: about 48 MHz.
+- **80 MHz timing in the SoC: met**
+  ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67), 2026-12-02).
+  The 128-bit Poly1305 body is hand-pipelined now
+  ([feedback stages](src/poly1305/poly1305_design.md#feedback-stages)). The
+  routed SoC (Vivado 2026.2) went from 20.65 ns to 12.5 ns, WNS +0.107 ns.
+  Next worst, with 0.1 to 0.2 ns to spare: the initialization and finalization
+  AUTO_FSMs (operand mux, 2 DSP48 in series without MREG, 12 to 13 CARRY4).
 - **Open for you: latch key, nonce, AAD and `aad_len` per packet in the core**
   ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32), 2026-11-23).
   Take them at each packet's first beat (`tvalid && tready`) and carry them
   with the packet through the FIFOs. Then we stop holding them (one place,
-  no duplication) and packets can overlap. **Measured 2026-11-27**
+  no duplication) and packets can overlap. **Measured 2026-12-02**
   ([Throughput in the SoC](README.md#throughput-in-the-soc)): one at a time,
-  a 1420-byte packet takes 217 clocks to encrypt and 316 to decrypt; line
-  rate on 4x 1GbE allows 243 at 80 MHz, so decrypt reaches only 2.88 Gb/s.
-  The gap is the fixed tag latency (about 120 clocks after the last beat,
+  a 1420-byte packet takes 206 clocks to encrypt and 305 to decrypt; line
+  rate on 4x 1GbE allows 243 at 80 MHz, so decrypt reaches only 2.98 Gb/s.
+  The gap is the fixed tag latency (about 110 clocks after the last beat,
   at any size) that the next packet waits out; in decrypt, the plaintext
   emit adds to it. With #32, encrypt tends to N clocks and decrypt to about
   N + the tag check. The shared core needs it anyway.
-- **Open for you: a shorter fixed tag latency.** About 120 clocks per packet
-  (Poly1305 finalization) set the small-packet rate: 130 to 137 clocks per
+- **Open for you: a shorter fixed tag latency.** About 110 clocks per packet
+  (Poly1305 finalization) set the small-packet rate: 119 to 126 clocks per
   minimum packet in the SoC, about a tenth of 4x 1GbE line rate. Faster
   init and finalization (#40, lever 3) is the lever. Keep AAD in the unit test (a different key, nonce,
   AAD and length per packet, overlapping, both directions) although our DPE
@@ -309,8 +318,10 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   (`soc/chacha20poly1305_encrypt_decrypt_shared.v.gz`), which also avoids
   the name clash ([#27](https://github.com/chili-chips/wireguard-fpga/issues/27)).
   The build (87 min, cold cache, `pipelinec.ref` `4e7a7ced`) meets 80 MHz in
-  PipelineC's own synthesis check (the routed SoC does not, #67):
+  PipelineC's own synthesis check (the routed SoC did not, #67):
   WNS +0.277 ns, 57.1k LUT, 47.2k FF, 183 DSP48, 18.5 BRAM (synthesis only).
+  Rebuilt 2026-12-02 on `52ece57c` with the hand-pipelined body (59 min): the
+  core alone, placed and routed, WNS +0.084 ns, 63.3k LUT, 49.6k FF, 199 DSP48.
   `top.filelist` now selects the real switch; the standalone netlists stay
   for the encryptor and decryptor block benches.
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
@@ -325,13 +336,11 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   now runs the conversion again with `memory -nomap` after pypelinec
   (`reexport_verilog_nomap`, about 14 min for the shared core); the tracked
   `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` is that export.
-- **`pipelinec.ref`** is `4e7a7ced` (includes the #394, #395 and #392 fixes,
-  imports without distutils, so CI's Python 3.12 needs no setuptools, and has
-  `--module_prefix`, which `build.py --enc` and `--dec` pass). PipelineC
-  master `f0471102` (2026-11-23) adds only docs and tests on top of it.
-  The SoC builds above started on `97097a87` with the old workaround; the
-  lint and the native random sim pass on `99e5e018`; on `0b710cca` the GHDL
-  lints pass with no waiver (the #395 one is gone).
+- **`pipelinec.ref`** is `52ece57c` (2026-12-02, PipelineC master): the
+  #392, #394, #395 and #417 fixes and `--module_prefix` (#400), which
+  `build.py --enc` and `--dec` pass. No workaround is left in this tree: no
+  waiver, no patch, and `pypelinec` runs on Python 3.14 as on CI's 3.12. The
+  2026-11 SoC builds above used `97097a87` and `4e7a7ced`.
 - **Fast rebuild, proposed for `build.py`:** with a warm synthesis cache and
   the tracked `latency_hints/` profile, `pypelinec ... --syn_cache <shared
   store> --latency_hints <profile>.json --no_sweep` rebuilt the `--enc --soc`

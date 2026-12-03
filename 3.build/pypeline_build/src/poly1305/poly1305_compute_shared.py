@@ -24,11 +24,11 @@ from poly1305_math import (
 
 if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 2:
     from poly1305_mac_paired import get_body_auto_pipeline
+    CAPACITY = get_body_auto_pipeline().latency + 2
 else:
-    from poly1305_mac_pipelined import get_body_auto_pipeline
-
-# Both directions share one body latency group, so one lane count.
-CAPACITY = get_body_auto_pipeline().latency + 2
+    from poly1305_mac_pipelined import body_lane_count
+    CAPACITY = body_lane_count()
+# Both directions have the same body latency, so one lane count.
 
 
 # The paired path reuses its kernels for both private and shared compute units.

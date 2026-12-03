@@ -306,7 +306,7 @@ def reexport_verilog_nomap(out_dir, top):
             f.write(nomap)
     print(f"--> Converting {top} to Verilog again with Yosys \"memory -nomap\" (FIFOs stay memories)")
     try:
-        subprocess.run(["bash", script], cwd=os.path.dirname(script), check=True)
+        subprocess.run(["bash", os.path.basename(script)], cwd=os.path.dirname(script), check=True)
     except subprocess.CalledProcessError as exc:
         print(f"Verilog re-export failed with exit code {exc.returncode}")
         return exc.returncode

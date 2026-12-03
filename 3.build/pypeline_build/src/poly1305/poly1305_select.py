@@ -37,6 +37,13 @@ def make_poly1305_mac(direction, share_compute=False):
     return _mac_definitions[direction]
 
 
+def _body_core_latency(mac):
+    """Registers between the feedback body's input and output registers."""
+    if hasattr(mac, "body_core_latency"):
+        return mac.body_core_latency
+    return mac.body_auto_pipeline.latency
+
+
 def implementation_metadata():
     """Snapshot selected MACs for performance reports and measurement validation.
 
@@ -65,8 +72,10 @@ def implementation_metadata():
     for direction, mac in _mac_definitions.items():
         if IMPLEMENTATION == "pipelined":
             result["directions"][direction] = {
-                "body_core_latency": mac.body_auto_pipeline.latency,
-                "body_latency": mac.body_auto_pipeline.latency + 2,
+                # The 128-bit body is hand-pipelined; the paired body's
+                # feedback core is its AUTO_PIPELINE.
+                "body_core_latency": _body_core_latency(mac),
+                "body_latency": _body_core_latency(mac) + 2,
                 "accumulator_count": mac.accumulator_count,
                 "body_ii": 1,
                 "blocks_per_cycle": wireguard_env.POLY1305_BLOCKS_PER_CYCLE,
@@ -76,9 +85,7 @@ def implementation_metadata():
                     if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 2 else 0
                 ),
                 "axis_beat_bytes": wireguard_env.DATA_BITWIDTH // 8,
-                "total_body_latency": getattr(
-                    mac, "total_body_latency", mac.body_auto_pipeline.latency + 2
-                ),
+                "total_body_latency": mac.total_body_latency,
                 "shared_mcps": mac.shared_compute,
                 "packet_architecture": mac.packet_architecture,
                 "packet_buffers": dict(mac.packet_buffers),

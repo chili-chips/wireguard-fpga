@@ -62,7 +62,8 @@ DEPTH = param(
     "POLY1305_TB_BODY_DEPTH",
     type=int,
     choices=(0, 1, 3, 6),
-    help="testbench-only fixed body stages (L = DEPTH + 2); default: automatic",
+    help="testbench-only extra body delay registers"
+    " (L = BODY_CORE_REGISTERS + DEPTH + 2); default: none",
 )
 if DEPTH is not None and MODE in ("arithmetic", "sharing"):
     raise DesignParamError("POLY1305_TB_BODY_DEPTH applies to the mac, body and components modes")
@@ -83,7 +84,7 @@ if MODE not in ("arithmetic", "sharing"):
     init = mac.init
     finish = mac.finish
     finish_stream_t = mac.finish_unit.in_if_t.stream_t
-    print(f"Poly1305 {MODE} TB: {DIRECTION}, P={mac.body_auto_pipeline.latency}, D=L={LANES}")
+    print(f"Poly1305 {MODE} TB: {DIRECTION}, P={mac.body_core_latency}, D=L={LANES}")
 
 if MODE == "sharing":
     import poly1305_compute_shared as shared
@@ -408,16 +409,30 @@ elif MODE == "mac":
         (17, repeated_key, True, 40),
         (3, repeated_key[:16] + bytes([255] * 16), True, 40),
     ]
-    COUNTS = [case[0] for case in cases]
-    KEYS = [int.from_bytes(case[1], "little") for case in cases]
-    GAPS = [int(case[2]) for case in cases]
-    STALLS = [case[3] for case in cases]
     EXPECTED = []
     for index, (count, key, _, _) in enumerate(cases):
         message = bytes(
             (block * 17 + byte + index) & 255 for block in range(count) for byte in range(16)
         )
         EXPECTED.append(int.from_bytes(Poly1305.generate_tag(key, message), "little"))
+    # RFC 8439 vectors carry their own messages and tags (rfc8439_mac_vectors.py).
+    from rfc8439_mac_vectors import VECTORS as RFC_VECTORS
+    EXPLICIT = [0] * len(cases)
+    OFFSETS = [0] * len(cases)
+    message_table = []
+    for _, key, message, tag in RFC_VECTORS:
+        EXPLICIT.append(1)
+        OFFSETS.append(len(message_table))
+        message_table += list(message)
+        cases.append((len(message) // 16, key, False, 7))
+        EXPECTED.append(int.from_bytes(tag, "little"))
+    # A power-of-two table lets every case index it with a mask.
+    MESSAGE_BYTES = 1 << (len(message_table) - 1).bit_length()
+    MESSAGES = message_table + [0] * (MESSAGE_BYTES - len(message_table))
+    COUNTS = [case[0] for case in cases]
+    KEYS = [int.from_bytes(case[1], "little") for case in cases]
+    GAPS = [int(case[2]) for case in cases]
+    STALLS = [case[3] for case in cases]
     NUM_CASES = len(cases)
     # Bound runtime using the selected compute unit latencies and per-packet stalls.
     MAX_CYCLES = 4 * sum(
@@ -437,6 +452,9 @@ elif MODE == "mac":
         tags: uint128_t[NUM_CASES] = EXPECTED
         gaps: uint1_t[NUM_CASES] = GAPS
         stalls: uint32_t[NUM_CASES] = STALLS
+        explicit: uint1_t[NUM_CASES] = EXPLICIT
+        offsets: uint32_t[NUM_CASES] = OFFSETS
+        messages: uint8_t[MESSAGE_BYTES] = MESSAGES
         packet: Reg[uint32_t]
         block_index: Reg[uint32_t]
         key_sent: Reg[uint1_t]
@@ -456,6 +474,9 @@ elif MODE == "mac":
         data_stream.data.eod[0] = block_index == counts[packet] - 1
         for j in range(16):
             value: uint8_t = block_index * 17 + j + packet
+            if explicit[packet]:
+                at: uint32_t = (offsets[packet] + block_index * 16 + j) & (MESSAGE_BYTES - 1)
+                value = messages[at]
             data_stream.data.frag.data[j] = value
             data_stream.data.frag.keep[j] = 1
 
@@ -502,9 +523,15 @@ elif MODE == "body":
     # A free-running pipeline must preserve both arithmetic results and bubbles.
     NUM_CASES = 64
     rng = random.Random(26)
-    A = [rng.randrange(P) for _ in range(NUM_CASES)]
-    B = [rng.randrange(P) for _ in range(NUM_CASES)]
-    RAW = [rng.getrandbits(128) for _ in range(NUM_CASES)]
+    # Extremes first: the largest product and block, zeros, and the
+    # all-ones limbs that fill every carry-save word.
+    EDGES = [
+        (P - 1, P - 1, (1 << 128) - 1), (0, 0, 0), (P - 1, 1, 0), (1, P - 1, (1 << 128) - 1),
+        ((1 << 129) - 1, P - 1, (1 << 128) - 1), (P - 1, (1 << 119) - 1, 1 << 127),
+    ]
+    A = [e[0] for e in EDGES] + [rng.randrange(P) for _ in range(NUM_CASES - len(EDGES))]
+    B = [e[1] for e in EDGES] + [rng.randrange(P) for _ in range(NUM_CASES - len(EDGES))]
+    RAW = [e[2] for e in EDGES] + [rng.getrandbits(128) for _ in range(NUM_CASES - len(EDGES))]
     EXPECTED = [(a * b + raw + (1 << 128)) % P for a, b, raw in zip(A, B, RAW)]
 
     @hw_func
@@ -554,6 +581,20 @@ elif MODE == "arithmetic":
     ]
     reductions = boundaries + [rng.getrandbits(320) for _ in range(100)]
     narrow = boundaries[:-1] + [rng.getrandbits(260) for _ in range(200)]
+    # Reduction edges: the first fold gives f = low + 5*high = q*2^130 + l,
+    # the second x = l + 5*q. Hit x = p-1, p, p+1, 2^130-1, 2^130 and the
+    # maximum 2^130+24 for every q = 0..5, with small, middle and large lows.
+    for quotient in range(6):
+        for x in (P - 1, P, P + 1, (1 << 130) - 1, 1 << 130, (1 << 130) + 24):
+            rest = x - 5 * quotient
+            if not 0 <= rest < (1 << 130):
+                continue
+            folded = (quotient << 130) + rest
+            for base in (0, 1 << 129, (1 << 130) - 8):
+                low = base + (folded - base) % 5
+                high = (folded - low) // 5
+                if 0 <= low < (1 << 130) and 0 <= high < (1 << 130):
+                    narrow.append((high << 130) | low)
     mul = [((1 << 64) - 1, (1 << 64) - 1), (P - 1, P - 1), (1 << 128, 1 << 129), (MASK320, MASK320)]
     mul += [(rng.getrandbits(130), rng.getrandbits(130)) for _ in range(60)]
     add = [((1 << 64) - 1, 1), (P - 1, P - 1), (MASK320, 1)]

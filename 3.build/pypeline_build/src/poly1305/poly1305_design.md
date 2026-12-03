@@ -259,6 +259,7 @@ The lane count is set by the feedback latency: with a five-clock
 `body_pipeline`, a lane can take a new pair every five clocks, so five lanes
 keep it busy every clock. Fewer lanes would stall; more would only add powers
 to precompute and products to finish. This is `L = feedback_core_latency + 2`
+(the 128-bit body is [hand-pipelined](#feedback-stages): `L = 7`)
 in [latency-derived constants](#latency-derived-constants). The coefficient
 pipeline's depth adds latency (the ten clocks before the first `d0` arrives,
 and a longer drain at packet end) but no lanes, because coefficients never wait
@@ -275,7 +276,8 @@ per-packet setup and finalization are not in this chart; they are in
 | --- | --- | --- |
 | Interleaved lanes (`A = A·r^L + c`, the 128-bit [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py)) | The loop wait: one block per clock instead of one per six. | `L` accumulators per packet bank, the powers `r … r^L` in setup, and a weighted combine in finalization. |
 | Pairs (`d = c0·r + c1`, default 256-bit) | One block per lane step: two blocks per clock, the full 256-bit beat. | The coefficient pipeline's extra multiplier, and the final `r` (or odd-tail) step in finalization. |
-| Inferred feedback multiplier (`inferred_body`) | A deep feedback pipeline, which would need more lanes. | A wider single product on the feedback path; Karatsuba stays elsewhere ([multipliers](#multipliers-and-arithmetic-bounds)). |
+| Inferred feedback multiplier (`inferred_body`, 256-bit) | A deep feedback pipeline, which would need more lanes. | A wider single product on the feedback path; Karatsuba stays elsewhere ([multipliers](#multipliers-and-arithmetic-bounds)). |
+| Tiled carry-save feedback (128-bit, [#67](https://github.com/chili-chips/wireguard-fpga/issues/67)) | A routed stage holding a whole inferred product or a whole reduction. | 64 DSP48E1 tiles with their own registers, carry-save adders in LUTs, `L = 7` ([feedback stages](#feedback-stages)). |
 | Two packet banks | A wait for the 15-clock drain before the next packet can stream. | A second bank of `r`, `s`, powers and accumulators. |
 | Private setup and finalization units | Arbitration between encrypt and decrypt for each packet's setup and tag ([sharing](#shared-versus-private-compute-units)). | A setup unit and a finalization unit per direction. |
 | AUTO_FSM for setup and finalization | Duplicated multipliers: each unit reuses a few multipliers over many clocks ([AUTO_FSM versus AUTO_MCP](#auto_fsm-versus-auto_mcp)). | 44 clocks of setup and 47 of finalization per packet, which sets the packet-rate floor ([where the time goes](#where-the-time-goes)). |
@@ -914,7 +916,7 @@ the AEAD design, while Poly1305's mathematical block remains 16 bytes.
 | | 128-bit interleaved | 256-bit paired (default) |
 | --- | --- | --- |
 | Body work per accepted beat | One authentication block. | Two blocks, or one unmatched final block. |
-| Arithmetic path | One feedback pipeline. | Coefficient pipeline followed by feedback pipeline. |
+| Arithmetic path | One hand-pipelined feedback body, `L = 7`. | Coefficient pipeline followed by feedback pipeline. |
 | Lane stride | `r^L`. | `q^L`, where `q=r^2`. |
 | Finalization | Rotate powers of `r` and combine lanes. | Rotate powers of `q`, combine lanes, and apply the final `r`/tail step. |
 | Ideal body admission | `N` cycles for `N` blocks. | `ceil(N/2)` cycles for `N` blocks. |
@@ -950,7 +952,7 @@ flowchart TB
     prepared -->|load empty bank| banks["Two packet banks"]
     blocks["16-byte authentication blocks"] --> issue["Issue from current bank and lane"]
     banks -->|accumulator and stride r^L| issue
-    issue -->|A, stride, block, valid| body["Input register / AUTO_PIPELINE / output register"]
+    issue -->|A, stride, block, valid| body["Input register / tiles M, P / carry-save / fold / 133-bit add / output register"]
     issue -->|context, lane, valid| owners["Ownership delay: L clocks, including bubbles"]
     body -->|updated accumulator| retire["Retire result"]
     owners -->|owning bank and lane| retire
@@ -973,14 +975,67 @@ coefficient or tail path. A one-block packet goes directly from `READY` to
 `DRAIN`. The single ownership delay tracks each block from accumulator read
 to writeback over `L` clocks; same-cycle forwarding supports continuous input.
 
+#### Feedback stages
+
+The 128-bit body is one feedback pipeline that the `L` lanes share in turn
+(C-slow): while one lane's block is in a stage, the other `L - 1` lanes'
+blocks fill the rest, so one multiplier serves them all at one block per
+clock. A lane's result returns after `L` clocks, exactly when its next block
+issues, which is why its stride is `r^L`. Every register is an ordinary
+single-cycle stage: no enable every other clock and no multicycle constraint,
+so every tool times it as written.
+
+The body is hand-pipelined, not an AUTO_PIPELINE
+([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)). It computes
+`A*r^L + c mod p` in seven registered stages, so `L = 7`:
+
+| Register | Work before it | Longest logic |
+| --- | --- | --- |
+| Tile A, B | accumulator (or forwarded result), stride `r^L`, block | mux |
+| Tile M | 64 products `a_i*b_j` of 17-bit limbs (`tile_dsp`) | one DSP48E1 |
+| Tile P | none: the second product register | none |
+| Partial | the tiles concatenated into 15 words plus `c`, carry-save 16 to 6 (`tile_words`, `tile_reduce16`) | three LUT levels |
+| Fold | carry-save 6 to `S + C`, then `low + 5*high` of both, 6 to 2 (`tile_fold`) | six LUT levels |
+| Folded | one 133-bit add: `f < 7*2^130` | 34 CARRY4 |
+| Output | `x = l + 5q` and `y = x + 5` side by side; `y - 2^130` if `y >= 2^130`, else `x` (`uint133_mod_prime`) | 33 CARRY4 and a mux |
+
+- **DSP template.** Each tile is one small function, `tile_dsp`, with its own
+  input, M and P registers directly around the multiply. Vivado packs all of
+  them into the tile's DSP48E1: AREG, BREG, MREG and PREG on all 128 tiles of
+  the shared core (Vivado 2026.2, 2026-12-02). One `Reg` for all 64 tiles
+  describes the same stages, but the Verilog export writes it as one 2176-bit
+  vector, and then Vivado leaves MREG unused and about 2,080 registers in the
+  fabric. The core has no reset; the valid line starts empty through its
+  initial value.
+- **No wide carry chain.** Tiles on diagonal `i+j` sit `17*(i+j)` bits up and
+  are 34 bits wide, so tiles of every second diagonal never overlap and
+  concatenate into one word. A 3:2 carry-save adder needs two LUTs per bit if
+  the tool may flatten the hierarchy. PypelineC writes each operator as a
+  module, so with the hierarchy kept it takes up to seven: synthesize the core
+  with Vivado's default, `-flatten_hierarchy rebuilt`.
+  Every word of a carry-save tree is at most the true total, below `2^260`,
+  so 260-bit words never drop a carry, and `S + C` equals `A*r^L + c`.
+- **Exact reduction.** The fold gives `f = q*2^130 + l < 7*2^130`, so
+  `x = l + 5q <= 2^130 + 29 < 2p`; `x >= p` exactly when `x + 5 >= 2^130`.
+
+Until #67 the body was an AUTO_PIPELINE of the multiply-add-mod with an
+inferred 130x130 product. PypelineC timed its stages from synthesis alone
+(12.18 ns), but the inferred multiply kept its whole adder tree in one stage
+and the reduction kept two serial carry chains and a compare in another. In
+the routed SoC these stages took 19.8 ns (the core alone: 18.6 ns). With the
+hand-pipelined body the routed SoC meets 80 MHz, and the worst paths are in
+the initialization and finalization FSMs.
+
 ## Multipliers and arithmetic bounds
 
 [poly1305_math.py](poly1305_math.py) selects arithmetic by operand type.
 For the default, `make_mult_karatsuba_inferred_leaves` handles 130-bit products
 with a 34-bit recursion threshold and inferred DSP-mappable leaves; specialized
-squares reuse equal-operand work in key precomputation. `feedback_mul_add_mod`
-instead pins a wide inferred product: a shallower feedback pipeline needs fewer
-lanes, reducing the key-precomputation and finalization work as well.
+squares reuse equal-operand work in key precomputation. The 256-bit body's
+`feedback_mul_add_mod` instead pins a wide inferred product: a shallower
+feedback pipeline needs fewer lanes, reducing the key-precomputation and
+finalization work as well. The 128-bit body always uses its
+[tiled DSP product](#feedback-stages), whatever the multiplier option.
 The [multiplier options](../../README.md#design-parameters) retain the other
 choices for comparisons.
 
@@ -992,9 +1047,12 @@ general mathematics; this implementation uses Pypeline arithmetic rather than
 copied VHDL.
 
 Lane state and powers are canonical 130-bit residues. Full products and
-multiply-adds retain 260 bits before `uint260_mod_prime` reduces them using
-two folds of `2^130 = 5 (mod p)` and a final conditional subtraction; additions
-retain their 131-bit carry. Powers and feedback operands are general residues,
+multiply-adds retain 260 bits before `uint260_mod_prime` reduces them: one
+fold of `2^130 = 5 (mod p)` gives `f = q*2^130 + l < 6*2^130`, then
+`x = l + 5q <= 2^130 + 24 < 2p`. Since `x >= p` exactly when `x + 5 >= 2^130`,
+it computes `x` and `y = x + 5` in parallel and takes `y - 2^130` when bit
+130 of `y` is set: no magnitude compare. Additions retain their 131-bit
+carry. Powers and feedback operands are general residues,
 so multipliers cannot assume the original key's clamped bit pattern. The
 legacy path separately retains corrected 320-bit limb helpers.
 

@@ -163,6 +163,36 @@ section built around the same kind of diagram:
   (`poly1305_mac_paired`) and its initialization, body and finalization
   stages, down to the two pipelines that process each pair of blocks.
 
+### Time-domain multiplexing of the Poly1305 loop
+
+Poly1305 is a loop: each block needs the previous result, `h = (h + c)*r mod p`.
+A one-clock loop would have to fit a 130x130 multiply and the reduction mod
+`p` in 12.5 ns, which it cannot. Instead, `L` independent lanes take turns in
+one feedback pipeline `L` clocks deep (C-slow): block `i` goes to lane
+`i mod L`, so a lane's next block issues exactly when its last result
+returns, and every stage works on a different lane each clock. One multiplier
+serves all lanes at one block per clock.
+
+- **Stride `r^L`.** A lane sees every `L`-th block, so it multiplies by `r^L`
+  instead of `r`. Initialization precomputes `r^1 ... r^L` per key;
+  finalization weights each lane by its power of `r` and adds them, so the
+  tag is exactly RFC 8439's.
+- **Seven plain stages.** The 128-bit body is hand-pipelined
+  ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)): 64 DSP
+  tiles of 17x17 bits, each a function with its own input and two product
+  registers (the DSP48E1's AREG/BREG, MREG and PREG), carry-save adders down
+  to two words, the fold `low + 5*high` in
+  carry-save form, one 133-bit add, then a select of `x` or `x + 5 - 2^130`.
+  No stage has more than one 133-bit carry chain. Each register adds a lane,
+  not a stall: `L = 7`.
+- **No multicycle paths.** Every register is a plain single-cycle stage with
+  no every-other-clock enable, so Vivado, nextpnr (which cannot honour our
+  multicycle constraints, openXC7/nextpnr#182) and simulators all time it as
+  written.
+
+[Poly1305 design](src/poly1305/poly1305_design.md#feedback-stages) has the
+stage table, the lane math and the 256-bit paired variant.
+
 ## Source layout
 
 | Location | Purpose |
@@ -179,7 +209,7 @@ section built around the same kind of diagram:
 | [src/chacha20poly1305.py](src/chacha20poly1305.py) | Hardware top and flat external I/O. |
 | [src/chacha20poly1305_tb.py](src/chacha20poly1305_tb.py) | Native testbench top for random/stress checks and performance measurement. |
 | [src/chacha20poly1305_syn_tb.py](src/chacha20poly1305_syn_tb.py) | Fixed-vector testbench top. |
-| [src/poly1305/mac_components_tb.py](src/poly1305/mac_components_tb.py), [src/poly1305/paired_path_tb.py](src/poly1305/paired_path_tb.py) | Poly1305 component and paired-path testbenches. |
+| [src/poly1305/mac_components_tb.py](src/poly1305/mac_components_tb.py), [src/poly1305/paired_path_tb.py](src/poly1305/paired_path_tb.py) | Poly1305 component and paired-path testbenches; the MAC mode also runs the RFC 8439 vectors of [rfc8439_mac_vectors.py](src/poly1305/rfc8439_mac_vectors.py). |
 | [soc/](soc/) | The SoC's gzip'd Verilog: the shared core `top.filelist` uses, and the standalone encrypt and decrypt cores for the block benches. |
 | [latency_hints/](latency_hints/) | Kept pipeline depths (`latency_profile.json`) per profile, for `--latency-hints`. |
 | [pipelinec.ref](pipelinec.ref) | Oldest PipelineC commit this design works with. |
@@ -237,7 +267,7 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | `--shared`, `--share-chacha20`, `--share-poly1305`, `--share-none` | `SHARE` | `auto` (default: ChaCha20 only), `both`, `chacha20`, `poly1305`, `none`. `--shared` explicitly shares both resources; the two resource flags together do the same. An explicit selection replaces the default set. `--share-none` excludes other sharing flags. |
 | `--poly1305` | `POLY1305_IMPL` | `pipelined` (default), `legacy`. Legacy requires 128 bits and inferred multiplication, defaults to ChaCha20 sharing, and cannot share Poly1305. |
 | `--data-bitwidth` | `DATA_BITWIDTH` | `256` (default), `128`; selects packet data and byte-enable widths. Legacy defaults to `128`. |
-| `--poly1305-mult` | `POLY1305_MULT_IMPL` | `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. |
+| `--poly1305-mult` | `POLY1305_MULT_IMPL` | `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. The 128-bit body always uses its [tiled DSP product](src/poly1305/poly1305_design.md#feedback-stages). |
 | `--poly1305-compute` | `POLY1305_COMPUTE_IMPL` | `fsm` (default), `mcp`; selects pipelined initialization/finalization ([architecture comparison](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp)). MCP automatically shares both resources unless sharing is explicitly selected. |
 | `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | Initialization/finalization FSM latency caps; defaults `44` / `45` at 256 bits, `64` / `64` at 128 bits. |
 | `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other profiles default to `85` when sharing both resources, otherwise `30`. |
@@ -576,7 +606,8 @@ The core alone streams one 128-bit beat per clock: at 80 MHz, 4 Gb/s of
 1420-byte packets would need only about 30 MHz. In the SoC the DPE is slower,
 because each packet waits for its tag and the next one waits for it.
 
-Measured 2026-11-27 on the real `dpe_switch` (shared `--soc` core,
+Measured 2026-12-02 on the real `dpe_switch` (shared `--soc` core with the
+[hand-pipelined Poly1305 body](#time-domain-multiplexing-of-the-poly1305-loop),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
 output always ready, every output byte-exact. Every packet took the same
 number of clocks. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
@@ -584,21 +615,24 @@ CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
 | Case | Clocks/packet | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
 | --- | ---: | ---: | ---: |
-| Encrypt, 1420 B | 217 | 4.19 | 71 MHz |
-| Decrypt, 1420 B | 316 | 2.88 | 104 MHz |
-| Encrypt and decrypt alternating, 1420 B | 207 (average) | 4.39 | 68 MHz |
-| Encrypt, 20 B (smallest) | 130 | 0.10 | 774 MHz |
-| Decrypt, 20 B (smallest) | 137 | 0.09 | 815 MHz |
+| Encrypt, 1420 B | 206 | 4.41 | 68 MHz |
+| Decrypt, 1420 B | 305 | 2.98 | 100 MHz |
+| Encrypt and decrypt alternating, 1420 B | 201.5 (average) | 4.51 | 66 MHz |
+| Encrypt, 20 B (smallest) | 119 | 0.11 | 708 MHz |
+| Decrypt, 20 B (smallest) | 126 | 0.10 | 750 MHz |
+
+The 2026-11-27 core (before #67) took 217, 316, 207, 130 and 137 clocks: the
+new body's cheaper reduction shortened initialization and finalization.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
-frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 30%.
+frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 20%.
 Small packets reach about a tenth of line rate.
 
 Where the clocks go:
 
-- **Encrypt** (N beats + about 128): the tag comes a fixed 119 clocks after the
+- **Encrypt** (N beats + about 117): the tag comes a fixed 108 clocks after the
   last input beat, at any packet size. The next packet waits for it.
-- **Decrypt** (2N + about 136): feed the packet (N), wait about 121 clocks for
+- **Decrypt** (2N + about 127): feed the packet (N), wait about 110 clocks for
   the tag check, then emit the plaintext (N). The next packet is fed only when
   the last plaintext beat has left, so the three add up.
 - **Mixed:** the two directions overlap in the core, but an encrypt packet
@@ -610,10 +644,11 @@ What would change it, biggest first:
    key and nonce latched per packet, so the next packet is fed during the
    tag wait. Encrypt then tends to N clocks, decrypt to about N + the tag
    check. The DPE wrappers follow on our side.
-2. **A shorter fixed tag latency** (about 120 clocks, the Poly1305
+2. **A shorter fixed tag latency** (about 110 clocks, the Poly1305
    finalization): it sets the small-packet rate.
-3. **The clock** is not the lever: even decrypt at 104 MHz is only a 1.3x
-   step, and the 80 MHz SoC still misses timing ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
+3. **The clock** is not the lever: decrypt would need 100 MHz, a 1.25x step,
+   and the routed SoC meets 80 MHz with only 0.1 ns to spare
+   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
 
 ## Building VHDL and Verilog
 
@@ -669,9 +704,9 @@ Issues filed upstream from this design, open and closed.
 | PipelineC | [PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396) ([#37](https://github.com/chili-chips/wireguard-fpga/issues/37)) | Feature: auto-pipeliner aware of DSP48 boundaries. The Poly1305 coefficient product `(c0·r + c1) mod p` infers 36 DSP48E1 but runs them combinationally. | None needed; 80 MHz is met by more stages. | open |
 | PipelineC | [PipelineC#397](https://github.com/JulianKemmerer/PipelineC/issues/397) ([#38](https://github.com/chili-chips/wireguard-fpga/issues/38)) | Feature: faster sweep. The default build takes 1 h 55 min on Vivado 2026.1, 54 min of it in 7 whole-design syntheses of all three MAINs. | Reuse the latency memory and `--syn-cache`, or pass a kept `latency_profile.json` as `--latency-hints`. | open |
 | PipelineC | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | Feature: unique module names per top. The standalone encrypt and decrypt netlists share 419 module names, so Verilator needs `-Wno-MODDUP` and keeps one body of each. | `build.py --enc` and `--dec` pass `--module_prefix enc_` and `dec_`. | fixed in 4e7a7ced (`--module_prefix`), closed; the standalone `soc/` cores rebuilt with it 2026-11-23 for the block benches, which no longer need `-Wno-MODDUP` (65.6 MHz on Vivado 2026.2: simulation only, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)). The SoC uses the shared core, `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` (2026-11-24). |
-| PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | Workaround in PipelineC `5b816e9d`. | fixed (99e5e018) |
+| PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | None needed. | fixed in 99e5e018; no workaround left (pin 52ece57c) |
 | PipelineC | [PipelineC#398](https://github.com/JulianKemmerer/PipelineC/issues/398) ([#42](https://github.com/chili-chips/wireguard-fpga/issues/42)) | Feature: prove the generated HDL equal to the Python source by formal equivalence (LEQ): an unpipelined reference HDL from the same source, a latency-shifted miter, Yosys or SymbiYosys. | Simulation only; our RTL LEQ, `3.build/hw_build.openXC7/run-leq.sh`, is the example. | open |
-| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed with the PipelineC that [`pipelinec.ref`](pipelinec.ref) names; with an older one, run `pypelinec` on Python 3.12. | fixed in 52ece57c |
+| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed: [`pipelinec.ref`](pipelinec.ref) names 52ece57c. | fixed in 52ece57c; the Python 3.12 workaround removed |
 
 ## Appendix: Vivado 2026.1 profile comparison
 
