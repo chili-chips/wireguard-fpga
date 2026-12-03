@@ -431,8 +431,9 @@ run_ram() {
 }
 
 # IOB flops: every data pin of top reaches its flop directly, so Vivado and
-# nextpnr can put the flop in the I/O tile (run-lint-iob.py). Uses the reset
-# phase's netlist of top when this run made one
+# nextpnr can put the flop in the I/O tile (run-lint-iob.py). The structure
+# only: top.xdc says which flops go there (not GMII RX). Uses the
+# reset phase's netlist of top when this run made one
 run_iob() {
   have "$YOSYS" || { skip iob "$YOSYS not found"; return; }
   [ $VIEW = sim ] && { skip iob "chip view only"; return; }

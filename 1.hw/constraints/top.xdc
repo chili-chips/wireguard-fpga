@@ -484,13 +484,18 @@ set_bus_skew -from [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/rd_ptr_reg_reg[*] u
 set_bus_skew -from [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_sync_commit_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_update_reg_reg}] -to [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_commit_sync_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_update_sync1_reg_reg}] 8.000
 
 ### Input/Output Delay ###
-# RTL8211E GMII (datasheet Rev 1.5, GMII timing): RXD/RXDV/RXER valid from 2.5 ns
-# before to 0.5 ns after RXC rises; TXD/TXEN/TXER need 2.0 ns setup and 0 ns hold
-# to GTXCLK. At 125 MHz: input delay max 8.0 - 2.5 = 5.5, min 0.5; output delay
-# max 2.0, min 0. In MII mode (10/100) the PHY samples on its own TXC (IEEE 802.3
-# 22.3.1: TXD changes 0 to 25 ns after TXC rises): max 40 - 25 = 15, min 0.
+# GE PHY is Realtek RTL8211EG (AX7201 User Manual; carrier schematic), on all 4 ports.
+# RTL8211E datasheet Rev 1.5, p. 69 (GMII timing, "RTL8211EG-VB Only", tGSUT/tGHTT):
+# RXD/RXDV/RXER valid from 2.5 ns before to 0.5 ns after RXC rises;
+# TXD/TXEN/TXER need 2.0 ns setup and 0 ns hold to GTXCLK. At 125 MHz: input
+# delay max 8.0 - 2.5 = 5.5, min 0.5; output delay max 2.0, min 0. In MII mode
+# (10/100) the PHY samples on its own TXC (IEEE 802.3 22.3.1: TXD changes 0 to
+# 25 ns after TXC rises): max 40 - 25 = 15, min 0.
 # Board traces are taken as matched. The forwarded clock comes from the ODDR in
 # ssio_sdr_out, inverted (D1 = 0, D2 = 1): the PHY samples in mid-bit
+# The RX flops are in slices, not in the IOB (ssio_sdr_in): the IOB's fixed hold
+# delay missed setup by 1.28 to 1.54 ns. In slices the router adds the delay:
+# worst setup +0.61, worst hold +0.04 ns (RX pins alone, Vivado 2026.2)
 create_generated_clock -name e1_gtx_clk -invert -divide_by 1 -add -master_clock e1_tx_gtx -source [get_pins u_eth_1/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/tx_ssio_sdr_inst/clk_oddr_inst/C] [get_ports e1_gtxc]
 set_input_delay -clock e1_rx_clk -max 5.5 [get_ports {e1_rxd[*] e1_rxdv e1_rxer}]
 set_input_delay -clock e1_rx_clk -min 0.5 [get_ports {e1_rxd[*] e1_rxdv e1_rxer}]
@@ -524,10 +529,23 @@ set_output_delay -clock e4_mii_tx_clk -min 0.0 -add_delay [get_ports {e4_txd[*] 
 # 50 ns per half period) and sent through STARTUPE2 to CCLK; CS and MOSI
 # change half an SCK period before the edge the flash samples, MISO is read
 # half a period after it changes. A pin path of one system clock (12.5 ns)
-# keeps all of that: time them against sys_clk with no external delay
+# keeps all of that: no external delay. MISO cannot change before SCK does: its
+# delay counts from the SCK flop's clock pin, plus 1 ns at least, the flash's
+# output hold time (N25Q128 tCLQX); SCK's way through STARTUPE2 comes on top
 set_output_delay -clock $sys_clk 0.0 [get_ports {qspi_cs qspi_d0}]
-set_input_delay -clock $sys_clk 0.0 [get_ports qspi_d1]
+set_input_delay -clock $sys_clk -reference_pin [get_pins u_flash/sck_reg/C] -max 0.0 [get_ports qspi_d1]
+set_input_delay -clock $sys_clk -reference_pin [get_pins u_flash/sck_reg/C] -min 1.0 [get_ports qspi_d1]
 # Asynchronous to every clock, each with its own synchronizer (uart.sv
 # uart_rx_ff, the key debouncer) or read by a person (LEDs)
 set_false_path -from [get_ports {uart_rx key_in[*]}]
 set_false_path -to [get_ports {uart_tx led[*]}]
+
+### IOB flops ###
+# the pin's flop in its I/O tile (ILOGIC/OLOGIC): pin timing, not P&R (run-lint.sh iob)
+# GMII TX outputs, all four ports; the RX inputs stay in slices (Input/Output Delay above)
+set_property IOB TRUE [get_ports {e1_txd[*] e1_txen e1_txer}]
+set_property IOB TRUE [get_ports {e2_txd[*] e2_txen e2_txer}]
+set_property IOB TRUE [get_ports {e3_txd[*] e3_txen e3_txer}]
+set_property IOB TRUE [get_ports {e4_txd[*] e4_txen e4_txer}]
+# UART, keys, LEDs, QSPI. Not eN_reset, eN_mdc (constants)
+set_property IOB TRUE [get_ports {uart_rx uart_tx key_in[*] led[*] qspi_cs qspi_d0 qspi_d1}]

@@ -31,7 +31,10 @@ module ssio_sdr_in #(
       .O (output_clk)
   );
 
-  (* IOB = "TRUE" *)
+  // Not in the I/O tile: there Vivado adds the fixed ILOGIC hold delay, up to
+  // 7.3 ns, and GMII setup misses by 1.5 ns. From the pin to a slice, the router
+  // adds just the delay that the BUFG clock needs (top.xdc, Input/Output Delay)
+  (* IOB = "FALSE" *)
   logic [WIDTH-1:0] output_q_reg;
 
   assign output_q = output_q_reg;
