@@ -4,43 +4,34 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # pyright: reportInvalidTypeForm=none
-"""128-bit Poly1305: independent initialization, two-bank body, and finalization.
+"""128-bit Poly1305: one hand-pipelined A*B + c mod p does the whole MAC.
 
-The body is free running and valid-only: a hand-pipelined A*r^L + c mod p
-in BODY_CORE_REGISTERS explicit stages between its input and output registers
-(DSP tiles, carry-save adders, one 133-bit add, a selected subtraction).
-L = BODY_CORE_REGISTERS + 2 sets the accumulator count per bank.
-Same-cycle forwarding permits one accepted block per clock. See poly1305_design.md
-for the feedback path, packet ownership, and bank-reuse rules.
+The body pipeline takes one operation per clock. The packet's blocks, the
+powers of r (Start) and the sum of the lanes (Finish) are all operations on
+it, with their operands and results in one small memory. See
+poly1305_design.md#128-bit-controller-and-feedback for the schedule.
 """
 import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
     NamedTuple, Reg, Feedback, struct, enum, hw_func,
-    uint1_t, uint8_t, make_uint_t, uint_to_array_le, array_to_uint_le, sim_assert,
+    uint1_t, uint4_t, uint5_t, uint8_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
-from stream import make_stream_t, make_stream_interface
-from poly1305_compute import make_compute_unit, make_pipelined_compute
+from ram import make_ram
 from aead_types import (
     axis128_if_t, poly1305_key_stream_if_t, poly1305_auth_tag_stream_if_t,
 )
 from poly1305_math import (
-    u8_16_t, uint128_t, uint130_t, uint133_t, clamp, uint133_mod_prime,
+    u8_16_t, uint3_t, uint128_t, uint130_t, uint133_t, clamp, uint133_mod_prime,
     partial6_t, csa133_t, tile_products, tile_words, tile_reduce16, tile_fold,
 )
 from stream import stream_perf_probe as perf_taps
 
 
 @struct
-class body_in_t(NamedTuple):
-    accumulator: uint130_t
-    stride: uint130_t
-    block: uint8_t[16]
-
-
-body_in_stream_t = make_stream_t(body_in_t)
-body_out_stream_t = make_stream_t(uint130_t)
+class block_t(NamedTuple):
+    bytes: uint8_t[16]
 
 
 @hw_func
@@ -50,51 +41,204 @@ def block_coefficient(block: uint8_t[16]) -> uint130_t:
     return c
 
 
-# Explicit body stages after the input register, each one plain single-cycle
-# register (#67): the tile products twice (DSP MREG, PREG), the first
-# carry-save level, the carry-save fold, the 133-bit add. The output register
-# then takes the selected subtraction. Each register adds a lane, not a
-# stall: the L lanes share the stages in turn (C-slow), with no multicycle path.
+# Registers between the body's input (tile A, B) and output registers: the
+# tile products twice (DSP MREG, PREG), the first carry-save level, the
+# carry-save fold, the 133-bit add (#67). Each one is a plain single-cycle
+# register and adds a lane, not a stall: the LANES lanes share the stages in
+# turn (C-slow).
 BODY_CORE_REGISTERS = 5
+LANES = BODY_CORE_REGISTERS + 2
+# c joins the tile products, two clocks after a and b.
+C_DELAY = 2
 
 
-# Architectural storage/phase boundaries, also consumed by FIFO sizing.
+@hw_func
+def body_pipeline(a: uint130_t, b: uint130_t, c: uint130_t) -> uint130_t:
+    """a*b + c mod p, canonical, LANES clocks after a and b; c comes C_DELAY clocks after them.
+
+    Registers are assigned last stage first, each from its predecessor's old
+    value. tile_products holds the first three stages in its DSPs (input, M
+    and P registers). Datapath registers take no reset.
+    """
+    c_p: Reg[uint130_t]
+    partial_reg: Reg[partial6_t]
+    fold_reg: Reg[csa133_t]
+    folded_reg: Reg[uint133_t]
+    output_reg: Reg[uint130_t]
+    result: uint130_t = output_reg
+    output_reg = uint133_mod_prime(folded_reg)
+    folded_reg = fold_reg.sum + fold_reg.carry
+    fold_reg = tile_fold(partial_reg)
+    partial_reg = tile_reduce16(tile_words(tile_products(a, b), c_p))
+    c_p = c
+    return result
+
+
 PACKET_CONTEXTS = 2
-KEY_CAPTURE_CYCLES = 1
-PREPARED_REGISTER_CYCLES = 1
-BODY_CONTEXT_REGISTER_CYCLES = 1
-BODY_COMMIT_CYCLES = 1
-COMPLETION_REGISTER_CYCLES = 1
-TAG_REGISTER_CYCLES = 1
+
+# The operand memory: 16 words per packet context.
+#   0..6    accumulator of each lane
+#   8..11   r^2, r^3 (Start's own), r^4, r^7
+#   12..15  Finish's partial sums
+R2, R3, R4, R7 = 8, 9, 10, 11
+X0, X1, X2, X3 = 12, 13, 14, 15
+operands_ram = make_ram(uint130_t, 16 * PACKET_CONTEXTS, ports=("w", "r", "r", "r"),
+                        read_latency=0)
+
+# Both schedules give the clock each operation is requested. Its result can be
+# operand a of an operation requested LANES clocks later, c of one LANES - 1
+# later, and b (read from the memory only) of one LANES + 2 later.
+#
+# Start, from the clock after the key: r^2 = r*r, r^3 = r^2*r, r^4 = r^2*r^2,
+# r^7 = r^4*r^3. START_LAST is the last clock without r^7.
+START_R2, START_R3, START_R4, START_R7, START_LAST = 0, 7, 9, 16, 24
+# Finish, from the clock after the last block, for the lanes a0 (oldest) .. a6:
+#   x0 = a0*r + a1   x1 = a2*r + a3   x2 = a4*r + a5   x3 = a6*r
+#   y0 = x0*r^2 + x1   y1 = x2*r^2 + x3   z = y0*r^4 + y1
+FINISH_X, FINISH_Y0, FINISH_Y1, FINISH_Z = (0, 2, 4, 6), 8, 12, 18
+
+# Clocks for FIFO sizing and reports.
+START_CYCLES = 1 + START_LAST + 1       # key taken -> block LANES+1 can be taken
+KEY_REGISTER_CYCLES = 1                 # of those, the key's own register
+OPERAND_CYCLES = 2                      # block taken -> request and operand registers
+DONE = OPERAND_CYCLES + LANES - 1       # the request register -> the output register
+WRITE_BACK_CYCLES = 1                   # result -> operand memory
+FINISH_CYCLES = FINISH_Z + 1            # last block's result -> z
+TAG_REGISTER_CYCLES = 1                 # z + s
+
+# Histogram labels remain compatible with saved probe records.
+START_STATE_NAMES = ("IDLE", "PROLOGUE_WAIT")
+CONTEXT_STATE_NAMES = ("EMPTY", "STREAM_BODY", "DRAIN")
+FINISH_STATE_NAMES = ("IDLE", "EPILOGUE_WAIT")
 
 
 @enum
-class init_state_t:
-    IDLE = auto()
-    INIT_LAUNCH = auto()
-    INIT_WAIT = auto()
-    OUTPUT_DESCRIPTOR = auto()
-
-
-@enum
-class bank_state_t:
+class context_state_t:
     EMPTY = auto()
-    READY = auto()
     STREAM_BODY = auto()
     DRAIN = auto()
 
 
+@struct
+class context_t(NamedTuple):
+    """One packet's state, next to its words in the operand memory."""
+    state: context_state_t
+    r: uint130_t
+    s: uint128_t
+    next_lane: uint3_t  # the next block's; after the last block, the oldest
+    full: uint1_t       # LANES blocks seen: every lane is written
+
+
+# Where operands a and c come from.
 @enum
-class finish_state_t:
-    IDLE = auto()
-    FINISH_WAIT = auto()
-    OUTPUT_TAG = auto()
+class a_source_t:
+    A_ZERO = auto()
+    A_MEMORY = auto()
+    A_R = auto()
 
 
-# Histogram labels remain compatible with saved probe records.
-INIT_STATE_NAMES = ("IDLE", "PROLOGUE_LAUNCH", "PROLOGUE_WAIT", "OUTPUT_DESCRIPTOR")
-BANK_STATE_NAMES = tuple(bank_state_t.__members__)
-FINISH_STATE_NAMES = ("IDLE", "EPILOGUE_WAIT", "OUTPUT_TAG")
+@enum
+class c_source_t:
+    C_ZERO = auto()
+    C_MEMORY = auto()
+    C_BLOCK = auto()
+
+
+@struct
+class op_t(NamedTuple):
+    """One body operation: memory[dest] = a*b + c mod p."""
+    valid: uint1_t
+    is_tag: uint1_t  # z: the result also goes to the tag register
+    dest: uint5_t
+    a_source: a_source_t
+    a_addr: uint5_t
+    b_is_r: uint1_t
+    b_addr: uint5_t
+    c_source: c_source_t
+    c_addr: uint5_t
+
+
+@struct
+class done_t(NamedTuple):
+    op: op_t
+    data: uint130_t
+
+
+@hw_func
+def operation_stage(request: op_t, block: uint8_t[16], r: uint130_t[PACKET_CONTEXTS]) -> done_t:
+    """Read the operands, run the body, write the result back: the only
+    reader and writer of the operand memory. A request's result comes back
+    OPERAND_CYCLES + LANES clocks later."""
+    # ops[0] reads a and b, ops[1] is at the body's input, ops[2] reads c and
+    # ops[DONE] is at the body's output register. The line shifts every clock,
+    # so it starts empty and stays right. The block goes along to ops[2].
+    ops: Reg[op_t[DONE + 1]]
+    blocks: Reg[block_t[3]]
+    a_reg: Reg[uint130_t]
+    b_reg: Reg[uint130_t]
+    a_forward: Reg[uint1_t]
+    c_reg: Reg[uint130_t]
+    output: Feedback[uint130_t]
+    done: done_t
+    done.op = ops[DONE]
+    done.data = output
+
+    op: op_t = ops[0]
+    c_op: op_t = ops[2]
+    read = operands_ram(
+        operands_ram.p0_in_t(addr=done.op.dest, wr_data=output, wr_en=1, valid=done.op.valid),
+        operands_ram.p1_in_t(addr=op.a_addr, valid=1),
+        operands_ram.p2_in_t(addr=op.b_addr, valid=1),
+        operands_ram.p3_in_t(addr=c_op.c_addr, valid=1),
+    )
+    for k in range(1, DONE + 1):
+        # A result still to come must not be an operand. Operand a may be in
+        # the output register now or next clock, c now; b comes from the memory.
+        uses_memory: uint1_t = ops[k].valid & op.valid & (op.a_source != a_source_t.A_ZERO)
+        if k < DONE - 1:
+            sim_assert(~(uses_memory & (op.a_source == a_source_t.A_MEMORY)
+                         & (ops[k].dest == op.a_addr)), "Poly1305 operand a is not ready")
+        sim_assert(~(uses_memory & ~op.b_is_r & (ops[k].dest == op.b_addr)),
+                   "Poly1305 operand b is not ready")
+        if (k > 2) & (k < DONE):
+            sim_assert(~(ops[k].valid & c_op.valid & (c_op.c_source == c_source_t.C_MEMORY)
+                         & (ops[k].dest == c_op.c_addr)), "Poly1305 operand c is not ready")
+
+    # Last stage first. The lane loop: a result goes straight from the output
+    # register to the next operation's tile inputs, LANES clocks after its own.
+    a: uint130_t = a_reg
+    if a_forward:
+        a = output
+    b: uint130_t = b_reg
+    c: uint130_t = c_reg
+    c_reg = 0
+    if c_op.c_source == c_source_t.C_BLOCK:
+        c_reg = block_coefficient(blocks[2].bytes)
+    elif c_op.c_source == c_source_t.C_MEMORY:
+        c_reg = read.p3.rd_data
+        if done.op.valid & (done.op.dest == c_op.c_addr):
+            c_reg = output
+    op_r: uint130_t = r[op.dest >> 4]
+    b_reg = read.p2.rd_data
+    if op.b_is_r:
+        b_reg = op_r
+    a_reg = 0
+    if op.a_source == a_source_t.A_R:
+        a_reg = op_r
+    elif op.a_source == a_source_t.A_MEMORY:
+        a_reg = read.p1.rd_data
+        if done.op.valid & (done.op.dest == op.a_addr):
+            a_reg = output
+    a_forward = ((op.a_source == a_source_t.A_MEMORY) & ops[DONE - 1].valid
+                 & (ops[DONE - 1].dest == op.a_addr))
+    for k in range(DONE, 0, -1):
+        ops[k] = ops[k - 1]
+    ops[0] = request
+    for k in range(2, 0, -1):
+        blocks[k] = blocks[k - 1]
+    blocks[0].bytes = block
+    output = body_pipeline(a, b, c)
+    return done
 
 
 @struct
@@ -104,368 +248,100 @@ class mac_result_t(NamedTuple):
     auth_tag_if: poly1305_auth_tag_stream_if_t.fwd_t
 
 
-def body_lane_count(extra_registers=0):
-    """L: the body's whole loop latency in clocks, one lane per clock.
+@hw_func
+def address(context: uint1_t, word: uint4_t) -> uint5_t:
+    high: uint5_t = context
+    result: uint5_t = (high << 4) | word
+    return result
 
-    Both MACs and the shared compute units use this one count.
-    extra_registers lengthens the loop for the standalone testbench only.
+
+@hw_func
+def add_lanes(lane: uint3_t, offset: uint3_t) -> uint4_t:
+    """(lane + offset) mod LANES, offset <= LANES."""
+    total: uint4_t = lane + offset
+    if total >= LANES:
+        total = total - LANES
+    return total
+
+
+@hw_func
+def start_op(context: uint1_t, count: uint5_t) -> op_t:
+    """Start's operation at this count; valid only at its four counts."""
+    op: op_t
+    op.valid = 1
+    op.is_tag = 0
+    op.c_source = c_source_t.C_ZERO
+    op.c_addr = 0
+    op.a_source = a_source_t.A_MEMORY
+    op.a_addr = address(context, R2)
+    op.b_is_r = 0
+    op.b_addr = address(context, R2)
+    op.dest = address(context, R4)
+    if count == START_R2:
+        op.a_source = a_source_t.A_R
+        op.b_is_r = 1
+        op.dest = address(context, R2)
+    elif count == START_R3:
+        op.b_is_r = 1
+        op.dest = address(context, R3)
+    elif count == START_R7:
+        op.a_addr = address(context, R4)
+        op.b_addr = address(context, R3)
+        op.dest = address(context, R7)
+    elif count != START_R4:
+        op.valid = 0
+    return op
+
+
+@hw_func
+def finish_op(context: uint1_t, count: uint5_t, next_lane: uint3_t, full: uint1_t) -> op_t:
+    """Finish's operation at this count; valid only at its seven counts.
+
+    next_lane is the oldest lane a0; a_j is j lanes on. A packet of fewer than
+    LANES blocks (not full) has written lanes 0..next_lane-1 only: the others
+    are its oldest, with the highest weights, and count as zero.
     """
-    return BODY_CORE_REGISTERS + extra_registers + 2
+    op: op_t
+    op.valid = 1
+    op.is_tag = 0
+    op.a_source = a_source_t.A_MEMORY
+    op.c_source = c_source_t.C_MEMORY
+    op.b_is_r = 0
+    op.b_addr = address(context, R2)
+    op.a_addr = address(context, X0)
+    op.c_addr = address(context, X1)
+    op.dest = address(context, X0)
+    if count == FINISH_Y1:
+        op.a_addr = address(context, X2)
+        op.c_addr = address(context, X3)
+        op.dest = address(context, X1)
+    elif count == FINISH_Z:
+        op.b_addr = address(context, R4)
+        op.is_tag = 1
+    elif count != FINISH_Y0:
+        pair: uint3_t = 0
+        op.valid = count == FINISH_X[0]
+        for k in range(1, 4):
+            if count == FINISH_X[k]:
+                op.valid = 1
+                pair = k
+        a_lane: uint4_t = add_lanes(next_lane, 2 * pair)
+        c_lane: uint4_t = add_lanes(next_lane, 2 * pair + 1)
+        op.a_addr = address(context, a_lane)
+        op.c_addr = address(context, c_lane)
+        op.dest = address(context, X0 + pair)
+        op.b_is_r = 1
+        if ~full & (a_lane >= next_lane):
+            op.a_source = a_source_t.A_ZERO
+        if (~full & (c_lane >= next_lane)) | (pair == 3):
+            op.c_source = c_source_t.C_ZERO
+    return op
 
 
-def make_poly1305_mac_pipelined(direction, share_compute=False, *, body_latency=None):
-    """Build one MAC with private packet state and optional shared compute.
-
-    body_latency adds that many delay registers to the body, for the
-    standalone testbench's lane-count variations only.
-    """
-    extra = body_latency or 0
-    lanes = body_lane_count(extra)
-    valid_delay_t = make_uint_t(lanes)
-    lane_t = make_uint_t(max(1, (lanes - 1).bit_length()))
-    count_t = make_uint_t(lanes.bit_length())
-    compute = make_pipelined_compute(lanes)
-    powers_t, finish_in_t = compute.powers_t, compute.finish_in_t
-    init, finish = compute.init, compute.finish
-
-    # Registers are assigned last stage first, each from its predecessor's
-    # old value. tile_products holds the first three stages in its DSPs
-    # (input, M and P registers); block_reg, c_m and c_p keep the block's
-    # coefficient beside them. Datapath registers take no reset.
-    @hw_func
-    def body_core(x: body_in_stream_t) -> body_out_stream_t:
-        block_reg: Reg[uint8_t[16]]
-        c_m: Reg[uint130_t]
-        c_p: Reg[uint130_t]
-        partial_reg: Reg[partial6_t]
-        fold_reg: Reg[csa133_t]
-        folded_reg: Reg[uint133_t]
-        output_reg: Reg[uint130_t]
-        # Datapath registers can be unknown at power-up. An initially empty
-        # valid line covers every register of the body.
-        valid_delay: Reg[valid_delay_t]
-        result: body_out_stream_t
-        result.data = output_reg
-        result.valid = valid_delay[lanes - 1]
-        output_reg = uint133_mod_prime(folded_reg)
-        folded_reg = fold_reg.sum + fold_reg.carry
-        fold_reg = tile_fold(partial_reg)
-        partial_reg = tile_reduce16(tile_words(
-            tile_products(x.data.accumulator, x.data.stride), c_p))
-        c_p = c_m
-        c_m = block_coefficient(block_reg)
-        block_reg = x.data.block
-        valid_delay = (valid_delay << 1) | x.valid
-        return result
-
-    if extra == 0:
-        body_pipeline = body_core
-    else:
-        @hw_func
-        def body_pipeline(x: body_in_stream_t) -> body_out_stream_t:
-            delay: Reg[uint130_t[extra]]
-            core = body_core(x)
-            result: body_out_stream_t
-            result.data = delay[extra - 1]
-            result.valid = core.valid
-            for k in range(extra - 1, 0, -1):
-                delay[k] = delay[k - 1]
-            delay[0] = core.data
-            return result
-
+def make_poly1305_mac_pipelined(direction, share_compute=False):
+    """One direction's MAC. It has no compute unit to share."""
     if share_compute:
-        from poly1305_compute_shared import make_shared_compute_adapters
-
-        adapters = make_shared_compute_adapters(direction, lanes, powers_t, finish_in_t)
-        init_unit = adapters.init
-        finish_unit = adapters.finish
-    else:
-        # PypelineC matches equivalent definitions; each call site owns its state.
-        init_unit = make_compute_unit(init, phase="init")
-        finish_unit = make_compute_unit(finish, phase="finish")
-
-    @struct
-    class prepared_t(NamedTuple):
-        context: uint1_t
-        powers: powers_t
-        s: uint128_t
-
-    @struct
-    class completed_t(NamedTuple):
-        context: uint1_t
-        data: finish_in_t
-
-    prepared_if_t = make_stream_interface(prepared_t)
-    completed_if_t = make_stream_interface(completed_t)
-
-    @struct
-    class init_stage_result_t(NamedTuple):
-        key_if: poly1305_key_stream_if_t.fb_t
-        prepared_if: prepared_if_t.fwd_t
-        computing: uint1_t
-
-    @hw_func
-    def init_stage(
-        key_if: poly1305_key_stream_if_t.fwd_t,
-        prepared_if: prepared_if_t.fb_t,
-    ) -> init_stage_result_t:
-        state: Reg[init_state_t]
-        r: Reg[uint130_t]
-        descriptor: Reg[prepared_t]
-        next_context: Reg[uint1_t]
-        result: Feedback[init_unit.return_t]
-        o: init_stage_result_t
-        o.key_if.ready = state == init_state_t.IDLE
-        o.prepared_if.stream.data = descriptor
-        o.prepared_if.stream.valid = state == init_state_t.OUTPUT_DESCRIPTOR
-        o.computing = ((state == init_state_t.INIT_LAUNCH)
-                       | (state == init_state_t.INIT_WAIT))
-        request: init_unit.in_if_t.stream_t
-        request.data = r
-        request.valid = state == init_state_t.INIT_LAUNCH
-        response_ready: uint1_t = state == init_state_t.INIT_WAIT
-        perf_taps.state("poly1305.prologue.fsm", state, INIT_STATE_NAMES)
-
-        match state:
-            case init_state_t.IDLE:
-                if key_if.stream.valid:
-                    key_bytes: uint8_t[32] = uint_to_array_le(key_if.stream.data, 8)
-                    r_bytes: u8_16_t
-                    s_bytes: uint8_t[16]
-                    for j in range(16):
-                        r_bytes.bytes[j] = key_bytes[j]
-                        s_bytes[j] = key_bytes[j + 16]
-                    r_bytes = clamp(r_bytes)
-                    r = array_to_uint_le(r_bytes.bytes)
-                    descriptor.s = array_to_uint_le(s_bytes)
-                    descriptor.context = next_context
-                    next_context = ~next_context
-                    state = init_state_t.INIT_LAUNCH
-            case init_state_t.INIT_LAUNCH:
-                if result.stream_in_if.ready:
-                    state = init_state_t.INIT_WAIT
-            case init_state_t.INIT_WAIT:
-                if result.stream_out_if.stream.valid:
-                    descriptor.powers = result.stream_out_if.stream.data
-                    state = init_state_t.OUTPUT_DESCRIPTOR
-            case init_state_t.OUTPUT_DESCRIPTOR:
-                if prepared_if.ready:
-                    state = init_state_t.IDLE
-
-        result = init_unit(
-            init_unit.in_fwd_t(stream=request),
-            init_unit.out_fb_t(ready=response_ready),
-        )
-        perf_taps.hs("poly1305.prologue_in", request.valid, result.stream_in_if.ready)
-        perf_taps.hs("poly1305.prologue_out", result.stream_out_if.stream.valid, response_ready)
-        perf_taps.hs("poly1305.prepared.in", result.stream_out_if.stream.valid, response_ready)
-        perf_taps.hs("poly1305.prepared.out", o.prepared_if.stream.valid, prepared_if.ready)
-        perf_taps.occupancy("poly1305.prepared.occupancy",
-                            result.stream_out_if.stream.valid, response_ready,
-                            o.prepared_if.stream.valid, prepared_if.ready, 1)
-        return o
-
-    @struct
-    class bank_t(NamedTuple):
-        state: bank_state_t
-        data: finish_in_t
-        retire_lane: lane_t
-        outstanding: count_t
-
-    @struct
-    class body_owner_t(NamedTuple):
-        context: uint1_t
-        lane: lane_t
-        valid: uint1_t
-
-    @struct
-    class body_stage_result_t(NamedTuple):
-        prepared_if: prepared_if_t.fb_t
-        data_in_if: axis128_if_t.fb_t
-        completed_if: completed_if_t.fwd_t
-
-    @hw_func
-    def body_stage(
-        prepared_if: prepared_if_t.fwd_t,
-        data_in_if: axis128_if_t.fwd_t,
-        completed_if: completed_if_t.fb_t,
-    ) -> body_stage_result_t:
-        banks: Reg[bank_t[PACKET_CONTEXTS]]
-        issue_context: Reg[uint1_t]
-        complete_context: Reg[uint1_t]
-        completion: Reg[completed_if_t.stream_t]
-        owners: Reg[body_owner_t[lanes]]
-        result: Feedback[body_out_stream_t]
-
-        # Snapshot the old registers before writeback/issue mutate them.
-        issuing_context: uint1_t = issue_context
-        issuing_lane: lane_t = banks[issuing_context].data.next_lane
-        owner: body_owner_t = owners[lanes - 1]
-        retiring_context: uint1_t = owner.context
-        retiring_lane: lane_t = owner.lane
-        can_snapshot: uint1_t = (
-            (banks[complete_context].state == bank_state_t.DRAIN)
-            & (banks[complete_context].outstanding == 0)
-        )
-        streaming: uint1_t = (
-            (banks[issuing_context].state == bank_state_t.READY)
-            | (banks[issuing_context].state == bank_state_t.STREAM_BODY)
-        )
-        draining: uint1_t = (
-            (banks[0].state == bank_state_t.DRAIN)
-            | (banks[1].state == bank_state_t.DRAIN)
-        )
-        o: body_stage_result_t
-        o.data_in_if.ready = streaming
-        o.completed_if.stream = completion
-        request: body_in_stream_t
-        request.data.accumulator = banks[issuing_context].data.accumulators[issuing_lane]
-        request.data.stride = banks[issuing_context].data.powers.values[lanes - 1]
-        request.data.block = data_in_if.stream.data.frag.data
-        request.valid = data_in_if.stream.valid & streaming
-
-        perf_taps.state("poly1305.body.bank0", banks[0].state, BANK_STATE_NAMES)
-        perf_taps.state("poly1305.body.bank1", banks[1].state, BANK_STATE_NAMES)
-        perf_taps.state("poly1305.body.fsm", streaming, ("WAIT_CONTEXT", "STREAM_BODY"))
-        perf_taps.state("poly1305.fsm", streaming, ("WAIT_CONTEXT", "STREAM_BODY"))
-        perf_taps.hs("poly1305.drain", draining, 1)
-        perf_taps.hs("poly1305.body_drain_overlap", request.valid & draining, 1)
-
-        # Results cannot be backpressured. The metadata line advances every
-        # clock, including bubbles, just like the single arithmetic pipeline.
-        sim_assert(result.valid == owner.valid, "Poly1305 body ownership delay mismatch")
-        if result.valid:
-            sim_assert(banks[retiring_context].state != bank_state_t.EMPTY,
-                       "Poly1305 writeback into a released context")
-            sim_assert(banks[retiring_context].outstanding != 0,
-                       "Poly1305 outstanding result underflow")
-            sim_assert(banks[retiring_context].retire_lane == retiring_lane,
-                       "Poly1305 result lane ordering mismatch")
-            if (issuing_context == retiring_context) & (issuing_lane == retiring_lane):
-                request.data.accumulator = result.data
-            banks[retiring_context].data.accumulators[retiring_lane] = result.data
-            banks[retiring_context].outstanding -= 1
-            if retiring_lane == lanes - 1:
-                banks[retiring_context].retire_lane = 0
-            else:
-                banks[retiring_context].retire_lane = retiring_lane + 1
-
-        if request.valid:
-            sim_assert(banks[issuing_context].outstanding < lanes,
-                       "Poly1305 too many outstanding results")
-            banks[issuing_context].outstanding += 1
-            banks[issuing_context].state = bank_state_t.STREAM_BODY
-            if issuing_lane == lanes - 1:
-                banks[issuing_context].data.next_lane = 0
-            else:
-                banks[issuing_context].data.next_lane = issuing_lane + 1
-            if data_in_if.stream.data.eod[0]:
-                banks[issuing_context].state = bank_state_t.DRAIN
-                issue_context = ~issuing_context
-
-        if completion.valid & completed_if.ready:
-            completion.valid = 0
-        snapshot: uint1_t = can_snapshot & ~completion.valid
-        if snapshot:
-            # can_snapshot uses the old outstanding count: this boundary
-            # includes the final committed writeback, while the other bank
-            # remains free to issue arithmetic work.
-            completion.data.context = complete_context
-            completion.data.data = banks[complete_context].data
-            completion.valid = 1
-            banks[complete_context].state = bank_state_t.EMPTY
-            complete_context = ~complete_context
-
-        # A released bank may accept the next descriptor on this same edge.
-        # Issue eligibility above still came from the old bank state.
-        o.prepared_if.ready = banks[prepared_if.stream.data.context].state == bank_state_t.EMPTY
-        if prepared_if.stream.valid & o.prepared_if.ready:
-            context: uint1_t = prepared_if.stream.data.context
-            sim_assert(banks[context].outstanding == 0,
-                       "Poly1305 context reused before drain")
-            banks[context].state = bank_state_t.READY
-            banks[context].data.powers = prepared_if.stream.data.powers
-            banks[context].data.s = prepared_if.stream.data.s
-            banks[context].data.next_lane = 0
-            banks[context].retire_lane = 0
-            for j in range(lanes):
-                banks[context].data.accumulators[j] = 0
-
-        for k in range(lanes - 1, 0, -1):
-            owners[k] = owners[k - 1]
-        owners[0].context = issuing_context
-        owners[0].lane = issuing_lane
-        owners[0].valid = request.valid
-        result = body_pipeline(request)
-
-        perf_taps.hs("poly1305.to_compute", request.valid, 1)
-        perf_taps.hs("poly1305.from_compute", result.valid, 1)
-        perf_taps.hs("poly1305.contexts.in", prepared_if.stream.valid, o.prepared_if.ready)
-        perf_taps.hs("poly1305.contexts.out", snapshot, 1)
-        perf_taps.occupancy("poly1305.contexts.occupancy",
-                            prepared_if.stream.valid, o.prepared_if.ready, snapshot, 1,
-                            PACKET_CONTEXTS)
-        perf_taps.hs("poly1305.completion.in", snapshot, 1)
-        perf_taps.hs("poly1305.completion.out", o.completed_if.stream.valid, completed_if.ready)
-        perf_taps.occupancy("poly1305.completion.occupancy", snapshot, 1,
-                            o.completed_if.stream.valid, completed_if.ready, 1)
-        return o
-
-    @struct
-    class finish_stage_result_t(NamedTuple):
-        completed_if: completed_if_t.fb_t
-        auth_tag_if: poly1305_auth_tag_stream_if_t.fwd_t
-        computing: uint1_t
-
-    @hw_func
-    def finish_stage(
-        completed_if: completed_if_t.fwd_t,
-        auth_tag_if: poly1305_auth_tag_stream_if_t.fb_t,
-    ) -> finish_stage_result_t:
-        state: Reg[finish_state_t]
-        owner_context: Reg[uint1_t]
-        tag_context: Reg[uint1_t]
-        tag: Reg[uint128_t]
-        result: Feedback[finish_unit.return_t]
-        o: finish_stage_result_t
-        o.completed_if.ready = (state == finish_state_t.IDLE) & result.stream_in_if.ready
-        o.auth_tag_if.stream.data = tag
-        o.auth_tag_if.stream.valid = state == finish_state_t.OUTPUT_TAG
-        o.computing = ((state == finish_state_t.FINISH_WAIT)
-                       | ((state == finish_state_t.IDLE) & completed_if.stream.valid))
-        request: finish_unit.in_if_t.stream_t
-        request.data = completed_if.stream.data.data
-        request.valid = completed_if.stream.valid & (state == finish_state_t.IDLE)
-        response_ready: uint1_t = state == finish_state_t.FINISH_WAIT
-        perf_taps.state("poly1305.epilogue.fsm", state, FINISH_STATE_NAMES)
-
-        match state:
-            case finish_state_t.IDLE:
-                if request.valid & result.stream_in_if.ready:
-                    owner_context = completed_if.stream.data.context
-                    state = finish_state_t.FINISH_WAIT
-            case finish_state_t.FINISH_WAIT:
-                if result.stream_out_if.stream.valid:
-                    tag = result.stream_out_if.stream.data
-                    tag_context = owner_context
-                    state = finish_state_t.OUTPUT_TAG
-            case finish_state_t.OUTPUT_TAG:
-                if auth_tag_if.ready:
-                    sim_assert(tag_context == owner_context, "Poly1305 tag ownership mismatch")
-                    state = finish_state_t.IDLE
-
-        result = finish_unit(
-            finish_unit.in_fwd_t(stream=request),
-            finish_unit.out_fb_t(ready=response_ready),
-        )
-        perf_taps.hs("poly1305.epilogue_in", request.valid, result.stream_in_if.ready)
-        perf_taps.hs("poly1305.epilogue_out", result.stream_out_if.stream.valid, response_ready)
-        perf_taps.hs("poly1305.tags.in", result.stream_out_if.stream.valid, response_ready)
-        perf_taps.hs("poly1305.tags.out", o.auth_tag_if.stream.valid, auth_tag_if.ready)
-        perf_taps.occupancy("poly1305.tags.occupancy",
-                            result.stream_out_if.stream.valid, response_ready,
-                            o.auth_tag_if.stream.valid, auth_tag_if.ready, 1)
-        return o
+        raise ValueError("The 128-bit MAC has no initialization/finalization units to share")
 
     @hw_func
     def poly1305_mac_pipelined(
@@ -473,45 +349,151 @@ def make_poly1305_mac_pipelined(direction, share_compute=False, *, body_latency=
         data_in_if: axis128_if_t.fwd_t,
         auth_tag_if: poly1305_auth_tag_stream_if_t.fb_t,
     ) -> mac_result_t:
-        body_result: Feedback[body_stage_result_t]
-        finish_result: Feedback[finish_stage_result_t]
-        prepared = init_stage(key_if, prepared_if_t.fb_t(body_result.prepared_if.ready))
-        body_result = body_stage(prepared.prepared_if, data_in_if,
-                                 completed_if_t.fb_t(finish_result.completed_if.ready))
-        finish_result = finish_stage(body_result.completed_if, auth_tag_if)
+        contexts: Reg[context_t[PACKET_CONTEXTS]]
+        # The context each step works on: packets take them in turn.
+        key_context: Reg[uint1_t]
+        issue_context: Reg[uint1_t]
+        finish_context: Reg[uint1_t]
+        tag_context: Reg[uint1_t]
+        start_active: Reg[uint1_t]
+        start_count: Reg[uint5_t]
+        finish_count: Reg[uint5_t]
+        tag_reserved: Reg[uint1_t]  # from z's operation until the tag is taken
+        tag_valid: Reg[uint1_t]
+        tag: Reg[uint128_t]
+
+        # One operation per clock: Start's first, then Finish's, then a block.
+        # Start never waits, so its counts are exact. A Finish operation that
+        # has to wait holds the count; waiting longer is always right.
+        start_context: uint1_t = ~key_context
+        start = start_op(start_context, start_count)
+        starting: uint1_t = start_active & start.valid
+        finish = finish_op(finish_context, finish_count, contexts[finish_context].next_lane,
+                           contexts[finish_context].full)
+        finish_active: uint1_t = contexts[finish_context].state == context_state_t.DRAIN
+        finishing: uint1_t = (finish_active & finish.valid & ~starting
+                              & ~(finish.is_tag & tag_reserved))
+        # The first LANES blocks start their lanes (accumulator 0) and need no r^7.
+        stride_missing: uint1_t = (start_active & (start_context == issue_context)
+                                   & contexts[issue_context].full)
+        streaming: uint1_t = ((contexts[issue_context].state == context_state_t.STREAM_BODY)
+                              & ~stride_missing & ~starting & ~finishing)
+
         o: mac_result_t
-        o.key_if = prepared.key_if
-        o.data_in_if = body_result.data_in_if
-        o.auth_tag_if = finish_result.auth_tag_if
+        o.key_if.ready = (contexts[key_context].state == context_state_t.EMPTY) & ~start_active
+        o.data_in_if.ready = streaming
+        o.auth_tag_if.stream.data = tag
+        o.auth_tag_if.stream.valid = tag_valid
+        key_taken: uint1_t = key_if.stream.valid & o.key_if.ready
+        block_taken: uint1_t = data_in_if.stream.valid & streaming
+        last_block: uint1_t = block_taken & data_in_if.stream.data.eod[0]
+        tag_taken: uint1_t = tag_valid & auth_tag_if.ready
+
+        op: op_t
+        op.valid = block_taken
+        op.is_tag = 0
+        op.dest = address(issue_context, contexts[issue_context].next_lane)
+        op.a_source = a_source_t.A_ZERO
+        if contexts[issue_context].full:
+            op.a_source = a_source_t.A_MEMORY
+        op.a_addr = op.dest
+        op.b_is_r = 0
+        op.b_addr = address(issue_context, R7)
+        op.c_source = c_source_t.C_BLOCK
+        op.c_addr = 0
+        if finishing:
+            op = finish
+        if starting:
+            op = start
+        keys: uint130_t[PACKET_CONTEXTS]
+        for k in range(PACKET_CONTEXTS):
+            keys[k] = contexts[k].r
+        done = operation_stage(op, data_in_if.stream.data.frag.data, keys)
+
+        perf_taps.state("poly1305.prologue.fsm", start_active, START_STATE_NAMES)
+        perf_taps.state("poly1305.epilogue.fsm", finish_active, FINISH_STATE_NAMES)
+        perf_taps.state("poly1305.body.bank0", contexts[0].state, CONTEXT_STATE_NAMES)
+        perf_taps.state("poly1305.body.bank1", contexts[1].state, CONTEXT_STATE_NAMES)
+        body_state: uint1_t = contexts[issue_context].state == context_state_t.STREAM_BODY
+        perf_taps.state("poly1305.body.fsm", body_state, ("WAIT_CONTEXT", "STREAM_BODY"))
+        perf_taps.state("poly1305.fsm", body_state, ("WAIT_CONTEXT", "STREAM_BODY"))
+        draining: uint1_t = ((contexts[0].state == context_state_t.DRAIN)
+                             | (contexts[1].state == context_state_t.DRAIN))
+
+        tag_done: uint1_t = done.op.valid & done.op.is_tag
+        if tag_taken:
+            tag_valid = 0
+            tag_reserved = 0
+        if tag_done:
+            sim_assert(~tag_valid, "Poly1305 tag overwritten")
+            low: uint128_t = done.data
+            tag = low + contexts[tag_context].s
+            tag_valid = 1
+            contexts[tag_context].state = context_state_t.EMPTY
+            tag_context = ~tag_context
+
+        if finishing & finish.is_tag:
+            tag_reserved = 1
+            finish_context = ~finish_context
+            finish_count = 0
+        elif finish_active & ~(finish.valid & ~finishing):
+            finish_count += 1
+
+        if block_taken:
+            if contexts[issue_context].next_lane == LANES - 1:
+                contexts[issue_context].next_lane = 0
+                contexts[issue_context].full = 1
+            else:
+                contexts[issue_context].next_lane += 1
+        if last_block:
+            contexts[issue_context].state = context_state_t.DRAIN
+            issue_context = ~issue_context
+
+        if start_active:
+            if start_count == START_LAST:
+                start_active = 0
+            start_count += 1
+        if key_taken:
+            key_bytes: uint8_t[32] = uint_to_array_le(key_if.stream.data, 8)
+            r_bytes: u8_16_t
+            s_bytes: uint8_t[16]
+            for j in range(16):
+                r_bytes.bytes[j] = key_bytes[j]
+                s_bytes[j] = key_bytes[j + 16]
+            r_bytes = clamp(r_bytes)
+            contexts[key_context].r = array_to_uint_le(r_bytes.bytes)
+            contexts[key_context].s = array_to_uint_le(s_bytes)
+            contexts[key_context].next_lane = 0
+            contexts[key_context].full = 0
+            contexts[key_context].state = context_state_t.STREAM_BODY
+            key_context = ~key_context
+            start_active = 1
+            start_count = 0
+
+        # Probe names are part of the saved measurement format.
         perf_taps.hs("poly1305.key_in", key_if.stream.valid, o.key_if.ready)
         perf_taps.hs("poly1305.data_in", data_in_if.stream.valid, o.data_in_if.ready,
                      data_in_if.stream.data.frag.keep)
         perf_taps.hs("poly1305.tag_out", o.auth_tag_if.stream.valid, auth_tag_if.ready)
-        issuing: uint1_t = data_in_if.stream.valid & o.data_in_if.ready
-        perf_taps.hs("poly1305.setup_body_overlap", prepared.computing & issuing, 1)
-        perf_taps.hs("poly1305.epilogue_body_overlap", finish_result.computing & issuing, 1)
+        perf_taps.hs("poly1305.to_compute", op.valid, 1)
+        perf_taps.hs("poly1305.from_compute", done.op.valid, 1)
+        perf_taps.hs("poly1305.drain", draining, 1)
+        perf_taps.hs("poly1305.body_drain_overlap", block_taken & draining, 1)
+        perf_taps.hs("poly1305.setup_body_overlap", start_active & block_taken, 1)
+        perf_taps.hs("poly1305.epilogue_body_overlap", finish_active & block_taken, 1)
         return o
 
-    # Plain Python metadata/test hooks; these do not add hardware ports.
-    poly1305_mac_pipelined.body_core_latency = lanes - 2
-    poly1305_mac_pipelined.total_body_latency = lanes
-    poly1305_mac_pipelined.body_pipeline = body_pipeline
-    poly1305_mac_pipelined.accumulator_count = lanes
-    poly1305_mac_pipelined.init_unit = init_unit
-    poly1305_mac_pipelined.finish_unit = finish_unit
-    poly1305_mac_pipelined.init = init
-    poly1305_mac_pipelined.finish = finish
-    poly1305_mac_pipelined.shared_compute = bool(share_compute)
-    poly1305_mac_pipelined.packet_architecture = "overlapped"
-    poly1305_mac_pipelined.init_handoff_cycles = (
-        KEY_CAPTURE_CYCLES + PREPARED_REGISTER_CYCLES + BODY_CONTEXT_REGISTER_CYCLES
-    )
-    poly1305_mac_pipelined.body_commit_cycles = BODY_COMMIT_CYCLES
-    poly1305_mac_pipelined.finish_handoff_cycles = (
-        COMPLETION_REGISTER_CYCLES + TAG_REGISTER_CYCLES
-    )
-    poly1305_mac_pipelined.packet_buffers = {
-        "poly1305.prepared": 1, "poly1305.contexts": PACKET_CONTEXTS,
-        "poly1305.completion": 1, "poly1305.tags": 1,
-    }
+    # Plain Python metadata for FIFO sizing and reports; no hardware.
+    # Latencies exclude one response clock, as the 256-bit MAC's units do.
+    poly1305_mac_pipelined.body_core_latency = BODY_CORE_REGISTERS
+    poly1305_mac_pipelined.total_body_latency = OPERAND_CYCLES + LANES
+    poly1305_mac_pipelined.accumulator_count = LANES
+    poly1305_mac_pipelined.init_handoff_cycles = KEY_REGISTER_CYCLES
+    poly1305_mac_pipelined.init_latency = START_CYCLES - KEY_REGISTER_CYCLES - 1
+    poly1305_mac_pipelined.body_commit_cycles = WRITE_BACK_CYCLES
+    poly1305_mac_pipelined.finish_latency = FINISH_CYCLES - WRITE_BACK_CYCLES - 1
+    poly1305_mac_pipelined.finish_handoff_cycles = TAG_REGISTER_CYCLES
+    poly1305_mac_pipelined.shared_compute = False
+    poly1305_mac_pipelined.packet_architecture = "one_pipeline"
+    poly1305_mac_pipelined.packet_buffers = {"poly1305.contexts": PACKET_CONTEXTS}
     return poly1305_mac_pipelined

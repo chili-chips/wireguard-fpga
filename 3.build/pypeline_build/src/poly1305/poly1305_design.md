@@ -8,6 +8,8 @@ use experimental PypelineC features and serve mainly as placeholders for future
 hand-designed units. A nearer-term option is to size the AUTO_FSM latency
 caps for smaller packets. The current throughput targets use 1420- and
 1920-byte payloads.
+The SoC's 128-bit MAC has no such units: its
+[one body pipeline](#128-bit-controller-and-feedback) does that work too.
 The `inferred_body` arithmetic selection uses an inferred feedback multiplier
 and Karatsuba elsewhere.
 
@@ -274,13 +276,14 @@ per-packet setup and finalization are not in this chart; they are in
 
 | Choice | Removes | Costs |
 | --- | --- | --- |
-| Interleaved lanes (`A = A·r^L + c`, the 128-bit [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py)) | The loop wait: one block per clock instead of one per six. | `L` accumulators per packet bank, the powers `r … r^L` in setup, and a weighted combine in finalization. |
+| Interleaved lanes (`A = A·r^L + c`, the 128-bit [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py)) | The loop wait: one block per clock instead of one per six. | `L` accumulators per packet, powers of `r` in setup, and a weighted combine in finalization. |
 | Pairs (`d = c0·r + c1`, default 256-bit) | One block per lane step: two blocks per clock, the full 256-bit beat. | The coefficient pipeline's extra multiplier, and the final `r` (or odd-tail) step in finalization. |
 | Inferred feedback multiplier (`inferred_body`, 256-bit) | A deep feedback pipeline, which would need more lanes. | A wider single product on the feedback path; Karatsuba stays elsewhere ([multipliers](#multipliers-and-arithmetic-bounds)). |
+| One pipeline for everything (128-bit) | The setup and finalization units, with their multipliers. | 11 of the body's clocks per packet ([schedules](#start-and-finish-on-the-body-pipeline)). |
 | Tiled carry-save feedback (128-bit, [#67](https://github.com/chili-chips/wireguard-fpga/issues/67)) | A routed stage holding a whole inferred product or a whole reduction. | 64 DSP48E1 tiles with their own registers, carry-save adders in LUTs, `L = 7` ([feedback stages](#feedback-stages)). |
 | Two packet banks | A wait for the 15-clock drain before the next packet can stream. | A second bank of `r`, `s`, powers and accumulators. |
-| Private setup and finalization units | Arbitration between encrypt and decrypt for each packet's setup and tag ([sharing](#shared-versus-private-compute-units)). | A setup unit and a finalization unit per direction. |
-| AUTO_FSM for setup and finalization | Duplicated multipliers: each unit reuses a few multipliers over many clocks ([AUTO_FSM versus AUTO_MCP](#auto_fsm-versus-auto_mcp)). | 44 clocks of setup and 47 of finalization per packet, which sets the packet-rate floor ([where the time goes](#where-the-time-goes)). |
+| Private setup and finalization units (256-bit) | Arbitration between encrypt and decrypt for each packet's setup and tag ([sharing](#shared-versus-private-compute-units)). | A setup unit and a finalization unit per direction. |
+| AUTO_FSM for setup and finalization (256-bit) | Duplicated multipliers: each unit reuses a few multipliers over many clocks ([AUTO_FSM versus AUTO_MCP](#auto_fsm-versus-auto_mcp)). | 44 clocks of setup and 47 of finalization per packet, which sets the packet-rate floor ([where the time goes](#where-the-time-goes)). |
 
 ## Current design
 
@@ -501,10 +504,10 @@ takes it. The finalization formula is in
 | --- | --- |
 | [poly1305_select.py](poly1305_select.py) | Selects the MAC at elaboration and exposes latency, lane, and compute unit metadata. |
 | [poly1305_mac_paired.py](poly1305_mac_paired.py) | Default two-block body, packet overlap, ownership tracking, and forwarding. |
-| [poly1305_compute.py](poly1305_compute.py) | Both widths’ initialization/key precomputation, weighted finalization, payload types, and AUTO_FSM/AUTO_MCP wrappers. |
+| [poly1305_compute.py](poly1305_compute.py) | The 256-bit MAC's initialization/key precomputation, weighted finalization, payload types, and AUTO_FSM/AUTO_MCP wrappers. |
 | [poly1305_math.py](poly1305_math.py) | Multiplier selection, exact-width arithmetic, and modular reduction. |
-| [poly1305_compute_shared.py](poly1305_compute_shared.py) | Optional shared initialization/finalization compute units and per-direction adapters; supports both compute modes. |
-| [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) | [One-block, 128-bit controller](#128-bit-controller-and-feedback), bank ownership, and feedback forwarding. |
+| [poly1305_compute_shared.py](poly1305_compute_shared.py) | Optional shared initialization/finalization compute units and per-direction adapters for 256 bits; supports both compute modes. |
+| [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) | [One-block, 128-bit MAC](#128-bit-controller-and-feedback): the body pipeline, its operand memory, and the operations of every packet. |
 | [poly1305_legacy.py](poly1305_legacy.py) | Selectable legacy single-accumulator MAC. |
 
 ### Paired coefficients and interleaving
@@ -657,10 +660,11 @@ reaches body admission when the completion slot and banks fill.
 
 ### Future option: rotating bank or lane storage
 
-Both pipelined MACs use indexed banks. Key assignment, `issue_context`, and
+The paired MAC uses indexed banks (the 128-bit one keeps its lanes in a
+[small memory](#128-bit-controller-and-feedback)). Key assignment, `issue_context`, and
 `complete_context` each alternate `0, 1` on different events; result writeback
-follows delayed ownership. In the paired MAC, admission, accumulator read, and
-writeback are also separated by the two pipeline delays. Lane order is cyclic,
+follows delayed ownership. Admission, accumulator read, and writeback are
+separated by the two pipeline delays. Lane order is cyclic,
 but gaps separate admission from delayed reads and writebacks. An unmatched
 tail switches the issue context without advancing a lane.
 
@@ -801,8 +805,10 @@ went from about 2.5 to 30 payload bytes per clock.
 
 ## AUTO_FSM versus AUTO_MCP
 
-[poly1305_compute.py](poly1305_compute.py) applies this choice only to initialization
-and finalization; the body remains automatically pipelined in both modes.
+[poly1305_compute.py](poly1305_compute.py) applies this choice only to the 256-bit
+MAC's initialization and finalization; its body remains automatically pipelined
+in both modes. The 128-bit MAC has neither
+([one pipeline](#128-bit-controller-and-feedback)).
 **AUTO_FSM and AUTO_MCP are experimental PypelineC features.** AUTO_MCP here
 refers to the automatic multi-cycle-path mode (`AUTO_MULTI_CYCLE`). These AUTO
 implementations of initialization (`init`) and finalization (`finish`) serve
@@ -841,8 +847,8 @@ the same kernel definitions and matched schedules, but own separate hardware.
 
 ## Shared versus private compute units
 
-Encrypt and decrypt each have private initialization and finalization compute units
-by default.
+At 256 bits, encrypt and decrypt each have private initialization and
+finalization compute units by default. The 128-bit MACs have none to share.
 Optional Poly1305 sharing replaces these four compute units with two: one shared
 initialization and one shared finalization. Each direction still owns its body pipelines,
 keys, powers, and accumulator banks.
@@ -892,8 +898,8 @@ boundary registers, just like the [local lane count](#latency-derived-constants)
 `make_shared_compute_adapters` adds no buffering: it returns only the MAC's local powers
 and zero-pads unused accumulator/power slots in finalization requests. `lane_count`
 and `next_lane` keep weight rotation local to the requester; inactive slots
-contribute zero. The paired adapter also forwards `r`, `tail`, and `has_tail`.
-Both widths’ kernels and payload types live in
+contribute zero. The adapter also forwards `r`, `tail`, and `has_tail`.
+The kernels and payload types live in
 [poly1305_compute.py](poly1305_compute.py); arbitration and wire binding remain
 in [poly1305_compute_shared.py](poly1305_compute_shared.py). The
 `encrypt_init_shared_adapter`, `decrypt_init_shared_adapter`, and corresponding
@@ -916,16 +922,16 @@ the AEAD design, while Poly1305's mathematical block remains 16 bytes.
 | | 128-bit interleaved | 256-bit paired (default) |
 | --- | --- | --- |
 | Body work per accepted beat | One authentication block. | Two blocks, or one unmatched final block. |
-| Arithmetic path | One hand-pipelined feedback body, `L = 7`. | Coefficient pipeline followed by feedback pipeline. |
+| Arithmetic path | One hand-pipelined body, `L = 7`, for everything. | Coefficient pipeline, feedback pipeline, initialization and finalization units. |
 | Lane stride | `r^L`. | `q^L`, where `q=r^2`. |
-| Finalization | Rotate powers of `r` and combine lanes. | Rotate powers of `q`, combine lanes, and apply the final `r`/tail step. |
+| Finalization | Lanes in pairs on the body pipeline, weights `r`, `r^2`, `r^4`. | Rotate powers of `q`, combine lanes, and apply the final `r`/tail step. |
 | Ideal body admission | `N` cycles for `N` blocks. | `ceil(N/2)` cycles for `N` blocks. |
 
-The 128-bit recurrence is `A_j = A_j*r^L + c_i`, with `j = i mod L`;
-finalization computes `sum_j A_j*r^(1+((N-1-j) mod L))`, then adds `s` for the
+The 128-bit recurrence is `A_j = A_j*r^L + c_i`, with `j = i mod L`; the sum
+of the lanes is `sum_j A_j*r^(1+((N-1-j) mod L))`, and `s` is added for the
 tag. These weights differ from the paired formula above.
 
-An initiation interval of one means one body request per cycle while streaming,
+An initiation interval of one means one body operation per cycle,
 not one complete packet per cycle. Widening can double body capacity, but adds
 coefficient arithmetic and finalization work; initialization time, framing, and
 backpressure can still limit payload throughput, particularly for short packets.
@@ -937,43 +943,87 @@ sequential packet budget.
 
 ### 128-bit controller and feedback
 
-[poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) implements this path.
-Each bank holds one packet's powers, salt `s`, `L` accumulators, next issue and
-retirement lanes, and outstanding-result count. Initialization clamps `r` and
-precomputes `r^1` through `r^L`; finalization weights the completed accumulators
-and combines them with a balanced modular-add tree before adding `s`.
+[poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) has one arithmetic unit,
+the body: `a*b + c mod p`, one operation per clock, the result `L = 7` clocks
+later. A packet is a list of operations on it:
+
+- **Start:** four operations make `r^2`, `r^4` and `r^7` from the key.
+- **Blocks:** one operation each, `A_j = A_j*r^7 + c_i`.
+- **Finish:** seven operations add up the seven lanes; then `+ s` gives the tag.
 
 ```mermaid
 flowchart TB
-    key["Packet key"] --> pro["Initialization stage"]
-    pro -->|request r| setup["Initialization compute unit"]
-    setup -->|powers| pro
-    pro --> prepared["Prepared descriptor: context, powers, s"]
-    prepared -->|load empty bank| banks["Two packet banks"]
-    blocks["16-byte authentication blocks"] --> issue["Issue from current bank and lane"]
-    banks -->|accumulator and stride r^L| issue
-    issue -->|A, stride, block, valid| body["Input register / tiles M, P / carry-save / fold / 133-bit add / output register"]
-    issue -->|context, lane, valid| owners["Ownership delay: L clocks, including bubbles"]
-    body -->|updated accumulator| retire["Retire result"]
-    owners -->|owning bank and lane| retire
-    retire -->|writeback| banks
-    retire -->|forward if issuing same bank and lane| issue
-    banks -->|drained packet snapshot| completed["Completion register"]
-    completed --> epi["Finalization stage"]
-    epi -->|request snapshot| finish["Finalization compute unit"]
-    finish -->|tag| epi
-    epi --> held["Held tag"] --> tag["Authentication tag output"]
+    key["Packet key"] -->|r, s| ctx["Two packet contexts: state, r, s, next lane"]
+    blocks["16-byte authentication blocks"] --> pick["One operation per clock: Start, then Finish, then a block"]
+    ctx --> pick
+    pick -->|addresses| mem["Operand memory: 2 x 16 words, 1 write and 3 read ports"]
+    pick -->|operation| line["Operation line: one entry per stage"]
+    mem -->|a, b| body["Body: a*b + c mod p, 7 clocks"]
+    mem -->|c, 2 clocks later| body
+    blocks -->|or c = block + 2^128| body
+    body -->|forward to a| body
+    body -->|result| mem
+    line -->|where the result goes| mem
+    body -->|z| tag["Tag register: z + s mod 2^128"]
+    tag --> out["Authentication tag output"]
 ```
 
-The compute unit boxes are private by default; optional
-[sharing](#shared-versus-private-compute-units) changes those compute units, while each
-MAC keeps this controller and storage.
+Accumulators, powers and partial sums are words of one memory, 16 per context:
+the seven lanes, `r^2`, `r^3`, `r^4`, `r^7` and four partial sums. The memory
+is the PypelineC library's `make_ram` (one write port, three combinational
+read ports), which Vivado maps to distributed RAM: 264 LUTs in place of 22
+130-bit registers and their read multiplexers. `r` and `s` have registers of
+their own.
 
-The [bank lifecycle and backpressure](#packet-banks-and-backpressure) follow
-the paired controller's rules, with each block advancing a lane and no
-coefficient or tail path. A one-block packet goes directly from `READY` to
-`DRAIN`. The single ownership delay tracks each block from accumulator read
-to writeback over `L` clocks; same-cycle forwarding supports continuous input.
+`operation_stage` reads the operands, runs the body and writes the result back.
+The operation travels beside its data in a line of one entry per stage, so a
+result knows its destination. Three places take a result before it is in the
+memory:
+
+- **Operand `a`, from the output register into the tile inputs.** This is the
+  lane loop: a lane's next block can follow its last one after exactly `L` clocks.
+- **Operand `a`, into its register**, when the result arrives one clock earlier.
+- **Operand `c`**, the same.
+
+Simulation assertions check that no operation reads a word whose result is
+still in the pipeline.
+
+#### Start and Finish on the body pipeline
+
+Clocks count from the first clock after the key (Start) or after the last block
+(Finish). A result can be operand `a` of an operation 7 clocks later, `c` of one
+6 clocks later (`c` joins two clocks after `a` and `b`), and `b` of one 9 clocks
+later (`b` has no forwarding).
+
+| Start | Operation | | Finish | Operation |
+| ---: | --- | --- | ---: | --- |
+| 0 | `r^2 = r*r` | | 0, 2, 4 | `x0 = a0*r + a1`, `x1 = a2*r + a3`, `x2 = a4*r + a5` |
+| 7 | `r^3 = r^2*r` | | 6 | `x3 = a6*r` |
+| 9 | `r^4 = r^2*r^2` | | 8 | `y0 = x0*r^2 + x1` |
+| 16 | `r^7 = r^4*r^3` | | 12 | `y1 = x2*r^2 + x3` |
+| 25 | `r^7` usable | | 18 | `z = y0*r^4 + y1` |
+
+`a0` is the lane of the oldest block still counting, the one the next block
+would take; `a6` is the last block's. This is Estrin's scheme for
+`a0*r^7 + a1*r^6 + … + a6*r`. The first operation goes the clock after the last
+block: `a0` comes out of the body just then, and the other lanes follow one per
+clock. The tag is valid 29 clocks after the last block.
+
+- **No wait for `r^7`.** The first seven blocks start their lanes with an
+  accumulator of 0, so they go while Start runs. Only block 8 needs `r^7`.
+- **Short packets.** A packet of fewer than seven blocks leaves its oldest lanes
+  unwritten. They are the highest powers and count as zero; nothing else changes.
+- **One operation per clock.** Start has priority and never waits, so its
+  counts are exact. A Finish operation that meets one of Start's waits a clock;
+  waiting longer is always right, because operands stay in the memory. Blocks
+  take the clocks that are left, all but 11 per packet.
+- **Two packets.** Keys, blocks and Finish take the two contexts in turn. One
+  packet can finish while the next one starts and streams. There is one Start
+  and one Finish at a time.
+- **Backpressure.** The pipeline never stalls. `z` is only requested when the
+  tag register is free, so a tag that is not taken holds up the next packet's
+  `z`, and then the keys. The context is free again when its tag is in the
+  register.
 
 #### Feedback stages
 
@@ -991,7 +1041,7 @@ The body is hand-pipelined, not an AUTO_PIPELINE
 
 | Register | Work before it | Longest logic |
 | --- | --- | --- |
-| Tile A, B | accumulator (or forwarded result), stride `r^L`, block | mux |
+| Tile A, B | operand `a` or the forwarded result; operand `b` | 2:1 mux |
 | Tile M | 64 products `a_i*b_j` of 17-bit limbs (`tile_dsp`) | one DSP48E1 |
 | Tile P | none: the second product register | none |
 | Partial | the tiles concatenated into 15 words plus `c`, carry-save 16 to 6 (`tile_words`, `tile_reduce16`) | three LUT levels |
@@ -1023,8 +1073,9 @@ inferred 130x130 product. PypelineC timed its stages from synthesis alone
 (12.18 ns), but the inferred multiply kept its whole adder tree in one stage
 and the reduction kept two serial carry chains and a compare in another. In
 the routed SoC these stages took 19.8 ns (the core alone: 18.6 ns). With the
-hand-pipelined body the routed SoC meets 80 MHz, and the worst paths are in
-the initialization and finalization FSMs.
+hand-pipelined body the routed SoC met 80 MHz, and the worst paths were in
+the two AUTO_FSM units that then did initialization and finalization. Both
+are gone now ([Start and Finish](#start-and-finish-on-the-body-pipeline)).
 
 ## Multipliers and arithmetic bounds
 
@@ -1067,9 +1118,11 @@ use the built pipeline latencies and FSM schedules.
 Standalone [paired-path](paired_path_tb.py) and
 [MAC/component](mac_components_tb.py) testbenches also exist for focused debugging.
 The native paired-path modes check the 256-bit MAC, authentication framing, and
-tag append/strip paths. The hardware-style MAC/component modes check the one-block
-MAC, body pipeline, arithmetic, and private/shared compute units (sharing supports
-either width). Both cover backpressure and use independent reference results.
+tag append/strip paths. The hardware-style modes check the 128-bit MAC (`mac`:
+every length from 1 to 20 blocks, alone and back to back with different keys,
+gaps and stalls on every interface, both contexts finishing at once, the RFC 8439
+vectors), its body pipeline, the arithmetic, and the 256-bit MAC's shared compute
+units (`sharing`). Both cover backpressure and use independent reference results.
 
 [Functional coverage](../../README.md#functional-coverage) records which MAC
 lane takes each packet's final pair (`cover.poly.final_lane*`) and whether a

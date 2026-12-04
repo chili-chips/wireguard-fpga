@@ -6,6 +6,8 @@
 """Import only the selected MAC (-D POLY1305_IMPL); selection creates no hardware mux."""
 import wireguard_env  # noqa: F401
 
+from aead_types import compute_latencies
+
 IMPLEMENTATION = wireguard_env.POLY1305_IMPL
 # Interface-function definitions selected for this elaboration, keyed by direction.
 # Reuse them for hardware construction, sharing checks, and metadata reporting.
@@ -25,7 +27,7 @@ def make_poly1305_mac(direction, share_compute=False):
     if direction not in ("encrypt", "decrypt"):
         raise ValueError("Invalid Poly1305 direction")
     if share_compute and IMPLEMENTATION != "pipelined":
-        raise ValueError("Only pipelined Poly1305 has shareable initialization/finalization units")
+        raise ValueError("Legacy Poly1305 has no initialization/finalization units to share")
     if (direction in _mac_definitions
             and bool(share_compute) != getattr(_mac_definitions[direction], "shared_compute", False)):
         raise ValueError("Cannot mix private and shared MACs for one direction in a top")
@@ -71,6 +73,7 @@ def implementation_metadata():
         }
     for direction, mac in _mac_definitions.items():
         if IMPLEMENTATION == "pipelined":
+            init_latency, finish_latency = compute_latencies(mac)
             result["directions"][direction] = {
                 # The 128-bit body is hand-pipelined; the paired body's
                 # feedback core is its AUTO_PIPELINE.
@@ -92,10 +95,10 @@ def implementation_metadata():
                 "prologue_handoff_cycles": mac.init_handoff_cycles,
                 "body_commit_cycles": mac.body_commit_cycles,
                 "epilogue_handoff_cycles": mac.finish_handoff_cycles,
-                "prologue_mcp_latency": mac.init_unit.compute_tag.latency,
-                "epilogue_mcp_latency": mac.finish_unit.compute_tag.latency,
-                "prologue_response_cycles": mac.init_unit.compute_tag.latency + 1,
-                "epilogue_response_cycles": mac.finish_unit.compute_tag.latency + 1,
+                "prologue_mcp_latency": init_latency,
+                "epilogue_mcp_latency": finish_latency,
+                "prologue_response_cycles": init_latency + 1,
+                "epilogue_response_cycles": finish_latency + 1,
             }
         else:
             result["directions"][direction] = {

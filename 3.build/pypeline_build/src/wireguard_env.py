@@ -86,15 +86,18 @@ def selected_blocks_per_cycle(value=None, implementation="pipelined"):
     return choice
 
 
-def selected_sharing(chacha20=True, poly1305=True, *, implementation=None):
+def selected_sharing(chacha20=True, poly1305=True, *, implementation=None, data_bitwidth=None):
     """The shared-resource set: {"chacha20": bool, "poly1305": bool}."""
     result = {"chacha20": bool(chacha20), "poly1305": bool(poly1305)}
     if result["poly1305"] and selected_implementation(implementation) == "legacy":
         raise ValueError("Legacy has no initialization/finalization compute units to share; use --share-chacha20 --poly1305 legacy")
+    if result["poly1305"] and selected_data_bitwidth(data_bitwidth) == 128:
+        raise ValueError("The 128-bit Poly1305 has no initialization/finalization compute units to share; "
+                         "use --share-chacha20")
     return result
 
 
-def resolve_sharing(design, implementation, share, compute=None):
+def resolve_sharing(design, implementation, share, compute=None, *, data_bitwidth=None):
     """SHARE (a SHARE_CHOICES name) -> the shared-resource set for this design."""
     if share not in SHARE_CHOICES:
         raise ValueError(f"SHARE must be one of {SHARE_CHOICES}, got {share!r}")
@@ -108,7 +111,7 @@ def resolve_sharing(design, implementation, share, compute=None):
     if design != "shared" and share != "none":
         raise ValueError(f"SHARE={share} needs DESIGN=shared: one direction has nothing to share")
     return selected_sharing(share in ("chacha20", "both"), share in ("poly1305", "both"),
-                            implementation=implementation)
+                            implementation=implementation, data_bitwidth=data_bitwidth)
 
 
 def default_target_mhz(implementation=None, sharing=None, *, data_bitwidth=None, multiplier=None):
@@ -201,7 +204,10 @@ def resolve_profile(design="shared", implementation=None, share="auto", target_m
     data_bitwidth = selected_data_bitwidth(data_bitwidth, implementation)
     multiplier = selected_mult(multiplier, implementation)
     compute = selected_compute(compute)
-    sharing = resolve_sharing(design, implementation, share, compute)
+    if implementation == "pipelined" and data_bitwidth == 128 and compute != DEFAULT_COMPUTE_IMPL:
+        raise ValueError("The 128-bit Poly1305 has no initialization/finalization compute units: "
+                         "--poly1305-compute applies to 256 bits")
+    sharing = resolve_sharing(design, implementation, share, compute, data_bitwidth=data_bitwidth)
     if target_mhz is None:
         target_mhz = default_target_mhz(implementation, sharing, data_bitwidth=data_bitwidth,
                                        multiplier=multiplier)
@@ -233,7 +239,7 @@ def add_sharing_arguments(parser):
     parser.add_argument("--share-chacha20", action="store_true",
                         help="Share ChaCha20 (alone unless --share-poly1305 is also supplied)")
     parser.add_argument("--share-poly1305", action="store_true",
-                        help="Share Poly1305 initialization/finalization compute (pipelined MAC only)")
+                        help="Share Poly1305 initialization/finalization compute (256-bit pipelined MAC only)")
     parser.add_argument("--share-none", action="store_true",
                         help="Combined design with private ChaCha20 and Poly1305 for each direction")
 
@@ -253,9 +259,13 @@ def sharing_from_args(args, *, standalone=False):
         return {"chacha20": False, "poly1305": False}
     if explicit and not shared:
         return selected_sharing(args.share_chacha20, args.share_poly1305,
-                                implementation=args.poly1305)
+                                implementation=args.poly1305, data_bitwidth=args.data_bitwidth)
     if shared:
-        return selected_sharing(implementation=args.poly1305)
+        # Everything the width can share: at 128 bits, ChaCha20 only.
+        narrow = (selected_implementation(args.poly1305) == "pipelined"
+                  and selected_data_bitwidth(args.data_bitwidth) == 128)
+        return selected_sharing(poly1305=not narrow, implementation=args.poly1305,
+                                data_bitwidth=args.data_bitwidth)
     return resolve_sharing("shared", args.poly1305, "auto", getattr(args, "poly1305_compute", None))
 
 
@@ -336,15 +346,15 @@ SHARE = param("SHARE", "auto", choices=SHARE_CHOICES,
               help="resources both directions share (DESIGN=shared only); "
                    "auto: published sharing, or sharing derived from an explicit compute override")
 _MULT_IMPL = param("POLY1305_MULT_IMPL", choices=MULT_IMPLEMENTATIONS,
-                   help="130-bit multiply implementation (pipelined MAC only)")
+                   help="130-bit multiply implementation (256-bit pipelined MAC only)")
 POLY1305_COMPUTE_IMPL = param("POLY1305_COMPUTE_IMPL", DEFAULT_COMPUTE_IMPL,
                             choices=COMPUTE_IMPLEMENTATIONS,
-                            help="initialization and finalization implementation (pipelined MAC only)")
+                            help="initialization and finalization implementation (256-bit pipelined MAC only)")
 _PROLOGUE_CAP = param("POLY1305_PROLOGUE_MAX_LATENCY",
                       type=int,
-                      help="AUTO_FSM initialization cap (default: published QoR profile)")
+                      help="AUTO_FSM initialization cap (256 bits; default: published QoR profile)")
 _EPILOGUE_CAP = param("POLY1305_EPILOGUE_MAX_LATENCY", type=int,
-                     help="AUTO_FSM finalization cap (default: published QoR profile)")
+                     help="AUTO_FSM finalization cap (256 bits; default: published QoR profile)")
 _TARGET_MHZ = param("TARGET_MHZ", type=int,
                     help="clock goal in MHz (default: the profile's)")
 try:

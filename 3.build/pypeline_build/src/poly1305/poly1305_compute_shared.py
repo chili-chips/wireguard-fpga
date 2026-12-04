@@ -4,7 +4,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # pyright: reportInvalidTypeForm=none
-"""Shared Poly1305 initialization/finalization for either compute mode.
+"""Shared 256-bit Poly1305 initialization/finalization for either compute mode.
 
 Each phase has an independent arbiter; adapters own no compute or packet state.
 See poly1305_design.md#shared-versus-private-compute-units for wiring and handshake rules.
@@ -17,24 +17,15 @@ from pypeline import (
 )
 from stream import stream_perf_probe as perf_taps
 from stream import make_stream_interface
-from poly1305_compute import make_compute_unit, make_shared_compute
+from poly1305_compute import make_compute_unit, make_paired_compute
+from poly1305_mac_paired import get_body_auto_pipeline
 from poly1305_math import (
     uint128_t, uint130_t,
 )
 
-if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 2:
-    from poly1305_mac_paired import get_body_auto_pipeline
-    CAPACITY = get_body_auto_pipeline().latency + 2
-else:
-    from poly1305_mac_pipelined import body_lane_count
-    CAPACITY = body_lane_count()
 # Both directions have the same body latency, so one lane count.
-
-
-# The paired path reuses its kernels for both private and shared compute units.
-if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 2:
-    from poly1305_compute import make_paired_compute as make_shared_compute
-compute = make_shared_compute(CAPACITY)
+CAPACITY = get_body_auto_pipeline().latency + 2
+compute = make_paired_compute(CAPACITY)
 init_in_if_t = make_stream_interface(uint130_t)
 init_out_if_t = make_stream_interface(compute.powers_t)
 finish_in_if_t = make_stream_interface(compute.finish_in_t)
@@ -334,10 +325,9 @@ def make_shared_compute_adapters(direction, lanes, local_powers_t, local_finish_
         request.data.lane_count = lanes
         request.data.next_lane = stream_in_if.stream.data.next_lane
         request.data.s = stream_in_if.stream.data.s
-        if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 2:
-            request.data.r = stream_in_if.stream.data.r
-            request.data.tail = stream_in_if.stream.data.tail
-            request.data.has_tail = stream_in_if.stream.data.has_tail
+        request.data.r = stream_in_if.stream.data.r
+        request.data.tail = stream_in_if.stream.data.tail
+        request.data.has_tail = stream_in_if.stream.data.has_tail
         # Pad to shared capacity; lane_count keeps rotation local to this MAC.
         for j in range(CAPACITY):
             request.data.accumulators[j] = 0

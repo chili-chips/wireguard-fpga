@@ -4,11 +4,11 @@
 # SPDX-License-Identifier: BSD-3-Clause
 
 # pyright: reportInvalidTypeForm=none
-"""Poly1305 initialization/finalization kernels and compute-unit definitions.
+"""The 256-bit MAC's initialization/finalization kernels and compute-unit definitions.
 
-The 128-bit private and capacity-aware kernels retain their distinct payloads;
-the paired kernel serves both private and shared 256-bit MACs. See
-poly1305_design.md for key precomputation, reduction, and scheduling.
+The same kernels serve private and shared units. The 128-bit MAC has no such
+units: it does this work on its body pipeline. See poly1305_design.md for key
+precomputation, reduction, and scheduling.
 """
 import wireguard_env  # noqa: F401
 
@@ -41,125 +41,6 @@ def make_compute_unit(func, phase):
         unit = make_stream_auto_multi_cycle(func)
         unit.compute_tag = unit.mcp
     return unit
-
-
-def make_pipelined_compute(lanes):
-    """Initialization/finalization kernels and payload types specialized by lane count."""
-    lane_t = make_uint_t(max(1, (lanes - 1).bit_length()))
-    # Signed subtraction is unnecessary in the finalization's rotated index.
-    index_t = make_uint_t((2 * lanes).bit_length())
-    tree_size = 1 << (lanes - 1).bit_length()
-
-    @struct
-    class powers_t(NamedTuple):
-        values: uint130_t[lanes]
-
-    @hw_func
-    def init(r: uint130_t) -> powers_t:
-        o: powers_t
-        o.values[0] = r
-        for k in range(2, lanes + 1):
-            if SQUARE_POWERS and k % 2 == 0:
-                o.values[k - 1] = residue_square_mod(o.values[k // 2 - 1])
-            else:
-                o.values[k - 1] = residue_mul_mod(
-                    o.values[k // 2 - 1], o.values[(k + 1) // 2 - 1]
-                )
-        return o
-
-    @struct
-    class finish_in_t(NamedTuple):
-        accumulators: uint130_t[lanes]
-        powers: powers_t
-        next_lane: lane_t
-        s: uint128_t
-
-    @hw_func
-    def finish(x: finish_in_t) -> uint128_t:
-        tree: uint130_t[2 * tree_size]
-        for j in range(tree_size):
-            tree[tree_size + j] = 0
-        for j in range(lanes):
-            power_index: index_t = x.next_lane + lanes - 1 - j
-            # next_lane < lanes, so the last slot never wraps.
-            if j + 1 < lanes:
-                if x.next_lane > j:
-                    power_index = x.next_lane - 1 - j
-            tree[tree_size + j] = residue_mul_mod(
-                x.accumulators[j], x.powers.values[power_index]
-            )
-        for k in range(tree_size - 1, 0, -1):
-            tree[k] = residue_add_mod(tree[2 * k], tree[2 * k + 1])
-        low: uint128_t = tree[1]
-        tag: uint128_t = low + x.s
-        return tag
-
-    return SimpleNamespace(init=init, finish=finish,
-                           powers_t=powers_t, finish_in_t=finish_in_t)
-
-
-def make_shared_compute(capacity):
-    """128-bit kernels and payloads supporting local lane counts up to capacity."""
-    lane_t = make_uint_t(max(1, (capacity - 1).bit_length()))
-    count_t = make_uint_t(capacity.bit_length())
-    index_t = make_uint_t((2 * capacity).bit_length())
-    tree_size = 1 << (capacity - 1).bit_length()
-
-    @struct
-    class powers_t(NamedTuple):
-        values: uint130_t[capacity]
-
-    @struct
-    class finish_in_t(NamedTuple):
-        accumulators: uint130_t[capacity]
-        powers: powers_t
-        lane_count: count_t
-        next_lane: lane_t
-        s: uint128_t
-
-    @hw_func
-    def init(r: uint130_t) -> powers_t:
-        o: powers_t
-        o.values[0] = r
-        for k in range(2, capacity + 1):
-            if SQUARE_POWERS and k % 2 == 0:
-                o.values[k - 1] = residue_square_mod(o.values[k // 2 - 1])
-            else:
-                o.values[k - 1] = residue_mul_mod(
-                    o.values[k // 2 - 1], o.values[(k + 1) // 2 - 1]
-                )
-        return o
-
-    @hw_func
-    def finish(x: finish_in_t) -> uint128_t:
-        tree: uint130_t[2 * tree_size]
-        for j in range(tree_size):
-            tree[tree_size + j] = 0
-        for j in range(capacity):
-            weight: uint130_t = 0
-            if j < x.lane_count:
-                power_index: index_t = x.next_lane
-                power_index += x.lane_count
-                power_index -= 1 + j
-                # next_lane < lanes <= capacity, so the last slot never wraps.
-                if j + 1 < capacity:
-                    if x.next_lane > j:
-                        power_index = x.next_lane - 1 - j
-                weight = x.powers.values[power_index]
-            # Exactly one product per capacity slot, not one set per direction.
-            tree[tree_size + j] = residue_mul_mod(x.accumulators[j], weight)
-        for k in range(tree_size - 1, 0, -1):
-            tree[k] = residue_add_mod(tree[2 * k], tree[2 * k + 1])
-        low: uint128_t = tree[1]
-        tag: uint128_t = low + x.s
-        return tag
-
-    return SimpleNamespace(
-        init=init,
-        finish=finish,
-        powers_t=powers_t,
-        finish_in_t=finish_in_t,
-    )
 
 
 def make_paired_compute(capacity):

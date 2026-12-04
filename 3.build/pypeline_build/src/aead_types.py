@@ -87,6 +87,16 @@ def _fifo_budget(terms):
     }
 
 
+def compute_latencies(mac):
+    """(initialization, finalization) clocks, without their one response clock.
+
+    The 128-bit MAC runs both on its body pipeline, in a fixed schedule.
+    """
+    if hasattr(mac, "init_latency"):
+        return mac.init_latency, mac.finish_latency
+    return mac.init_unit.compute_tag.latency, mac.finish_unit.compute_tag.latency
+
+
 def decrypt_auth_fifo_sizing(chacha_func, mac_func):
     """Size the decrypt authentication fork for either pipelined MAC width."""
     return overlap_fifo_sizing("decrypt/auth_fifo", chacha_func, mac_func)
@@ -115,8 +125,7 @@ def overlap_fifo_sizing(name, chacha_func, mac_func, *, auth_capacity_beats=None
     aad_beats = (AAD_MAX_LEN + AEAD_BEAT_BYTES - 1) // AEAD_BEAT_BYTES
     shared = bool(mac_func.shared_compute)
     peer_requests = int(shared)
-    init_latency = mac_func.init_unit.compute_tag.latency
-    finish_latency = mac_func.finish_unit.compute_tag.latency
+    init_latency, finish_latency = compute_latencies(mac_func)
     init_budget = (1 + peer_requests) * (init_latency + 1) + mac_func.init_handoff_cycles
     # A partial ciphertext beat plus the 16-byte tag occupies at most two
     # beats at either supported width (128 or 256 bits).
