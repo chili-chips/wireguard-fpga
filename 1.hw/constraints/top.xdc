@@ -404,11 +404,12 @@ set_property PACKAGE_PIN R16 [get_ports e4_reset]
 
 ### Clocks Routing ###
 
-# MII TX clock pins and eth PLL clock off the CMT column: without these, Vivado place fails (30-120/30-99)
-set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e1_txc_IBUF]
-set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e2_txc_IBUF]
-set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e3_txc_IBUF]
-set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets e4_txc_IBUF]
+# MII TX clock pins and eth PLL clock off the CMT column: without these, Vivado place fails (30-120/30-99).
+# The nets by the mux pin they end on: synthesis has no eN_txc_IBUF yet
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -top_net_of_hierarchical_group -segments -of_objects [get_pins u_eth_1/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1]]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -top_net_of_hierarchical_group -segments -of_objects [get_pins u_eth_2/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1]]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -top_net_of_hierarchical_group -segments -of_objects [get_pins u_eth_3/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1]]
+set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -top_net_of_hierarchical_group -segments -of_objects [get_pins u_eth_4/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1]]
 set_property CLOCK_DEDICATED_ROUTE ANY_CMT_COLUMN [get_nets -of_objects [get_pins u_clk_rst_gen/u_eth_pll/eth_gtx_bufg_inst/O]]
 
 # the PLL clocks by their output pins, not by their derived names (TIMING-28)
