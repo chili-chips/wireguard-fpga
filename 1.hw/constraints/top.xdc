@@ -449,6 +449,9 @@ create_generated_clock -name e4_tx_mii -divide_by 1 -add -master_clock e4_mii_tx
   -source [get_pins u_eth_4/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1] [get_pins u_eth_4/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/O]
 set_clock_groups -physically_exclusive -group [get_clocks e4_tx_gtx] -group [get_clocks e4_tx_mii]
 set_clock_groups -asynchronous -group [get_clocks {e4_mii_tx_clk e4_tx_mii}]
+# mii_select into the select of BUFGMUX_CTRL (S; S0 and S1 once it is a BUFGCTRL): it
+# needs no setup or hold, "S can switch anytime without causing a glitch" (UG472, p. 45)
+set_false_path -to [get_pins -filter {REF_PIN_NAME =~ S*} -of_objects [get_cells u_eth_*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst]]
 # the TX FIFOs cross between sys_pll_out and the GTX side, as eth_pll_out does
 set_false_path -from $sys_clk -to [get_clocks e1_tx_gtx]
 set_false_path -from [get_clocks e1_tx_gtx] -to $sys_clk

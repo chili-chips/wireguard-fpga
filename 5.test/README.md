@@ -8,14 +8,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 [`0.bitfiles`](0.bitfiles) holds the bitstreams for the board tests, firmware included, compressed (`BITSTREAM.GENERAL.COMPRESS`).
 
-| File | Commit | Built with | Timing | Newer in the RTL since |
-|---|---|---|---|---|
-| `wireguard-fpga.2026-12-03.d7a8033.bit` | `d7a8033` | Vivado 2026.2 | met, worst slack +0.025 ns | `BUFGMUX_CTRL` in the Ethernet TX clock (step 6), eduBOS5 as in openPCIE, UART FIFO in SRLs |
+| File | Commit | Built with | Timing |
+|---|---|---|---|
+| `wireguard-fpga.2026-12-04.9179052.bit` | `9179052` | Vivado 2026.2 | met, worst slack +0.173 ns, with the false path into the `BUFGMUX_CTRL` selects that `top.xdc` got after it |
 
 Load it over JTAG, from `3.build/hw_build.Vivado`:
 
 ```
-vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-03.d7a8033.bit
+vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-04.9179052.bit
 ```
 
 ## Test Sequence
@@ -79,7 +79,7 @@ The setup of the [next section](#lab-test-and-validation-setup), with Wireshark 
 
 ### 6. Link speed changes
 
-Needs a bitfile built from `9071918` or later: from there on the TX clock changes with `BUFGMUX_CTRL`, with no glitch. On the PC, with a ping to the port running:
+The TX clock changes with `BUFGMUX_CTRL`, with no glitch. On the PC, with a ping to the port running:
 
 ```
 sudo ethtool -s eth0 speed 100  duplex full autoneg on
