@@ -183,7 +183,7 @@ bench dpe-switch       dpe_switch
 # "Throughput in the SoC"): fail when a change makes the DPE slower
 perf  perf-enc         enc1420 170
 perf  perf-dec         dec1420 269
-perf  perf-mix         mix1420 184
+perf  perf-mix         mix1420 185
 bench gmii2gmii        gmii2gmii_test
 bench pcap-rw          pcap_reader_writer
 bench trng-icarus      trng SIM=icarus
