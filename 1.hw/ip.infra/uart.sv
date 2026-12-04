@@ -637,7 +637,7 @@ module uart
   assign      tx_fifo_din = r.bus_vld ? r.uart_tx_data  : from_csr.uart.tx.data.value;
   assign      tx_fifo_we  = r.bus_vld ? r.uart_tx_valid : from_csr.uart.tx_trigger.write.value;
 
-  sync_fifo_ram #(
+  sync_fifo_srl #(
       .DWIDTH (8),
       .AWIDTH (4)   // 16 entries
   ) u_tx_fifo (
