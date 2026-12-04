@@ -92,6 +92,11 @@ jobs:
           verilator --version
           verilator --version | grep -q -- "$VERILATOR_REV"
 
+      - name: checkrtl models (plain RTL of the black boxes)
+        env:
+          YOSYS_ARGS: -m slang
+        run: bash 3.build/hw_build.openXC7/checkrtl_models/run-tests.sh
+
       - name: run-lint (chip view)
         env:
           YOSYS_ARGS: -m slang

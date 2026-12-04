@@ -1,0 +1,59 @@
+<!--
+SPDX-FileCopyrightText: 2026 Chili.CHIPS*ba
+
+SPDX-License-Identifier: BSD-3-Clause
+-->
+
+# Models for checkrtl
+
+[checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) checks clock crossings on RTL. A vendor primitive or a generated core is a black box to it: a crossing into one is not seen. Here such a block gets a small plain-RTL model. The checker needs no change: it reads the model as it reads the rest of the design.
+
+The `checkrtl` phase of [`run-lint.sh`](../run-lint.sh) reads these models in place of the black boxes. They are for lint only, never for synthesis or simulation of the design.
+
+## Models
+
+| Block | Model | What it makes visible |
+|---|---|---|
+| `BUFGMUX` | [`BUFGMUX.sv`](BUFGMUX.sv) | the output has the clocks of both inputs; a select from another clock |
+| `ODDR` | [`ODDR.sv`](ODDR.sv) | data or enable from another clock; an async set or reset made in logic |
+| `STARTUPE2` | [`STARTUPE2.sv`](STARTUPE2.sv) | `EOS` used without a synchronizer |
+| crypto core, `DSP48E1` | clocked shell, [`one-clock.txt`](one-clock.txt) | any input from another clock |
+
+Black boxes on purpose: `BUFG` and `IBUFGDS` (the checker follows them by itself), `PLLE2_BASE` (it makes clocks), `LUT1` and `LUT2` (the TRNG's ring oscillators).
+
+## With and without
+
+wireguard-fpga `top`, 2026-12-03:
+
+| | Without | With |
+|---|---|---|
+| Clock domains | 10 | 15 |
+| Findings before waivers | 77 | 81 |
+| Select of the four `BUFGMUX` (Vivado CDC-13) | not seen | 4 |
+| Injected: one flop on `EOS` | missed | caught |
+| Injected: core key bit from an Ethernet clock | missed | caught |
+| Injected: `ODDR` data from the system clock | missed | caught |
+
+`NO_CHECKRTL_MODELS=1 bash run-lint.sh checkrtl` runs without them.
+
+## Add a model
+
+- **One clock:** add a line `<module> <clock port>` to `one-clock.txt`. [`gen_models.py`](gen_models.py) makes a shell from the ports: a flop on every input and every output.
+- **Anything else:** write `<module>.sv` with the same ports and parameters. It replaces the black box of that name.
+- Add a case to `tests/`, with the findings expected without and with the model in its header.
+
+A good model:
+
+- samples every pin with the clock that samples it in the real block, and only then uses it;
+- adds no synchronizer the block does not have: a crossing at its pins must stay a finding;
+- crosses between its own clocks only from a flop, through two flops;
+- holds a clock enable in a latch that is open while the clock is low, not in a falling-edge flop;
+- leaves out everything that changes no clock and no reset, and says so in its header.
+
+## Tests
+
+```bash
+bash run-tests.sh    # about 2 s: yosys with the checkrtl plugin, iverilog
+```
+
+It switches `BUFGMUX.sv` 4000 times and looks for glitches, then runs each case without and with the models. CI runs it too.

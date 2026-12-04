@@ -28,8 +28,9 @@
 #              of top: clock and reset domain crossings with no synchronizer,
 #              logic before one, a bus synchronized bit by bit that is not Gray
 #              coded, reconvergence, async resets computed from logic or with
-#              no reset synchronizer, gated clocks (run-lint-checkrtl.py). The
-#              generated core is a black box; needs no Vivado, so in CI
+#              no reset synchronizer, gated clocks (run-lint-checkrtl.py). A
+#              black box that has a model in checkrtl_models (BUFGMUX, the crypto
+#              core, ...) is that RTL here. Needs no Vivado, so in CI
 #   slang      slang -Wextra: strict IEEE parse and elaboration, second
 #              opinion; every error is a finding. The chip view through
 #              read_slang (the synthesis front end), the simulation view
@@ -48,9 +49,7 @@
 #              about a GHDL netlist
 #   cdc        Vivado report_cdc on top: clock-domain crossings and their
 #              synchronizers on the synthesized netlist, with the clocks of
-#              top.xdc; it also sees crossings into primitives (a BUFGMUX
-#              select), which checkrtl does not. The generated core is a black
-#              box
+#              top.xdc. The generated core is a black box
 #   check-timing
 #              Vivado check_timing on the same synthesis: clocks and
 #              constraints (a register with no clock, unconstrained
@@ -77,7 +76,8 @@
 #                                          top and BLOCK_TOPS)
 #
 # The generated ChaCha20-Poly1305 cores of the encryptor and the decryptor are
-# black boxes (gen_core_bb.py), as in run-leq.sh.
+# black boxes (gen_core_bb.py), as in run-leq.sh; a clocked shell in the checkrtl
+# phase.
 #
 # A phase whose tool is not found is skipped. The tool commands can be
 # overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, SLANG, PYTHON, VERIBLE,
@@ -471,11 +471,14 @@ run_iob() {
 # reset as a mux before a $dff, which the plugin would take for logic before a
 # synchronizer; opt_dff makes it the flop's reset pin. Only top: the block tops
 # have one clock.
-#   -clock-buffers  only these buffers pass a clock on. Not BUFGMUX, which the
-#                   plugin's default list has: it then takes the MAC's TX clock
-#                   (125 MHz or the PHY's MII clock) for the 125 MHz clock, as
-#                   that clocks flops of its own too, and misses every crossing
-#                   into it. This way each mux output is a domain
+#   checkrtl_models plain RTL in place of the black boxes that have a model there
+#                   (<name>.sv) or are listed in one-clock.txt (a clocked shell
+#                   made from the ports: the crypto core, DSP48E1). The checker
+#                   follows clocks through them and sees what samples their pins.
+#                   README.md there: the method, how to add one.
+#                   NO_CHECKRTL_MODELS=1 leaves them out, to compare
+#   -clock-buffers  only these black boxes pass a clock on. Not BUFGMUX, which
+#                   the plugin's default list has: it has a model
 #   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
 #                   accept a single marked flop with no second stage
 # The rules are those on clocks and resets. Not rstmix: opt_dff makes a
@@ -487,7 +490,7 @@ run_checkrtl() {
   have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
   [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
   bb || { skip checkrtl "no Xilinx stubs"; return; }
-  rm -f checkrtl.*
+  rm -rf checkrtl.* checkrtl_models
   if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl' > checkrtl.log 2>&1 ||
      ! grep -q '^ *checkrtl \[' checkrtl.log; then
     if [ -z "$CHECKRTL_SET" ] && grep -q 'checkrtl\.so: cannot open shared object file' checkrtl.log; then
@@ -497,10 +500,19 @@ run_checkrtl() {
     fi
     return
   fi
-  local rc
+  # a black box that has a model is that RTL here
+  local rc models=""
+  if [ -n "${NO_CHECKRTL_MODELS:-}" ]; then
+    cp bb.sv checkrtl.bb.sv
+  else
+    "$PYTHON" "$HERE/checkrtl_models/gen_models.py" bb.sv > checkrtl.bb.sv 2>> checkrtl.log ||
+      { failed checkrtl "gen_models.py"; return; }
+    mkdir checkrtl_models && cp "$HERE"/checkrtl_models/*.sv checkrtl_models/
+    models=" $(echo checkrtl_models/*.sv)"
+  fi
   "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l checkrtl.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS \
-      --top top -I $INC bb.sv $(top_sv top); hierarchy -check -top top; proc; flatten; opt_expr; opt_clean; \
-      opt_dff; opt_clean; write_json checkrtl.net.json; \
+      --top top -I $INC checkrtl.bb.sv$models $(top_sv top); hierarchy -check -top top; \
+      proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
       checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
       -max-violations 0 -json checkrtl.json" >/dev/null 2>&1
   rc=$?

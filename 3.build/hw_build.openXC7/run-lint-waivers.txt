@@ -144,9 +144,11 @@ cdc CDC-6 .* u_eth_[1-4]/eth/(rx|tx)_fifo/fifo_inst/rd_ptr_gray_reg_reg\[[0-9:]+
 # a skewed capture never reaches the output; Vivado cannot see that stage
 cdc CDC-6 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/speed_reg_reg\[1:0\]/C +u_eth_[1-4]/eth/speed_sync_reg_1_reg\[1:0\]/D$
 # cdc, external_lib eth_mac_1g_gmii: mii_select (a status: it changes only with
-# the link speed) drives gmii_phy_if's BUFGMUX select. BUFGMUX switches
-# glitch-free (CLK_SEL_TYPE SYNC: it waits for each clock's own low phase), so
-# an asynchronous select is its intended use (UG472)
+# the link speed) drives gmii_phy_if's BUFGMUX select, and the MII clock samples
+# it unsynchronized. Accepted, not proven safe: BUFGMUX waits for each clock's low
+# phase, but it switches on its clock enables, and one that changes inside their
+# setup window can glitch the TX clock once (UG953, BUFGCTRL). BUFGMUX_CTRL
+# switches on S, which cannot glitch
 cdc CDC-13 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/mii_select_reg_reg/C +u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/CE[01]$
 # verilator, VIEW=sim (Verilator v5.054-420 and later): the TRNG ring model's
 # (SIM_ONLY, never synthesized) stage delays are in ps, which the lint's 1 ns
@@ -189,7 +191,7 @@ iob ^1\.hw/fpgatech_lib/XILINX/fpga_pll_80M\.sv:[0-9]+: 'rst_n' input:
 # is written in one clock and read in the other, as in every async FIFO. A word
 # is read only when the committed write pointer, which crosses by the
 # wr_ptr_update toggle and its ack, says it is there, long after its write
-checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.m_axis_pipe_reg \[[0-9:]+\]' cdc/logic: register in clock [^ ]+ captures memory u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.mem, 
+checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.m_axis_pipe_reg \[[0-9:]+\]' cdc/logic: register in clock ([^ {]+|\{[^}]+\}) captures memory u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.mem, 
 # checkrtl, axis_async_fifo write side: the gray read pointer (full: may a beat
 # be written) and the ack of the last commit (may the next one be sent) are
 # synchronized apart and meet in the commit registers. Each is safe late, and no
@@ -206,3 +208,6 @@ checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1
 # behind the synchronizer, and reports the first flop that has one. A system
 # clock flop reset by eth_pll_locked is the rstsync rule's finding, not this one
 checkrtl  rdc/(logic|single_flop): register reset by u_clk_rst_gen\.sys_pll_locked captures [^ ]+, which u_clk_rst_gen\.eth_pll_locked resets, 
+# checkrtl, the same crossing as cdc CDC-13 above: the select of gmii_phy_if's
+# BUFGMUX (checkrtl_models/BUFGMUX.sv), as the MII clock samples it
+checkrtl ^checkrtl_models/BUFGMUX\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s1' cdc/single_flop: register in clock e[1-4]_txc captures [^ ]+, from clock u_clk_rst_gen\.u_eth_pll\.eth_pll_out, 
