@@ -418,7 +418,8 @@ run_reset() {
   local c
   for c in $CORES; do
     gunzip -c "$REPO/3.build/pypeline_build/soc/$c.v.gz" > $c.v &&
-    "$YOSYS" $YOSYS_ARGS -q -l reset.$c.log -p "read_verilog $c.v; hierarchy -check -top $c;         proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.$c.json" >/dev/null 2>&1
+    "$YOSYS" $YOSYS_ARGS -q -l reset.$c.log -p "read_verilog $c.v; hierarchy -check -top $c; \
+        proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.$c.json" >/dev/null 2>&1
     rc=$?
     cat reset.$c.log >> reset.log
     [ $rc -eq 0 ] && [ -s reset.$c.json ] || { failed reset "$c: exit $rc, no netlist"; return; }

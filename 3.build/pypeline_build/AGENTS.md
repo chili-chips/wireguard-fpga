@@ -228,8 +228,7 @@ is done.
   perf sim about 24% slower (1.04 vs 0.84 s/cycle, same PipelineC). Restore
   the models or accept the cost.
 - **Duplicated code:** `perf_tb_common.packet_mismatch_message` repeats
-  `tb_common_sim.check_packet_result`. The `init` kernel is the same in
-  `make_pipelined_compute` and `make_shared_compute`. Share one copy of each.
+  `tb_common_sim.check_packet_result`. Share one copy.
 - **`tag_words = 2`** in `aead_types.py` holds only for 128- and 256-bit
   beats. Add an assert against `DATA_BITWIDTHS` so a new width fails loudly.
 
@@ -274,16 +273,17 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   The gap is the fixed tag latency (about 72 clocks after the last beat)
   that the next packet waits out; in decrypt, the plaintext
   emit adds to it. With #32, encrypt tends to N clocks and decrypt to about
-  N + the tag check. The shared core needs it anyway.
+  N + the tag check. The shared core needs it anyway. Keep AAD in the unit
+  test (a different key, nonce, AAD and length per packet, overlapping, both
+  directions) although our DPE sends `aad_len = 0`: `prep_auth_data_fsm`
+  (`_wide` at 256 bits) takes AAD when a packet leaves the auth FIFO, and a
+  handshake offload would need AAD.
 - **Done: a shorter fixed tag latency** (#40, lever 3). 108 clocks after the
   last beat became about 72; a minimum packet takes 74 to 75 clocks in the SoC
   (119 to 126 before), about a fifth of 4x 1GbE line rate. The 128-bit MAC runs
   its start and finish on the body pipeline; we rewrote
   `poly1305_mac_pipelined.py` for it, the 256-bit MAC is as it was. What is
-  left is mostly ChaCha20's latency. Keep AAD in the unit test (a different key, nonce,
-  AAD and length per packet, overlapping, both directions) although our DPE
-  sends `aad_len = 0`: `prep_auth_data_fsm` (`_wide` at 256 bits) takes AAD
-  when a packet leaves the auth FIFO, and a handshake offload would need AAD.
+  left is mostly ChaCha20's latency.
 - **WaveCrux checks the core** (Pro 1.2): its ChaCha20-Poly1305 decoder
   reads key, nonce and AAD at each packet's first beat, the same contract,
   and checks every tag (or computes the ciphertext a plaintext packet must

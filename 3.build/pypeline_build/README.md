@@ -669,8 +669,8 @@ Where the clocks go:
   size before 2026-12-04). The next packet waits for it. 29 of them are the MAC's
   finish; the rest is ChaCha20's pipeline, the wait for the MAC's key, and the
   FIFOs.
-- **Decrypt** (2N + about 91): feed the packet (N), wait about 74 clocks for
-  the tag check, then emit the plaintext (N). The next packet is fed only when
+- **Decrypt** (2N + about 91 at 1420 B, 2N + 70 at 20 B): feed the packet (N),
+  wait for the tag check (about 74 clocks at 1420 B), then emit the plaintext (N). The next packet is fed only when
   the last plaintext beat has left, so the three add up.
 - **Mixed:** the two directions overlap in the core, but an encrypt packet
   passes the decryptor (bypass) and waits behind the decrypt ahead of it.
