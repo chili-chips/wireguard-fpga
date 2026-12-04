@@ -13,6 +13,9 @@ datapath**, one shared ChaCha20 pipeline, and a private pipelined Poly1305 MAC
 per direction. Poly1305 processes two 16-byte blocks per beat using
 [paired, interleaved accumulators](src/poly1305/poly1305_design.md#breaking-the-serial-chain), and experimental Pypeline HDL
 [AUTO_FSM based initialization/finalization state machines](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp).
+The SoC uses the 128-bit profile (`--soc`): one block per beat, and one
+[hand-made pipeline](src/poly1305/poly1305_design.md#128-bit-controller-and-feedback)
+per direction for the whole MAC.
 Current throughput targets use 1420- and 1920-byte payloads. For smaller
 packets, the FSM latency caps could be derived from the required throughput
 at a chosen payload size.
@@ -174,9 +177,14 @@ returns, and every stage works on a different lane each clock. One multiplier
 serves all lanes at one block per clock.
 
 - **Stride `r^L`.** A lane sees every `L`-th block, so it multiplies by `r^L`
-  instead of `r`. Initialization precomputes `r^1 ... r^L` per key;
-  finalization weights each lane by its power of `r` and adds them, so the
-  tag is exactly RFC 8439's.
+  instead of `r`. At the end each lane is weighted by its power of `r` and
+  they are added, so the tag is exactly RFC 8439's.
+- **One pipeline for the whole MAC** (128 bits). The powers of `r` and the sum
+  of the lanes are 11 more operations per packet on the same pipeline. It is
+  idle while a packet starts and ends, so no other unit is needed: `r^7` is
+  ready 26 clocks after the key (the first seven blocks do not wait for it),
+  the tag 29 clocks after the last block
+  ([schedules](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
 - **Seven plain stages.** The 128-bit body is hand-pipelined
   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)): 64 DSP
   tiles of 17x17 bits, each a function with its own input and two product
@@ -193,6 +201,31 @@ serves all lanes at one block per clock.
 [Poly1305 design](src/poly1305/poly1305_design.md#feedback-stages) has the
 stage table, the lane math and the 256-bit paired variant.
 
+### Reset
+
+The core has one synchronous reset, the top port `rst` (active high, on the
+core's clock). It clears the control registers: valid bits, FIFO pointers,
+state machines, counters. Beats offered while `rst` is high are lost, whatever
+`tready` says. After it the core holds no packet
+([#109](https://github.com/chili-chips/wireguard-fpga/issues/109)).
+
+- Every `MAIN` with registers is
+  `@MAIN(core_clock.CORE_CLOCK, reset_registers="all")`
+  ([core_clock.py](src/core_clock.py)). Only `"all"` resets the library FIFOs'
+  pointers.
+- A register that holds only data, a key or a product is `Reg[T, NO_RESET]`:
+  the DSP, accumulator, key and tag registers.
+- Pypeline has no way to leave out the data stages of an `AUTO_PIPELINE` or of
+  a library buffer, so ChaCha20's pipeline resets too. The whole reset costs
+  692 LUTs (1.9%) and 1,119 flops (5%) of the shared `--soc` core and no
+  timing: 36,218 LUT, 21,423 FF, slack 0.37 ns without it; 36,910 LUT,
+  22,542 FF, slack 0.60 ns with it (the core alone, placed and routed at 80 MHz
+  on `xc7a200t-2`, Vivado 2026.2, 2026-12-04).
+- The `reset` phase of `run-lint.sh` reads the core's netlist too and reports a
+  control register without a reset.
+- Native simulation pulses `rst` in cycle 0, so the testbenches send nothing in
+  that cycle.
+
 ## Source layout
 
 | Location | Purpose |
@@ -200,6 +233,7 @@ stage table, the lane math and the 256-bit paired variant.
 | [build.py](build.py) | Hardware build, HDL export, and simulation entrypoint. |
 | [measure.py](measure.py) | Throughput, latency, timing, area, and bottleneck analysis; [functional coverage](#functional-coverage) of the random testbenches. |
 | [src/wireguard_env.py](src/wireguard_env.py) | Build parameters, default profile, and source imports. |
+| [src/core_clock.py](src/core_clock.py) | The core's clock and its [reset](#reset). |
 | [src/aead_types.py](src/aead_types.py) | Stream types, limits, and buffer factories. |
 | [src/chacha20/](src/chacha20/) | ChaCha20 arithmetic and stream processing; [pipeline and sharing design](src/chacha20/chacha20_design.md). |
 | [src/poly1305/](src/poly1305/) | Poly1305 arithmetic and packet processing; [architecture and throughput](src/poly1305/poly1305_design.md). |
@@ -264,12 +298,12 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | Option | PypelineC parameter | Values and default |
 | --- | --- | --- |
 | No design flag; `--enc`, `--dec` (`build.py` only) | `DESIGN` | `shared` (default combined top), `encrypt`, `decrypt`. Standalone directions cannot take sharing flags. |
-| `--shared`, `--share-chacha20`, `--share-poly1305`, `--share-none` | `SHARE` | `auto` (default: ChaCha20 only), `both`, `chacha20`, `poly1305`, `none`. `--shared` explicitly shares both resources; the two resource flags together do the same. An explicit selection replaces the default set. `--share-none` excludes other sharing flags. |
+| `--shared`, `--share-chacha20`, `--share-poly1305`, `--share-none` | `SHARE` | `auto` (default: ChaCha20 only), `both`, `chacha20`, `poly1305`, `none`. `--shared` explicitly shares both resources; the two resource flags together do the same. At 128 bits the pipelined MACs have nothing to share: `--shared` shares ChaCha20, and `--share-poly1305` is an error. An explicit selection replaces the default set. `--share-none` excludes other sharing flags. |
 | `--poly1305` | `POLY1305_IMPL` | `pipelined` (default), `legacy`. Legacy requires 128 bits and inferred multiplication, defaults to ChaCha20 sharing, and cannot share Poly1305. |
 | `--data-bitwidth` | `DATA_BITWIDTH` | `256` (default), `128`; selects packet data and byte-enable widths. Legacy defaults to `128`. |
-| `--poly1305-mult` | `POLY1305_MULT_IMPL` | `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. The 128-bit body always uses its [tiled DSP product](src/poly1305/poly1305_design.md#feedback-stages). |
-| `--poly1305-compute` | `POLY1305_COMPUTE_IMPL` | `fsm` (default), `mcp`; selects pipelined initialization/finalization ([architecture comparison](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp)). MCP automatically shares both resources unless sharing is explicitly selected. |
-| `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | Initialization/finalization FSM latency caps; defaults `44` / `45` at 256 bits, `64` / `64` at 128 bits. |
+| `--poly1305-mult` | `POLY1305_MULT_IMPL` | 256 bits only: `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. The 128-bit MAC always uses its [tiled DSP product](src/poly1305/poly1305_design.md#feedback-stages). |
+| `--poly1305-compute` | `POLY1305_COMPUTE_IMPL` | 256 bits only: `fsm` (default), `mcp`; selects initialization/finalization ([architecture comparison](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp)). MCP automatically shares both resources unless sharing is explicitly selected. |
+| `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | 256 bits only: initialization/finalization FSM latency caps; defaults `44` / `45`. The 128-bit profile keeps `64` / `64` in its name without effect. |
 | `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other profiles default to `85` when sharing both resources, otherwise `30`. |
 | `--soc` | `DATA_BITWIDTH`, `TARGET_MHZ` | SoC profile: `--data-bitwidth 128 --target-mhz 80`, the DPE stream width and clock. A different explicit value for either is an error. |
 
@@ -606,8 +640,8 @@ The core alone streams one 128-bit beat per clock: at 80 MHz, 4 Gb/s of
 1420-byte packets would need only about 30 MHz. In the SoC the DPE is slower,
 because each packet waits for its tag and the next one waits for it.
 
-Measured 2026-12-02 on the real `dpe_switch` (shared `--soc` core with the
-[hand-pipelined Poly1305 body](#time-domain-multiplexing-of-the-poly1305-loop),
+Measured 2026-12-04 on the real `dpe_switch` (shared `--soc` core with the
+[whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
 output always ready, every output byte-exact. Every packet took the same
 number of clocks. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
@@ -615,24 +649,27 @@ CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
 | Case | Clocks/packet | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
 | --- | ---: | ---: | ---: |
-| Encrypt, 1420 B | 206 | 4.41 | 68 MHz |
-| Decrypt, 1420 B | 305 | 2.98 | 100 MHz |
-| Encrypt and decrypt alternating, 1420 B | 201.5 (average) | 4.51 | 66 MHz |
-| Encrypt, 20 B (smallest) | 119 | 0.11 | 708 MHz |
-| Decrypt, 20 B (smallest) | 126 | 0.10 | 750 MHz |
+| Encrypt, 1420 B | 170 | 5.35 | 56 MHz |
+| Decrypt, 1420 B | 269 | 3.38 | 89 MHz |
+| Encrypt and decrypt alternating, 1420 B | 183.5 (average) | 4.95 | 60 MHz |
+| Encrypt, 20 B (smallest) | 75 | 0.17 | 446 MHz |
+| Decrypt, 20 B (smallest) | 74 | 0.17 | 440 MHz |
 
-The 2026-11-27 core (before #67) took 217, 316, 207, 130 and 137 clocks: the
-new body's cheaper reduction shortened initialization and finalization.
+The 2026-12-02 core, with AUTO_FSM units for initialization and finalization,
+took 206, 305, 201.5, 119 and 126 clocks.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
-frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 20%.
-Small packets reach about a tenth of line rate.
+frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 10%.
+Small packets reach about a fifth of line rate.
 
 Where the clocks go:
 
-- **Encrypt** (N beats + about 117): the tag comes a fixed 108 clocks after the
-  last input beat, at any packet size. The next packet waits for it.
-- **Decrypt** (2N + about 127): feed the packet (N), wait about 110 clocks for
+- **Encrypt** (N beats + 81 at 1420 B, 73 at 20 B): the tag comes 72 clocks after
+  the last input beat (64 at 20 B, where no block waits for `r^7`; 108 at any
+  size before 2026-12-04). The next packet waits for it. 29 of them are the MAC's
+  finish; the rest is ChaCha20's pipeline, the wait for the MAC's key, and the
+  FIFOs.
+- **Decrypt** (2N + about 91): feed the packet (N), wait about 74 clocks for
   the tag check, then emit the plaintext (N). The next packet is fed only when
   the last plaintext beat has left, so the three add up.
 - **Mixed:** the two directions overlap in the core, but an encrypt packet
@@ -644,10 +681,10 @@ What would change it, biggest first:
    key and nonce latched per packet, so the next packet is fed during the
    tag wait. Encrypt then tends to N clocks, decrypt to about N + the tag
    check. The DPE wrappers follow on our side.
-2. **A shorter fixed tag latency** (about 110 clocks, the Poly1305
-   finalization): it sets the small-packet rate.
-3. **The clock** is not the lever: decrypt would need 100 MHz, a 1.25x step,
-   and the routed SoC meets 80 MHz with only 0.1 ns to spare
+2. **A shorter fixed tag latency** (about 72 clocks): it sets the small-packet
+   rate. The MAC's share is 29 now, so ChaCha20's latency comes next.
+3. **The clock** is not the lever: decrypt would need 89 MHz, and
+   the routed SoC is built for 80 MHz
    ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
 
 ## Building VHDL and Verilog
@@ -703,7 +740,7 @@ Issues filed upstream from this design, open and closed.
 | --- | --- | --- | --- | --- |
 | PipelineC | [PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396) ([#37](https://github.com/chili-chips/wireguard-fpga/issues/37)) | Feature: auto-pipeliner aware of DSP48 boundaries. The Poly1305 coefficient product `(c0·r + c1) mod p` infers 36 DSP48E1 but runs them combinationally. | None needed; 80 MHz is met by more stages. | open |
 | PipelineC | [PipelineC#397](https://github.com/JulianKemmerer/PipelineC/issues/397) ([#38](https://github.com/chili-chips/wireguard-fpga/issues/38)) | Feature: faster sweep. The default build takes 1 h 55 min on Vivado 2026.1, 54 min of it in 7 whole-design syntheses of all three MAINs. | Reuse the latency memory and `--syn-cache`, or pass a kept `latency_profile.json` as `--latency-hints`. | open |
-| PipelineC | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | Feature: unique module names per top. The standalone encrypt and decrypt netlists share 419 module names, so Verilator needs `-Wno-MODDUP` and keeps one body of each. | `build.py --enc` and `--dec` pass `--module_prefix enc_` and `dec_`. | fixed in 4e7a7ced (`--module_prefix`), closed; the standalone `soc/` cores rebuilt with it 2026-11-23 for the block benches, which no longer need `-Wno-MODDUP` (65.6 MHz on Vivado 2026.2: simulation only, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)). The SoC uses the shared core, `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` (2026-11-24). |
+| PipelineC | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | Feature: unique module names per top. The standalone encrypt and decrypt netlists share 419 module names, so Verilator needs `-Wno-MODDUP` and keeps one body of each. | `build.py --enc` and `--dec` pass `--module_prefix enc_` and `dec_`. | fixed in 4e7a7ced (`--module_prefix`), closed; the standalone `soc/` cores rebuilt with it 2026-11-23 for the block benches, which no longer need `-Wno-MODDUP` (65.6 MHz then; the 2026-12-04 ones meet 80 MHz in synthesis, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)). The SoC uses the shared core, `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` (2026-11-24). |
 | PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | None needed. | fixed in 99e5e018; no workaround left (pin 52ece57c) |
 | PipelineC | [PipelineC#398](https://github.com/JulianKemmerer/PipelineC/issues/398) ([#42](https://github.com/chili-chips/wireguard-fpga/issues/42)) | Feature: prove the generated HDL equal to the Python source by formal equivalence (LEQ): an unpipelined reference HDL from the same source, a latency-shifted miter, Yosys or SymbiYosys. | Simulation only; our RTL LEQ, `3.build/hw_build.openXC7/run-leq.sh`, is the example. | open |
 | PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed: [`pipelinec.ref`](pipelinec.ref) names 52ece57c. | fixed in 52ece57c; the Python 3.12 workaround removed |

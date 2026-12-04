@@ -64,7 +64,9 @@ the exceptions above, even though `REUSE.toml` also covers this directory.
   ([PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396)).
 - Size buffers from the selected instances' resolved pipeline metadata, ex. using
   [aead_types.py](src/aead_types.py).
-- Declare `wireguard_env.TARGET_MHZ` on every hardware MAIN. A testbench's
+- Give every hardware MAIN `core_clock.CORE_CLOCK` and, if it has registers,
+  `reset_registers="all"`; mark a data register `Reg[T, NO_RESET]`
+  ([reset](README.md#reset)). A testbench's
   stimulus and checker are simulation-only MAINs (`@MAIN` over `@sim_input` or
   `@sim_output`), a bare `@MAIN` with no clock; do not tag them `@wires`.
 - Report PypelineC compiler or shared performance-library bugs to the user.
@@ -192,11 +194,12 @@ Full documents:
   Check against generated VHDL with PipelineC's `pypeline_sim_debug.py`.
 - **Poly1305:** the serial `(a+c)·r` chain is regrouped into interleaved lanes
   (5 at 256 bits, lane stride `q^L` with `q = r²`). The body takes one 16-byte block per clock
-  at 128 bits, or two at 256 bits, behind init and finalization AUTO_FSMs.
+  at 128 bits, or two at 256 bits. At 128 bits the body also computes the powers
+  of `r` and the sum of the lanes; at 256 bits two AUTO_FSMs do that.
   Those FSMs are experimental placeholders, meant to be replaced by
   hand-designed units. A nearer-term option is to
   [derive the FSM latency caps from a small-packet throughput target](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp).
-- **Packet rate, not width, limits short packets:** finalization costs a fixed
+- **Packet rate, not width, limits short packets (256 bits):** finalization costs a fixed
   48 clocks per packet (init 44), so packets up to about 1.4 KB run at
   80 MHz / 48 = 1.67 Mpacket/s per direction whatever the width. 64-byte
   packets get 0.85 Gb/s. Minimum-size frames on 4x 1GbE need about 6
@@ -257,24 +260,27 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   The 128-bit Poly1305 body is hand-pipelined now
   ([feedback stages](src/poly1305/poly1305_design.md#feedback-stages)). The
   routed SoC (Vivado 2026.2) went from 20.65 ns to 12.5 ns, WNS +0.107 ns.
-  Next worst, with 0.1 to 0.2 ns to spare: the initialization and finalization
-  AUTO_FSMs (operand mux, 2 DSP48 in series without MREG, 12 to 13 CARRY4).
+  The initialization and finalization AUTO_FSMs were next, with 0.1 to 0.2 ns to
+  spare. They are gone since 2026-12-04
+  ([one pipeline](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
 - **Open for you: latch key, nonce, AAD and `aad_len` per packet in the core**
   ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32), 2026-11-23).
   Take them at each packet's first beat (`tvalid && tready`) and carry them
   with the packet through the FIFOs. Then we stop holding them (one place,
-  no duplication) and packets can overlap. **Measured 2026-12-02**
+  no duplication) and packets can overlap. **Measured 2026-12-04**
   ([Throughput in the SoC](README.md#throughput-in-the-soc)): one at a time,
-  a 1420-byte packet takes 206 clocks to encrypt and 305 to decrypt; line
-  rate on 4x 1GbE allows 243 at 80 MHz, so decrypt reaches only 2.98 Gb/s.
-  The gap is the fixed tag latency (about 110 clocks after the last beat,
-  at any size) that the next packet waits out; in decrypt, the plaintext
+  a 1420-byte packet takes 170 clocks to encrypt and 269 to decrypt; line
+  rate on 4x 1GbE allows 243 at 80 MHz, so decrypt reaches only 3.38 Gb/s.
+  The gap is the fixed tag latency (about 72 clocks after the last beat)
+  that the next packet waits out; in decrypt, the plaintext
   emit adds to it. With #32, encrypt tends to N clocks and decrypt to about
   N + the tag check. The shared core needs it anyway.
-- **Open for you: a shorter fixed tag latency.** About 110 clocks per packet
-  (Poly1305 finalization) set the small-packet rate: 119 to 126 clocks per
-  minimum packet in the SoC, about a tenth of 4x 1GbE line rate. Faster
-  init and finalization (#40, lever 3) is the lever. Keep AAD in the unit test (a different key, nonce,
+- **Done: a shorter fixed tag latency** (#40, lever 3). 108 clocks after the
+  last beat became about 72; a minimum packet takes 74 to 75 clocks in the SoC
+  (119 to 126 before), about a fifth of 4x 1GbE line rate. The 128-bit MAC runs
+  its start and finish on the body pipeline; we rewrote
+  `poly1305_mac_pipelined.py` for it, the 256-bit MAC is as it was. What is
+  left is mostly ChaCha20's latency. Keep AAD in the unit test (a different key, nonce,
   AAD and length per packet, overlapping, both directions) although our DPE
   sends `aad_len = 0`: `prep_auth_data_fsm` (`_wide` at 256 bits) takes AAD
   when a packet leaves the auth FIFO, and a handshake offload would need AAD.
@@ -305,13 +311,15 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   full sweep): 487 of 488 encrypt and 494 of 495 decrypt modules carry the
   prefix (the tops do not), none shared, and the benches dropped
   `-Wno-MODDUP`; `dpe_wg_encryptor`, `dpe_wg_decryptor` and `dpe_switch` pass.
-  **Timing not met:** both sweeps keep 65.6 MHz (WNS -2.745 ns; best seen
+  **Timing not met then:** both sweeps kept 65.6 MHz (WNS -2.745 ns; best seen
   71.6 MHz) against 80 MHz, at 40.7k / 39.5k LUT, 32k FF, 121 DSP48 each, so
-  these netlists are for simulation only, not hardware. Reported in
+  those netlists were for simulation only, not hardware. Reported in
   [#59](https://github.com/chili-chips/wireguard-fpga/issues/59): the sweep keeps
   its last observation, not its best, and stops at "more states cannot help".
-  `latency_hints/` still holds the 2026.1 profiles: the new ones would start
-  the next build from 65.6 MHz.
+  **Rebuilt 2026-12-04** (PipelineC `8a7be595`, the 128-bit MAC on one pipeline,
+  with `rst`): both meet 80 MHz in PipelineC's synthesis (95.2 MHz, ChaCha20 in 19
+  stages), and `latency_hints/` holds their profiles. The encryptor had to
+  start from the decryptor's: its 2026.1 hint starts ChaCha20 at 57 stages.
 - **The shared core (2026-11-24).** The two standalone cores do not fit
   beside the SoC (about 134%, #40), so `dpe_switch.sv` uses one
   `./build.py --shared --soc --verilog` core for both directions
@@ -322,6 +330,12 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   WNS +0.277 ns, 57.1k LUT, 47.2k FF, 183 DSP48, 18.5 BRAM (synthesis only).
   Rebuilt 2026-12-02 on `52ece57c` with the hand-pipelined body (59 min): the
   core alone, placed and routed, WNS +0.084 ns, 63.3k LUT, 49.6k FF, 199 DSP48.
+  Rebuilt 2026-12-04 on `8a7be595` with the MAC on one pipeline and the reset
+  (31 min): the core alone, placed and routed, WNS +0.601 ns, 36.9k LUT,
+  22.5k FF, 128 DSP48, 18.5 BRAM. The routed SoC (Vivado 2026.2, 15 min): 59.0k
+  LUT (44%), 40.7k FF, 129 DSP48, 77.5 BRAM, every constraint met. The worst
+  path on the 80 MHz clock has 0.540 ns to spare (the UART), in the core 0.725 ns
+  (ChaCha20's pipeline), in the MACs 1.8 ns.
   `top.filelist` now selects the real switch; the standalone netlists stay
   for the encryptor and decryptor block benches.
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
@@ -336,7 +350,7 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   now runs the conversion again with `memory -nomap` after pypelinec
   (`reexport_verilog_nomap`, about 14 min for the shared core); the tracked
   `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` is that export.
-- **`pipelinec.ref`** is `52ece57c` (2026-12-02, PipelineC master): the
+- **`pipelinec.ref`** is `8a7be595` (2026-12-04, PipelineC master): the
   #392, #394, #395 and #417 fixes and `--module_prefix` (#400), which
   `build.py --enc` and `--dec` pass. No workaround is left in this tree: no
   waiver, no patch, and `pypelinec` runs on Python 3.14 as on CI's 3.12. The
@@ -376,7 +390,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
 ### The core's I/O, as the SoC drives it
 
 From `1.hw/ip.dpe/dpe_wg_encryptor.sv` and `dpe_wg_decryptor.sv` (the
-wrappers), 2026-11-23. One clock, `clk_80p0` (80 MHz); the core has no reset.
+wrappers). One clock, `clk_80p0` (80 MHz), and its synchronous reset `rst`
+(active high, [reset](README.md#reset)), both from the DPE's `axis_if`.
 
 **Streams.** AXI4-Stream, 128-bit beats, byte 0 in `tdata[7:0]`. Every
 handshake is independent: either side can stall at any beat (our benches
