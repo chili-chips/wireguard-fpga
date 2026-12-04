@@ -1,7 +1,7 @@
 {
  "entries": [
   {
-   "achieved_mhz": 95.694,
+   "achieved_mhz": 95.157,
    "constraint": "unconstrained",
    "goal_mhz": 80.0,
    "key": "chacha20_shared",
@@ -11,40 +11,27 @@
     "chacha20_pipeline_shared"
    ],
    "name": "chacha20_shared",
-   "seed": null,
-   "shape": "d5d84865e72c33b6421e9095ba96d921baf3f23fb1219069c70cd6aae4d74a76",
-   "verified": true
-  },
-  {
-   "achieved_mhz": 81.813,
-   "constraint": "unconstrained",
-   "goal_mhz": 80.0,
-   "key": "poly1305_body",
-   "kind": "AUTO_PIPELINE",
-   "latency": 4,
-   "mains": [
-    "decrypt_dataflow",
-    "encrypt_dataflow"
-   ],
-   "name": "poly1305_body",
-   "seed": null,
-   "shape": "9733c41c199e70dea8520f9f1528ead0ea1be396544d9154331d570070b8fa7a",
+   "seed": {
+    "latency": 19,
+    "source": "latency memory (store): met 95.157 MHz at a 80 MHz goal, xc7a200tffg1156-2/vivado"
+   },
+   "shape": "eb976777b6709075bf45534c4e05d9c5a2f72968ffd5e8a4cef1a979c86a675e",
    "verified": true
   }
  ],
  "mains": {
   "chacha20_pipeline_shared": {
-   "achieved_mhz": 95.694,
+   "achieved_mhz": 95.157,
    "goal_mhz": 80.0,
    "met": true
   },
   "decrypt_dataflow": {
-   "achieved_mhz": 81.813,
+   "achieved_mhz": 125.913,
    "goal_mhz": 80.0,
    "met": true
   },
   "encrypt_dataflow": {
-   "achieved_mhz": 81.813,
+   "achieved_mhz": 118.259,
    "goal_mhz": 80.0,
    "met": true
   }
