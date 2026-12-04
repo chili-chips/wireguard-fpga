@@ -13,7 +13,7 @@ The build process for the WireGuard project consists of three steps:
 
 ## Tool Versions
 
-Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 2026-11-26; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master revision, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
+Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 2026-11-26; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
 
 | Tool | In use | Use | Source |
 |---|---|---|---|
@@ -22,6 +22,7 @@ Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 20
 | yosys-slang | OSS CAD Suite 2026-11-26 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
 | slang | 12.1.0 (OSS CAD Suite 2026-11-26) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
 | sv2v | 0.0.13 | `FRONTEND=sv2v` | [zachjs/sv2v](https://github.com/zachjs/sv2v) |
+| checkrtl (Yosys plugin) | `8b18c1fe` (2026-12-03), built for each Yosys: openXC7's and the OSS CAD Suite's; CI builds the same | lint: CDC, reset domains, async resets ([`run-lint.sh`](hw_build.openXC7/run-lint.sh) `checkrtl`) | [chipsalliance/uhdm2rtlil](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) |
 | Verible | v0.0-4302-gc6b29d62 | format, lint | [chipsalliance/verible](https://github.com/chipsalliance/verible) |
 | Verilator | 5.055 devel (master `v5.054-420-g1b3f232f`, 2026-11-27; CI builds the same) | lint | [verilator.org](https://verilator.org) |
 | GHDL | 7.0.0-dev (`6.0.0.r793.g39bd39022`, OSS CAD Suite 2026-11-26; latest release v6.0.0) | Pypeline VHDL lint, cocotb sim | [ghdl/ghdl](https://github.com/ghdl/ghdl) |

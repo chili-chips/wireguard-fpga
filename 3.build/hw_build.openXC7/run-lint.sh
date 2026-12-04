@@ -24,6 +24,12 @@
 #   iob        the same netlist and run-lint-iob.py: every data pin of top
 #              reaches its flop directly (input: pin to D; output: Q to pin
 #              and nothing else), so the flop can sit in the I/O tile
+#   checkrtl   Yosys plugin checkrtl (chipsalliance/uhdm2rtlil) on the netlist
+#              of top: clock and reset domain crossings with no synchronizer,
+#              logic before one, a bus synchronized bit by bit that is not Gray
+#              coded, reconvergence, async resets computed from logic or with
+#              no reset synchronizer, gated clocks (run-lint-checkrtl.py). The
+#              generated core is a black box; needs no Vivado, so in CI
 #   slang      slang -Wextra: strict IEEE parse and elaboration, second
 #              opinion; every error is a finding. The chip view through
 #              read_slang (the synthesis front end), the simulation view
@@ -41,8 +47,10 @@
 #              latches); -Wall's style and unused-signal warnings say nothing
 #              about a GHDL netlist
 #   cdc        Vivado report_cdc on top: clock-domain crossings and their
-#              synchronizers (there is no mature opensource CDC checker; the
-#              generated core is a black box)
+#              synchronizers on the synthesized netlist, with the clocks of
+#              top.xdc; it also sees crossings into primitives (a BUFGMUX
+#              select), which checkrtl does not. The generated core is a black
+#              box
 #   check-timing
 #              Vivado check_timing on the same synthesis: clocks and
 #              constraints (a register with no clock, unconstrained
@@ -75,6 +83,10 @@
 # overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, SLANG, PYTHON, VERIBLE,
 # VIVADO, GHDL, GHDL_YOSYS (+ GHDL_YOSYS_ARGS, default "-m ghdl"; default YOSYS) and
 # PYPELINEC (PipelineC's src/pypelinec, as for pypeline_build/build.py).
+# CHECKRTL is the checkrtl plugin: a .so built for this Yosys (a Yosys plugin
+# must be rebuilt with every Yosys), or a name in Yosys' plugins directory
+# (default checkrtl). Not there: the phase is skipped; there but does not
+# load, or CHECKRTL set and not there: it fails.
 # PYPELINE_TOP selects the Pypeline top (default: the shared encrypt/decrypt one).
 # read_slang is built into the openXC7 Yosys, a plugin in the OSS CAD Suite:
 # when YOSYS_ARGS is not set, it is "" if the Yosys has read_slang, else
@@ -119,6 +131,10 @@ if [ -z "${YOSYS_ARGS+set}" ]; then
     YOSYS_ARGS="-m slang"
   fi
 fi
+# a phase fails on a plugin that was asked for (CHECKRTL set) and is not there
+CHECKRTL_SET=${CHECKRTL:+1}
+CHECKRTL=${CHECKRTL:-checkrtl}
+case $CHECKRTL in */*) CHECKRTL=$(realpath -m "$CHECKRTL") ;; esac
 SLANG=${SLANG:-slang}
 VERIBLE=${VERIBLE:-verible-verilog-lint}
 VIVADO=${VIVADO:-vivado}
@@ -137,11 +153,11 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset ram iob slang verible ghdl ghdl-verilator cdc check-timing methodology}
+PHASES=${*:-tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
 W=${LINT_WORK:-$(mktemp -d)}
 mkdir -p "$W"
 W=$(cd "$W" && pwd)
-PHASE_NAMES="tags verilator yosys reset ram iob slang verible ghdl ghdl-verilator cdc check-timing methodology"
+PHASE_NAMES="tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
 for ph in $PHASES; do  # every name first, before minutes of Vivado
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -448,6 +464,51 @@ run_iob() {
   "$PYTHON" "$HERE/run-lint-iob.py" reset.top.json > iob.out 2>> iob.log ||
     { failed iob "netlist check failed"; return; }
   found iob < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' iob.out | sort -u)
+}
+
+# CDC, reset and clock checks with the checkrtl plugin, on the netlist of top
+# after opt_dff, as the reset phase makes it: read_slang gives a synchronous
+# reset as a mux before a $dff, which the plugin would take for logic before a
+# synchronizer; opt_dff makes it the flop's reset pin. Only top: the block tops
+# have one clock.
+#   -clock-buffers  only these buffers pass a clock on. Not BUFGMUX, which the
+#                   plugin's default list has: it then takes the MAC's TX clock
+#                   (125 MHz or the PHY's MII clock) for the 125 MHz clock, as
+#                   that clocks flops of its own too, and misses every crossing
+#                   into it. This way each mux output is a domain
+#   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
+#                   accept a single marked flop with no second stage
+# The rules are those on clocks and resets. Not rstmix: opt_dff makes a
+# synchronous reset pin of any select that picks a constant, of either level.
+# Widths, unused signals, latches and loops are the business of the verilator
+# and yosys phases
+CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath"
+run_checkrtl() {
+  have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
+  [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
+  bb || { skip checkrtl "no Xilinx stubs"; return; }
+  rm -f checkrtl.*
+  if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl' > checkrtl.log 2>&1 ||
+     ! grep -q '^ *checkrtl \[' checkrtl.log; then
+    if [ -z "$CHECKRTL_SET" ] && grep -q 'checkrtl\.so: cannot open shared object file' checkrtl.log; then
+      skip checkrtl "no checkrtl plugin in $YOSYS (set CHECKRTL=<checkrtl.so>)"
+    else
+      failed checkrtl "plugin $CHECKRTL does not load"
+    fi
+    return
+  fi
+  local rc
+  "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l checkrtl.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS \
+      --top top -I $INC bb.sv $(top_sv top); hierarchy -check -top top; proc; flatten; opt_expr; opt_clean; \
+      opt_dff; opt_clean; write_json checkrtl.net.json; \
+      checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
+      -max-violations 0 -json checkrtl.json" >/dev/null 2>&1
+  rc=$?
+  [ $rc -eq 0 ] && grep -q '^==== end of checkrtl report' checkrtl.log && [ -s checkrtl.json ] ||
+    { failed checkrtl "exit $rc, no report"; return; }
+  "$PYTHON" "$HERE/run-lint-checkrtl.py" checkrtl.json checkrtl.net.json > checkrtl.out 2>> checkrtl.log ||
+    { failed checkrtl "report check failed"; return; }
+  found checkrtl < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' checkrtl.out | sort -u)
 }
 
 # The chip view through read_slang, the front end that synthesizes it; the

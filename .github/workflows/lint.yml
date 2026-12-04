@@ -5,14 +5,15 @@
 # RTL lint gate: 3.build/hw_build.openXC7/run-lint.sh on top and the DPE block
 # tops (BLOCK_TOPS in sources.sh), chip and simulation views with eduBOS5 (the
 # default CPU), chip view with PicoRV32; phases tags, verilator, yosys, reset,
-# ram and iob (chip view only) and slang. The cdc, check-timing and
+# ram, iob and checkrtl (chip view only) and slang. The cdc, check-timing and
 # methodology phases need Vivado; the verible phase is gated in verible.yml.
 # Job pypeline-lint runs phases ghdl and ghdl-verilator on the Pypeline core.
 # The tools match the project's own runs (3.build/README.md, Tool versions):
 # OSS CAD Suite 2026-11-26 for Yosys with the yosys-slang plugin, slang (the
 # simulation view's slang phase) and GHDL, and
 # Verilator built from master at VERILATOR_REV (cached), as its newer checks
-# are not in the suite yet.
+# are not in the suite yet; and checkrtl, a Yosys plugin, built for the suite's
+# Yosys at CHECKRTL_SHA (cached).
 
 name: lint
 
@@ -23,6 +24,8 @@ on:
 env:
   VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
   VERILATOR_SHA: 1b3f232f
+  CHECKRTL_SHA: 8b18c1fe                # chipsalliance/uhdm2rtlil, 2026-12-03
+  OSS_CAD_SUITE_VERSION: '2026-11-26'
 
 jobs:
   run-lint:
@@ -34,7 +37,7 @@ jobs:
         uses: YosysHQ/setup-oss-cad-suite@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          version: '2026-11-26'
+          version: ${{ env.OSS_CAD_SUITE_VERSION }}
 
       - name: Cache Verilator
         id: verilator-cache
@@ -56,8 +59,32 @@ jobs:
           make -j"$(nproc)"
           make install
 
-      - name: Verilator first on PATH
-        run: echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+      # CDC, reset and clock checks: a Yosys plugin, built for the suite's Yosys,
+      # so a new suite needs a new build (its version is in the cache key)
+      - name: Cache checkrtl
+        id: checkrtl-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/checkrtl
+          key: checkrtl-${{ runner.os }}-${{ env.CHECKRTL_SHA }}-oss-cad-suite-${{ env.OSS_CAD_SUITE_VERSION }}
+
+      - name: Build checkrtl ${{ env.CHECKRTL_SHA }}
+        if: steps.checkrtl-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://github.com/chipsalliance/uhdm2rtlil.git "$RUNNER_TEMP/checkrtl-src"
+          cd "$RUNNER_TEMP/checkrtl-src"
+          git checkout -q "$CHECKRTL_SHA" -- src/plugins/checkrtl
+          cd src/plugins/checkrtl
+          mkdir -p "$RUNNER_TEMP/checkrtl-obj" "$HOME/checkrtl"
+          # not yosys-config --build: it compiles the 32 files one after the other
+          ls *.cc checks/*.cc | CXXFLAGS="$(yosys-config --cxxflags) -O2" xargs -P "$(nproc)" -I{} \
+            sh -c 'g++ $CXXFLAGS -c "$1" -o "$RUNNER_TEMP/checkrtl-obj/$(basename "$1" .cc).o"' _ {}
+          g++ -shared -o "$HOME/checkrtl/checkrtl.so" "$RUNNER_TEMP"/checkrtl-obj/*.o
+
+      - name: Verilator first on PATH, the checkrtl plugin for run-lint.sh
+        run: |
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+          echo "CHECKRTL=$HOME/checkrtl/checkrtl.so" >> "$GITHUB_ENV"
 
       - name: Tool versions
         run: |
@@ -69,7 +96,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
 
       - name: run-lint (simulation view)
         if: always()
@@ -85,7 +112,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/picorv32
           CPU: picorv32
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
 
       - name: Keep the lint reports
         if: always()
@@ -110,7 +137,7 @@ jobs:
         uses: YosysHQ/setup-oss-cad-suite@v4
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          version: '2026-11-26'
+          version: ${{ env.OSS_CAD_SUITE_VERSION }}
 
       - name: Cache Verilator
         id: verilator-cache
