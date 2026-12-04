@@ -23,6 +23,9 @@ module chk_uart_bus #(
   int        dropped = 0;  // CPU stores dropped before ready
   int        spurious = 0;  // CPU requests that reached DMEM/CSR during a UART access
 
+  // the first reset was there: before it, the registers can hold anything
+  bit        seen_rst = 1'b0;
+
   logic      p_vld;
   logic      p_rdy;
   soc_we_t   p_we;
@@ -30,7 +33,7 @@ module chk_uart_bus #(
 
   always @(posedge tb.dut.u_fabric.cpu.clk) begin
     // the store pending last clock must still be on the bus, unchanged
-    if (p_vld && (p_we != '0) && !p_rdy &&
+    if (seen_rst && p_vld && (p_we != '0) && !p_rdy &&
         !(tb.dut.u_fabric.cpu.vld && tb.dut.u_fabric.cpu.we == p_we &&
           tb.dut.u_fabric.cpu.addr == p_addr)) begin
       dropped++;
@@ -38,7 +41,8 @@ module chk_uart_bus #(
                                  $time, {p_addr, 2'b00});
     end
 
-    if (tb.dut.u_fabric.uart_busy && tb.dut.u_fabric.cpu.vld && !tb.dut.u_fabric.uart.vld &&
+    if (seen_rst && tb.dut.u_fabric.uart_busy && tb.dut.u_fabric.cpu.vld &&
+        !tb.dut.u_fabric.uart.vld &&
         (tb.dut.u_fabric.dmem.vld || tb.dut.u_fabric.csr.vld)) begin
       spurious++;
     end
@@ -53,7 +57,8 @@ module chk_uart_bus #(
       busw_cnt++;
     end
 
-    p_vld  <= tb.dut.u_fabric.cpu.vld;
+    if (tb.dut.sys_rst) seen_rst <= 1'b1;
+    p_vld  <= tb.dut.u_fabric.cpu.vld & ~tb.dut.sys_rst;
     p_rdy  <= tb.dut.u_fabric.cpu.rdy;
     p_we   <= tb.dut.u_fabric.cpu.we;
     p_addr <= tb.dut.u_fabric.cpu.addr;

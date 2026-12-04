@@ -446,6 +446,16 @@ assign gmii[3].txd  = e4_txd;
    );
 
 
+// Registers may start at random values (SEED in MakefileVProc.mk):
+// versimSV.cpp starts with the assertions off, and they go on here, once the
+// reset has acted and the CPU has decoded its first instruction (its decode
+// flops have no reset)
+   initial begin
+      @(negedge dut.sys_rst);
+      repeat (16) @(posedge dut.sys_clk);
+      $asserton;
+   end
+
 // Simulation: filling the routing_table
 /*
    logic dut_sys_clk;

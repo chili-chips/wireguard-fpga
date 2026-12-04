@@ -1020,7 +1020,11 @@ void config_routes(void) {
    ask("  Entry index (0-63) [0]: ", buf);
    str_parse_uint32(buf, &e, 0, 63);
    rt_read((int)e, v);
-   v[3] |= CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm;  // a free entry: taken, unless 0 is entered
+   // a free entry: its defaults are 0, not what the table's memory still holds
+   if (!(v[3] & CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm)) {
+      for (int k = 0; k < RT_WORDS; k++) v[k] = 0;
+   }
+   v[3] |= CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm;  // and it is taken, unless 0 is entered
 
    // a WireGuard peer (wg show) with Encrypt 1: the route follows its
    // sessions (#85), peer_idx = its current entry; else peer_idx as entered

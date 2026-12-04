@@ -348,7 +348,12 @@ endif
 NPROC           ?= $(shell nproc 2>/dev/null || echo 1)
 SIMMAKEFLAGS     = --quiet -j$(NPROC)
 SIMEXE           = $(WORKDIR)/V$(TB_NAME)
-SIMCMD           = $(SIMEXE)
+# registers without a reset or an initial value start at random values, so a
+# missing reset shows: SEED=<n> repeats a run, SEED=off starts them at 0
+ifndef SEED
+  SEED          := $(shell bash -c 'echo $$((RANDOM + 1))')
+endif
+SIMCMD           = $(SIMEXE) $(if $(filter off,$(SEED)),,+verilator+rand+reset+2 +verilator+seed+$(SEED))
 
 # SIM=janushdl: the models' shared library, and the jhdl command line
 ifeq ("$(SIM)", "janushdl")
@@ -531,12 +536,14 @@ $(MEMMODELDIR):
 #======================================================
 
 run: all
+	@echo "SEED=$(SEED)"
 	@$(RUN_CD) $(SIMCMD)
 
 # run, then show the waveform in WaveCrux; the session (decoders, colors) is
 # opened with File > Open, as WaveCrux takes only a waveform on its command line
 rungui: all
-	@$(RUN_CD) $(SIMEXE) | tee $(RUN_PFX)sim.log
+	@echo "SEED=$(SEED)"
+	@$(RUN_CD) $(SIMCMD) | tee $(RUN_PFX)sim.log
 	@case "$(WAVECRUX)" in *.exe) w=$$(wslpath -w $(WAVEFILE));; *) w=$(WAVEFILE);; esac; \
 	    "$(WAVECRUX)" "$$w" >/dev/null 2>&1 &
 	@echo "WaveCrux: File > Open $(WAVESESSION) for the decoded view"
@@ -565,6 +572,7 @@ help:
 	@$(info $(SPC) $(SPC) CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc))
 	@$(info $(SPC) $(SPC) SIM:              verilator or janushdl; janushdl has the run target only (default verilator))
 	@$(info $(SPC) $(SPC) TIMEOUTUS:        Test bench timeout period in microseconds (default 50000))
+	@$(info $(SPC) $(SPC) SEED:             random start values of registers without a reset: <n> repeats a run, off starts them at 0 (default another one each run))
 	@$(info $(SPC) $(SPC) DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled))
 	@$(info $(SPC) $(SPC) ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1))
 	@$(info $(SPC) $(SPC) UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0))

@@ -279,6 +279,8 @@ Command line configurable variables:
   BUILD:            Select build type from DEFAULT or ISS (default DEFAULT)
   SIM:              verilator or janushdl; janushdl has the run target only (default verilator)
   TIMEOUTUS:        Test bench timeout period in microseconds (default 50000)
+  SEED:             random start values of registers without a reset or an initial value:
+                    <n> repeats a run, off starts them at 0 (default: another one each run, printed)
   DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled)
   ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1)
   UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0)
@@ -760,6 +762,7 @@ Linux/WSL only. [`tools/vip-upgrade.sh`](tools/vip-upgrade.sh) refreshes VProc, 
 | `models/rv32/usercode/VUserMain0.cpp` | `ISS_BUS_CREDIT=1` (default): bus credit, no fetch/load wait states | an access then costs only its timing-table cycles |
 | `models/udpIpPg/udp_ip_pg.v` (`models/udpIpPg/udp_ip_pg-wireguard.patch`) | no `` `timescale``; reads `rxd`, `rxer`, `rxdv` directly: no `#1ps` copy, no falling-edge copy for Verilator | no delays in the simulation; VProc reads before the DUT's non-blocking updates of the same edge. `vip-upgrade.sh` applies it |
 | `models/udpIpPg/lib/libudplnx.a`, from `src/udpIpPg.cpp` (`models/udpIpPg/udpIpPg-preamble.patch`) | 7 preamble bytes (`ETH_PREAMBLE-1`), not 6 | 802.3 has 7; WaveCrux flags the 6-byte frames ([#50](https://github.com/chili-chips/wireguard-fpga/issues/50)). `vip-upgrade.sh` builds the library from the patched source; `libudpwin.a` is still the old build (no MinGW C++ in WSL) |
+| the same library (`models/udpIpPg/udpIpPg-short-frame.patch`) | a received frame too short for its headers and CRC, or with an IPv4 length that does not fit it, is ignored with a warning | with random start values ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) `txen` can be high for a clock at power-up, and the CRC check of that one-byte frame read far past the buffer: a crash. `vip-upgrade.sh` applies it |
 | `models/udpIpPg/gmii_rgmii_conv.v` | removed, with the RGMII option of `bfm_ethernet.sv` | the design uses GMII |
 | `models/soc_cpu.VPROC.sv` | CPU reset (`bus.arst_n & imem_cpu_rst_n`, as the RTL cores) on VProc interrupt bit 3 | for the ISS reset handling |
 | `models/rv32/usercode/rv32_timing_config.h` | eduBOS5 2-stage measured in this SOC ([`2.sw/tests/iss_timing`](../2.sw/tests/iss_timing)): linear 2, jump and taken branch 2, load 5, store 2 | the ISS ends the default test 0.02% after the RTL core (3.7796 vs 3.7789 ms); the old table was 1.5% slow. The other cores keep the original tables |

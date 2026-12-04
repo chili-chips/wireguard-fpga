@@ -69,7 +69,9 @@ fi
 
 # ---- VProc + mem_model: libcosimlnx.a (for the RTL-only Makefile) ----------
 MM=$W/mem_model
-F="-c -fPIC -m64 -g -DVPROC_SV -DVERILATOR -DVP_MAX_NODES=64 -DMEM_MODEL_DEFAULT_ENDIAN=1 -I$VC -I$MM/src"
+# no path of this machine in the libraries' debug information
+MAP="-ffile-prefix-map=$O=vip -ffile-prefix-map=$W=vip -ffile-prefix-map=$PWD=."
+F="-c -fPIC -m64 -g $MAP -DVPROC_SV -DVERILATOR -DVP_MAX_NODES=64 -DMEM_MODEL_DEFAULT_ENDIAN=1 -I$VC -I$MM/src"
 for f in "$VC/VSched.c" "$VC/VUser.c" "$MM/src/mem.c" "$MM/src/mem_model.c"; do
     gcc $F "$f" -o "$O/$(basename "$f" .c).o"
 done
@@ -125,7 +127,8 @@ fi
 # models/udpIpPg/udp_ip_pg-wireguard.patch: no `timescale, the GMII inputs
 # read directly (no #1 or negedge copies; VProc reads before the DUT's
 # non-blocking updates of the same edge). udpIpPg-preamble.patch: 7 preamble
-# bytes (#50; upstream sends 6). Upstream has no lib/: libudplnx.a (and
+# bytes (#50; upstream sends 6). udpIpPg-short-frame.patch: a received frame
+# too short for its headers is ignored (upstream crashes). Upstream has no lib/: libudplnx.a (and
 # libudpwin.a, with the MinGW cross compiler if installed) is udpIpPg.o alone.
 U=$W/udpIpPg
 UO=$O/udpIpPg
@@ -133,7 +136,7 @@ mkdir -p "$UO/src" "$UO/verilog"
 for f in src/udpIpPg.cpp src/udpIpPg.h src/udpVProc.h verilog/udp_ip_pg.v; do
     tr -d '\r' < "$U/$f" | sed 's/[ \t]*$//' > "$UO/$f"
 done
-for p in udp_ip_pg-wireguard udpIpPg-preamble; do
+for p in udp_ip_pg-wireguard udpIpPg-preamble udpIpPg-short-frame; do
     if ! patch -s --no-backup-if-mismatch -p1 -d "$UO" < "$M/udpIpPg/$p.patch"; then
         echo "ERROR: $p.patch no longer applies to udpIpPg $UDPIPPG_REF."
         exit 1
@@ -144,7 +147,7 @@ put "$UO/src/udpVProc.h" "$M/udpIpPg/include/udpVProc.h"
 put "$U/test/src/udpPrintPkt.h" "$M/udpIpPg/include/udpPrintPkt.h"
 put "$U/test/src/udpTestBase.h" "$M/udpIpPg/include/udpTestBase.h"
 put "$UO/verilog/udp_ip_pg.v" "$M/udpIpPg/udp_ip_pg.v"
-UF="-c -fPIC -m64 -g -DVPROC_SV -DVERILATOR -I$UO/src -I$VC"
+UF="-c -fPIC -m64 -g $MAP -DVPROC_SV -DVERILATOR -I$UO/src -I$VC"
 g++ $UF "$UO/src/udpIpPg.cpp" -o "$UO/udpIpPg.o"
 rm -f "$M/udpIpPg/lib/libudplnx.a"
 ar cr "$M/udpIpPg/lib/libudplnx.a" "$UO/udpIpPg.o"

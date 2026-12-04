@@ -1,0 +1,32 @@
+--- a/src/udpIpPg.cpp
++++ b/src/udpIpPg.cpp
+@@ -340,6 +340,15 @@
+     uint32_t error                     = 0;
+ 
+     rxInfo_t rxInfo;
++
++    // Chili.CHIPS: a frame too short for its headers and CRC (txen without a
++    // frame, at power-up): the CRC check would read far past the buffer. The
++    // length is below 0 when the whole frame looks like preamble
++    if ((int32_t)rx_len < (int32_t)(ETH_HDR_LEN + (IPV4_MIN_HDR_LEN + UDP_MIN_HDR_LEN)*4 + ETH_CRC_LEN))
++    {
++        printf("WARNING: received packet too short (%d bytes), ignored\n", (int32_t)rx_len);
++        return error;
++    }
+ 
+     // -------------------------
+     // MAC
+@@ -401,6 +410,13 @@
+     uint32_t total_len                 =  (rx_data[ETH_HDR_LEN+2] << 8) |
+                                           (rx_data[ETH_HDR_LEN+3]);
+ 
++    // Chili.CHIPS: the IPv4 length must fit the headers and the frame
++    if (total_len < (IPV4_MIN_HDR_LEN + UDP_MIN_HDR_LEN)*4 || ETH_HDR_LEN + total_len + ETH_CRC_LEN > rx_len)
++    {
++        printf("WARNING: IPV4 length %d does not fit the received packet (%d bytes), ignored\n", total_len, rx_len);
++        return error;
++    }
++
+     uint32_t ipv4_payload_len          = total_len - IPV4_MIN_HDR_LEN*4;
+ 
+     ridx                               = ETH_HDR_LEN + IPV4_SRC_ADDR_OFFSET*4;
