@@ -2702,8 +2702,12 @@ def overlap_fifo_sizing_errors(config):
             credits = sizing["chacha20_max_in_flight_blocks"]
             ratio = sizing["chacha20_block_beats"]
             beat_bytes = config.get("bus_bytes", 16)
+            # One pass: a block per clock needs a credit per clock a block is out
+            # for, core + 5. Two passes: a block per two clocks, so half of them.
+            passes = sizing.get("chacha20_passes", 1)
+            enough = credits == core + 5 if passes == 1 else passes * credits >= core + 5
             if (
-                credits != core + 5
+                not enough
                 or ratio != 64 // beat_bytes
                 or sizing["max_aad_beats"] != (32 + beat_bytes - 1) // beat_bytes
             ):

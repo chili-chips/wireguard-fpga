@@ -27,7 +27,6 @@ from pypeline import (
     uint8_t,
 )
 from stream import make_stream_interface
-from stream.stream_auto_pipeline import make_stream_auto_pipeline
 
 from stream import stream_perf_probe as perf_taps
 
@@ -83,7 +82,25 @@ def chacha_shared_pipeline(
     return outputs
 
 
-pipeline_func = make_stream_auto_pipeline(chacha_shared_pipeline, name="chacha20_shared")
+@hw_func
+def chacha_shared_start(inputs: chacha_shared_pipeline_in_t) -> chacha20.chacha20_state:
+    return chacha20.chacha20_start(inputs.data)
+
+
+@hw_func
+def chacha_shared_finish(
+    inputs: chacha_shared_pipeline_in_t, rounds: chacha20.chacha20_state
+) -> chacha_shared_pipeline_out_t:
+    outputs: chacha_shared_pipeline_out_t
+    outputs.data = chacha20.chacha20_finish(inputs.data, rounds)
+    outputs.is_encrypt = inputs.is_encrypt
+    return outputs
+
+
+pipeline_func = chacha20.make_block_pipeline(
+    chacha_shared_pipeline_in_t, chacha_shared_pipeline_out_t,
+    chacha_shared_pipeline, chacha_shared_start, chacha_shared_finish, name="chacha20_shared",
+)
 
 
 # Each direction connects its FSM to the shared MAIN through these interfaces.
@@ -175,15 +192,15 @@ def chacha20_pipeline_shared():
         stalled_is_encrypt = is_encrypt
 
     # Route each result and its receiver's ready signal by the direction tag.
-    if pipeline_out.valid:
-        if pipeline_out.data.is_encrypt:
-            encrypt_pipeline_out_s.data = pipeline_out.data.data
-            encrypt_pipeline_out_s.valid = pipeline_out.valid
-            pipeline_out_ready_s = encrypt_pipeline_out_if.ready
-        else:
-            decrypt_pipeline_out_s.data = pipeline_out.data.data
-            decrypt_pipeline_out_s.valid = pipeline_out.valid
-            pipeline_out_ready_s = decrypt_pipeline_out_if.ready
+    # Both directions see the data, only its own the valid: no logic on the data.
+    encrypt_pipeline_out_s.data = pipeline_out.data.data
+    decrypt_pipeline_out_s.data = pipeline_out.data.data
+    if pipeline_out.data.is_encrypt:
+        encrypt_pipeline_out_s.valid = pipeline_out.valid
+        pipeline_out_ready_s = encrypt_pipeline_out_if.ready
+    else:
+        decrypt_pipeline_out_s.valid = pipeline_out.valid
+        pipeline_out_ready_s = decrypt_pipeline_out_if.ready
 
     # Drive output wires
     encrypt_pipeline_out_if.stream = encrypt_pipeline_out_s

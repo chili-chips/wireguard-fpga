@@ -11,7 +11,7 @@ design reuses chacha20_fsm with an arbitrated pipeline instead.
 
 Pypeline port of ../pipelinec_build/src/chacha20/chacha20.h and chacha20.c.
 """
-import wireguard_env  # noqa: F401
+import wireguard_env
 
 from enum import auto
 
@@ -21,6 +21,7 @@ from pypeline import (
     enum,
     hw_func,
     Reg,
+    NO_RESET,
     Feedback,
     uint1_t,
     uint8_t,
@@ -29,9 +30,13 @@ from pypeline import (
     array_to_uint_le,
     make_type_to_bytes,
     make_type_from_bytes,
+    make_uint_t,
+    sim_assert,
 )
+from fifo import make_fifo
 from interface import interface
 from interface_func import make_hw_func_from_interface_func
+from ram import make_ram
 from stream import make_stream_interface
 from stream.stream_auto_pipeline import make_stream_auto_pipeline
 from axi.axis import make_dwidth_widen, make_dwidth_narrow
@@ -106,25 +111,41 @@ quarter_round_2_7_8_13 = make_quarter_round(2, 7, 8, 13)
 quarter_round_3_4_9_14 = make_quarter_round(3, 4, 9, 14)
 
 
+# A round is four independent quarter rounds.
 @hw_func
-def chacha20_block_step(state0: chacha20_state) -> chacha20_state:
-    # Four independent column quarter rounds, then four diagonal quarter rounds.
+def column_round(state0: chacha20_state) -> chacha20_state:
     state1 = quarter_round_0_4_8_12(state0)
     state2 = quarter_round_1_5_9_13(state1)
     state3 = quarter_round_2_6_10_14(state2)
     state4 = quarter_round_3_7_11_15(state3)
-    state5 = quarter_round_0_5_10_15(state4)
-    state6 = quarter_round_1_6_11_12(state5)
-    state7 = quarter_round_2_7_8_13(state6)
-    state8 = quarter_round_3_4_9_14(state7)
-    return state8
+    return state4
+
+
+@hw_func
+def diagonal_round(state0: chacha20_state) -> chacha20_state:
+    state1 = quarter_round_0_5_10_15(state0)
+    state2 = quarter_round_1_6_11_12(state1)
+    state3 = quarter_round_2_7_8_13(state2)
+    state4 = quarter_round_3_4_9_14(state3)
+    return state4
+
+
+@hw_func
+def chacha20_block_step(state0: chacha20_state) -> chacha20_state:
+    return diagonal_round(column_round(state0))
+
+
+@hw_func
+def add_initial_state(state: chacha20_state, initial: chacha20_state) -> chacha20_state:
+    output: chacha20_state
+    for i in range(CHACHA20_STATE_NWORDS):
+        output.state[i] = state.state[i] + initial.state[i]
+    return output
 
 
 # ChaCha20 block function pipeline
 @hw_func
 def chacha20_block(state: chacha20_state) -> chacha20_state:
-    output: chacha20_state
-
     # 20 rounds, two rounds per step.
     step1 = chacha20_block_step(state)
     step2 = chacha20_block_step(step1)
@@ -138,10 +159,7 @@ def chacha20_block(state: chacha20_state) -> chacha20_state:
     step10 = chacha20_block_step(step9)
 
     # 2. final parallel add
-    for i in range(CHACHA20_STATE_NWORDS):
-        output.state[i] = step10.state[i] + state.state[i]
-
-    return output
+    return add_initial_state(step10, state)
 
 
 # ChaCha20 initialization function
@@ -204,21 +222,163 @@ def chacha20_loop_body_stream_null():
 
 
 @hw_func
-def chacha20_loop_body(inputs: chacha20_loop_body_in_t) -> axis512_frag_t:
-    state = chacha20_init(inputs.key, inputs.nonce, inputs.counter)
-    block = chacha20_block(state)
+def chacha20_start(inputs: chacha20_loop_body_in_t) -> chacha20_state:
+    return chacha20_init(inputs.key, inputs.nonce, inputs.counter)
 
+
+@hw_func
+def apply_keystream(axis_in: axis512_frag_t, block: chacha20_state) -> axis512_frag_t:
     # Output passes through tkeep/tlast; kept data bytes are input XOR
     # keystream, non-kept (padding) lanes are forced to zero so partial final
     # blocks never leak raw keystream bytes downstream.
     # Keystream block state words serialize to bytes little-endian per word.
     keystream: uint8_t[CHACHA20_BLOCK_SIZE] = chacha20_state_to_bytes(block)
-    axis_out: axis512_frag_t = inputs.axis_in
+    axis_out: axis512_frag_t = axis_in
     for i in range(CHACHA20_BLOCK_SIZE):
         axis_out.frag.data[i] = 0
-        if inputs.axis_in.frag.keep[i]:
-            axis_out.frag.data[i] = inputs.axis_in.frag.data[i] ^ keystream[i]
+        if axis_in.frag.keep[i]:
+            axis_out.frag.data[i] = axis_in.frag.data[i] ^ keystream[i]
     return axis_out
+
+
+# One pass: all 20 rounds unrolled in one AUTO_PIPELINE, one block per clock.
+@hw_func
+def chacha20_loop_body(inputs: chacha20_loop_body_in_t) -> axis512_frag_t:
+    block = chacha20_block(chacha20_start(inputs))
+    return apply_keystream(inputs.axis_in, block)
+
+
+# The end of a block's second pass: inputs is the block as it was accepted.
+@hw_func
+def chacha20_finish(inputs: chacha20_loop_body_in_t, rounds: chacha20_state) -> axis512_frag_t:
+    return apply_keystream(inputs.axis_in, add_initial_state(rounds, chacha20_start(inputs)))
+
+
+# Two passes: ROUND_STAGES rounds, a register after each one. A block goes
+# through them twice.
+ROUND_STAGES = 10
+# Clocks from an accepted block to its result at the FIFO.
+TWO_PASS_LATENCY = 1 + 2 * ROUND_STAGES
+# Blocks in flight. A block per two clocks needs half the clocks a block is
+# out for (the latency, the FIFO's 2 and the registered ready), 12, and
+# bursts of ROUND_STAGES a little more. All fit into the 16 words of the
+# result FIFO and its output register.
+TWO_PASS_MAX_IN_FLIGHT = 17
+# Words of the delay line: a power of two above TWO_PASS_LATENCY, so its
+# counters wrap by themselves, and what one LUT holds.
+DELAY_WORDS = 32
+
+
+def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
+    """ChaCha20's block pipeline with half the rounds, as a valid/ready stream.
+
+    Same ports and metadata as make_stream_auto_pipeline(): stream_in_if,
+    stream_out_if, .max_in_flight. start_func(in_t) gives a block's initial
+    state, finish_func(in_t, state after 20 rounds) its out_t.
+
+    The stages never stall, so a block's place follows from its time: it
+    starts its second pass ROUND_STAGES clocks after its first, and its result
+    comes TWO_PASS_LATENCY clocks after it was accepted. Results keep the
+    order of the blocks. A second pass always goes first; ready is low in the
+    one clock before it, so a new block never meets it. The block itself waits
+    in a small RAM, used as a delay line: it is written every clock and read
+    TWO_PASS_LATENCY words behind.
+    """
+    in_if_t = make_stream_interface(in_t)
+    out_if_t = make_stream_interface(out_t)
+    result_fifo = make_fifo(out_t, TWO_PASS_MAX_IN_FLIGHT - 1)
+    delay_ram = make_ram(in_t, DELAY_WORDS, ports=("w", "r"), read_latency=0)
+    delay_address_t = make_uint_t((DELAY_WORDS - 1).bit_length())
+    in_flight_t = make_uint_t(TWO_PASS_MAX_IN_FLIGHT.bit_length())
+
+    @struct
+    class two_pass_pipeline_t(NamedTuple):
+        stream_in_if: in_if_t.fb_t
+        stream_out_if: out_if_t.fwd_t
+
+    @hw_func
+    def two_pass_pipeline(
+        stream_in_if: in_if_t.fwd_t, stream_out_if: out_if_t.fb_t
+    ) -> two_pass_pipeline_t:
+        o: two_pass_pipeline_t
+        in_flight: Reg[in_flight_t]  # accepted and not yet read out of the FIFO
+        ready: Reg[uint1_t]
+        write_address: Reg[delay_address_t]
+        read_address: Reg[delay_address_t] = DELAY_WORDS - TWO_PASS_LATENCY
+        new_valid: Reg[uint1_t]
+        new_state: Reg[chacha20_state, NO_RESET]
+        # stages[k] holds a block after its k+1st round of the pass.
+        stages: Reg[chacha20_state[ROUND_STAGES], NO_RESET]
+        first_pass: Reg[uint1_t[ROUND_STAGES]]
+        second_pass: Reg[uint1_t[ROUND_STAGES]]
+        LAST = ROUND_STAGES - 1
+
+        o.stream_in_if.ready = ready
+        accepted: uint1_t = stream_in_if.stream.valid & ready
+
+        waited = delay_ram(
+            delay_ram.p0_in_t(
+                addr=write_address, wr_data=stream_in_if.stream.data, wr_en=1, valid=1
+            ),
+            delay_ram.p1_in_t(addr=read_address, valid=1),
+        )
+        write_address += 1
+        read_address += 1
+        f = result_fifo(
+            stream_out_if.ready, finish_func(waited.p1.rd_data, stages[LAST]), second_pass[LAST]
+        )
+        sim_assert(~second_pass[LAST] | f.data_in_ready, "ChaCha20 result FIFO overflow")
+        o.stream_out_if.stream.data = f.data_out
+        o.stream_out_if.stream.valid = f.data_out_valid
+        retired: uint1_t = f.data_out_valid & stream_out_if.ready
+
+        # The clock after next belongs to a second pass, or may take a new block.
+        second_pass_next: uint1_t = first_pass[LAST - 2]
+        ready = (in_flight < TWO_PASS_MAX_IN_FLIGHT) & ~second_pass_next
+        if accepted & ~retired:
+            ready = (in_flight < (TWO_PASS_MAX_IN_FLIGHT - 1)) & ~second_pass_next
+            in_flight += 1
+        elif retired & ~accepted:
+            ready = ~second_pass_next
+            in_flight -= 1
+
+        # Last stage first: each one takes its predecessor's old value.
+        again: uint1_t = first_pass[LAST]
+        sim_assert(~(new_valid & again), "a new block meets a second pass")
+        state: chacha20_state = new_state
+        if again:
+            state = stages[LAST]
+        for k in range(LAST, 0, -1):
+            if k % 2:
+                stages[k] = diagonal_round(stages[k - 1])
+            else:
+                stages[k] = column_round(stages[k - 1])
+            first_pass[k] = first_pass[k - 1]
+            second_pass[k] = second_pass[k - 1]
+        stages[0] = column_round(state)
+        first_pass[0] = new_valid
+        second_pass[0] = again
+        new_state = start_func(stream_in_if.stream.data)
+        new_valid = accepted
+        return o
+
+    # Plain elaboration metadata for buffer sizing and reports.
+    two_pass_pipeline.in_if_t = in_if_t
+    two_pass_pipeline.out_if_t = out_if_t
+    two_pass_pipeline.passes = 2
+    two_pass_pipeline.core_latency = TWO_PASS_LATENCY - 2  # without the input and output clocks
+    two_pass_pipeline.max_in_flight = TWO_PASS_MAX_IN_FLIGHT
+    return two_pass_pipeline
+
+
+def make_block_pipeline(in_t, out_t, body_func, start_func, finish_func, *, name):
+    """The selected profile's block pipeline: CHACHA20_PASSES of wireguard_env."""
+    if wireguard_env.CHACHA20_PASSES == 2:
+        return make_two_pass_pipeline(in_t, out_t, start_func, finish_func)
+    pipeline = make_stream_auto_pipeline(body_func, name=name)
+    pipeline.passes = 1
+    pipeline.core_latency = pipeline.auto_pipeline.latency
+    return pipeline
 
 
 # The independent input/output FSMs process the key block before payload blocks.
@@ -283,8 +443,9 @@ def chacha20_fsm(
 
     # Convert input axis to 512b
     # Input axis into dwidth conv default gated until in plaintext state
+    dwidth_conv_data_in.data = axis_in_if.stream.data
     if input_side_state == chacha20_state_t.PLAINTEXT:
-        dwidth_conv_data_in = axis_in_if.stream
+        dwidth_conv_data_in.valid = axis_in_if.stream.valid
     block_in_ready: Feedback[uint1_t]
     in_to_block = aead_to_axis512(
         narrow_in_if=aead_axis_if_t.fwd_t(dwidth_conv_data_in),
@@ -331,18 +492,19 @@ def chacha20_fsm(
     perf_taps.state("chacha20.out_state", output_side_state, CHACHA20_STATE_NAMES)
     # Default not ready for pipeline output
     o.from_pipeline_if.ready = 0
-    # Default no block going out
+    # Default no block and no key going out: the state gates their valids only
     block_to_out_axis_in: axis512_if_t.stream_t = axis512_stream_null()
+    block_to_out_axis_in.data = from_pipeline_if.stream.data
+    # First 32 bytes of the key block become the Poly1305 key
+    poly_key_bytes: uint8_t[POLY1305_KEY_SIZE]
+    for i in range(POLY1305_KEY_SIZE):
+        poly_key_bytes[i] = from_pipeline_if.stream.data.frag.data[i]
+    o.key_if.stream.data = array_to_uint_le(poly_key_bytes)
     block_to_out_axis_in_ready: Feedback[uint1_t]
     match output_side_state:
         case chacha20_state_t.POLY_KEY:
             # Wait for the poly key cycle of data to come out of the pipeline
             # it goes out the poly1305_key output stream
-            # First 32 bytes of the block become the Poly1305 key
-            poly_key_bytes: uint8_t[POLY1305_KEY_SIZE]
-            for i in range(POLY1305_KEY_SIZE):
-                poly_key_bytes[i] = from_pipeline_if.stream.data.frag.data[i]
-            o.key_if.stream.data = array_to_uint_le(poly_key_bytes)
             o.key_if.stream.valid = from_pipeline_if.stream.valid
             o.from_pipeline_if.ready = key_if.ready
             # When output of key happens move on to plaintext
@@ -350,7 +512,7 @@ def chacha20_fsm(
                 output_side_state = chacha20_state_t.PLAINTEXT
         case chacha20_state_t.PLAINTEXT:
             # Wait for the last cycle of ciphertext data to come out of the pipeline
-            block_to_out_axis_in = from_pipeline_if.stream
+            block_to_out_axis_in.valid = from_pipeline_if.stream.valid
             o.from_pipeline_if.ready = block_to_out_axis_in_ready
             if from_pipeline_if.stream.valid & o.from_pipeline_if.ready:
                 # If this was last block then reset state
@@ -409,7 +571,10 @@ def chacha20_fsm(
 
 
 # Each call site gets a private pipeline and FSM state.
-pipeline_func = make_stream_auto_pipeline(chacha20_loop_body, name="chacha20")
+pipeline_func = make_block_pipeline(
+    chacha20_loop_body_in_t, axis512_frag_t,
+    chacha20_loop_body, chacha20_start, chacha20_finish, name="chacha20",
+)
 
 
 @interface

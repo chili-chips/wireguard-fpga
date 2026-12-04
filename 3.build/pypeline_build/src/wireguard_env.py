@@ -177,6 +177,18 @@ def _selected_compute_cap(cap, parameter):
     return cap
 
 
+CHACHA20_PASSES_CHOICES = (1, 2)
+
+
+def default_chacha20_passes(data_bitwidth):
+    """Times each block goes through ChaCha20's round stages.
+
+    The packet datapath needs a block per 4 clocks and direction at 128 bits,
+    per 2 at 256 bits. Two passes give one block per 2 clocks with half the rounds.
+    """
+    return 2 if data_bitwidth == 128 else 1
+
+
 def selected_prologue_cap(value=None, data_bitwidth=None):
     cap = default_compute_caps(data_bitwidth)[0] if value is None else value
     return _selected_compute_cap(cap, "POLY1305_PROLOGUE_MAX_LATENCY")
@@ -374,6 +386,10 @@ POLY1305_MULT_IMPL = _PROFILE["multiplier"]
 POLY1305_PROLOGUE_MAX_LATENCY = _PROFILE["prologue_cap"]
 POLY1305_EPILOGUE_MAX_LATENCY = _PROFILE["epilogue_cap"]
 TARGET_MHZ = float(_PROFILE["target_mhz"])
+_CHACHA20_PASSES = param("CHACHA20_PASSES", type=int, choices=CHACHA20_PASSES_CHOICES,
+                         help="1: all 20 ChaCha20 rounds unrolled; 2: 10 rounds, each block goes "
+                              "through them twice (default: 2 at 128 bits, 1 at 256)")
+CHACHA20_PASSES = _CHACHA20_PASSES or default_chacha20_passes(DATA_BITWIDTH)
 
 
 # ─── sys.path bootstrap ─────────────────────────────────────────────────────

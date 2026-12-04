@@ -68,6 +68,31 @@ WATCHDOG_CYCLES = param(
 )
 
 
+PACKET_PARAMS = param(
+    "TB_PACKET_PARAMS",
+    False,
+    help="random testbenches: every packet has its own random key, nonce, AAD and AAD "
+    "length; a direction sends the next packet when the last one has left the core",
+)
+
+
+class PacketParams:
+    """One direction's key, nonce and AAD inputs, held while its packet is in the core."""
+
+    def __init__(self):
+        self.key, self.nonce, self.aad, self.aad_len = KEY, NONCE, AAD, AAD_LEN
+
+    def next_packet(self, rng):
+        if PACKET_PARAMS:
+            self.key = list(rng.randbytes(len(KEY)))
+            self.nonce = list(rng.randbytes(len(NONCE)))
+            self.aad_len = rng.choice((0, AAD_MAX_LEN, rng.randint(1, AAD_MAX_LEN)))
+            self.aad = list(rng.randbytes(self.aad_len)) + [0] * (AAD_MAX_LEN - self.aad_len)
+
+    def may_start(self, state):
+        return not PACKET_PARAMS or state["in_packet_idx"] == state["out_packet_idx"]
+
+
 def input_paused(direction, cycle):
     # Cycle 0 is the native simulation's reset pulse: the core takes nothing.
     offset = 0 if direction == "encrypt" else 9
@@ -130,11 +155,11 @@ def next_packet_length(rng: random.Random, packet_idx: int) -> int:
     return rng.randint(PACKET_LEN_MIN, PACKET_LEN_MAX)
 
 
-def generate_packet(rng: random.Random, length: int):
+def generate_packet(rng: random.Random, length: int, params=PacketParams()):
     """Return random plaintext and its reference ciphertext/tag using the caller's RNG."""
     plaintext = bytes(rng.randrange(256) for _ in range(length))
     ciphertext, tag = generate_encrypt_vector(
-        bytes(KEY), bytes(NONCE), bytes(AAD[:AAD_LEN]), plaintext
+        bytes(params.key), bytes(params.nonce), bytes(params.aad[:params.aad_len]), plaintext
     )
     return plaintext, ciphertext, tag
 

@@ -48,6 +48,7 @@ enc_state = {
 }
 
 _scoreboard = Scoreboard()
+_params = common.PacketParams()
 # Per-packet coverage facts; chacha20poly1305_tb.py writes them out.
 packet_log = common.PacketLog("encrypt")
 _src = common.ConvergedAxisSource(aead_axis_if_t, AEAD_BEAT_BYTES)
@@ -66,11 +67,13 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
         _runner.prepare_input()
         return _src.drive(_runner.meter.cycle == 0).stream  # cycle 0 resets the core
 
-    if enc_state["in_packet_idx"] < common.NUM_RANDOM_PACKETS and _src.idle():
+    if (enc_state["in_packet_idx"] < common.NUM_RANDOM_PACKETS and _src.idle()
+            and _params.may_start(enc_state)):
         # Generate one packet and its independent reference when the source is idle.
         idx = enc_state["in_packet_idx"]
         length = common.next_packet_length(enc_state["rng"], idx)
-        plaintext, ciphertext, tag = common.generate_packet(enc_state["rng"], length)
+        _params.next_packet(enc_state["rng"])
+        plaintext, ciphertext, tag = common.generate_packet(enc_state["rng"], length, _params)
         enc_state["gen_log"].append(length)
         _scoreboard.expect(ciphertext + tag, idx=idx, length=length)
         _src.send(plaintext)
@@ -175,12 +178,13 @@ def finish_checks():
 @MAIN
 @sim_input
 def encrypt_tb_drive():
-    encrypt_dataflow.port_key = common.KEY
-    encrypt_dataflow.port_nonce = common.NONCE
-    encrypt_dataflow.port_aad = common.AAD
-    encrypt_dataflow.port_aad_len = common.AAD_LEN
-
     encrypt_dataflow.port_axis_in_if.stream = drive_in_word()
+    # After drive_in_word(): a new packet brings its own.
+    encrypt_dataflow.port_key = _params.key
+    encrypt_dataflow.port_nonce = _params.nonce
+    encrypt_dataflow.port_aad = _params.aad
+    encrypt_dataflow.port_aad_len = _params.aad_len
+
     encrypt_dataflow.port_axis_out_if.ready = 1
     if not common.PERF and common.STRESS:
         encrypt_dataflow.port_axis_out_if.ready = drive_out_ready()

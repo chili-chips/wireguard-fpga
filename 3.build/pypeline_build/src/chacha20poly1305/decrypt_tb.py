@@ -52,6 +52,7 @@ dec_state = {
 }
 
 _scoreboard = Scoreboard()
+_params = common.PacketParams()
 # Per-packet coverage facts; chacha20poly1305_tb.py writes them out.
 packet_log = common.PacketLog("decrypt")
 _src = common.ConvergedAxisSource(aead_axis_if_t, AEAD_BEAT_BYTES)
@@ -71,7 +72,8 @@ def _generate_packet(rng: random.Random, packet_idx: int) -> dict:
     else:
         length = rng.randint(common.PACKET_LEN_MIN, common.PACKET_LEN_MAX)
 
-    plaintext, ciphertext, tag = common.generate_packet(rng, length)
+    _params.next_packet(rng)
+    plaintext, ciphertext, tag = common.generate_packet(rng, length, _params)
 
     # Always end with a bad tag. Stress also rejects a middle packet to check
     # tag/verdict alignment when valid packets follow it.
@@ -95,7 +97,8 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
         _runner.prepare_input()
         return _src.drive(_runner.meter.cycle == 0).stream  # cycle 0 resets the core
 
-    if dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle():
+    if (dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle()
+            and _params.may_start(dec_state)):
         idx = dec_state["in_packet_idx"]
         pkt = _generate_packet(dec_state["rng"], idx)
         dec_state["gen_log"].append((len(pkt["plaintext"]), pkt["expected_verified"]))
@@ -232,12 +235,13 @@ def finish_checks():
 @MAIN
 @sim_input
 def decrypt_tb_drive():
-    decrypt_dataflow.port_key = common.KEY
-    decrypt_dataflow.port_nonce = common.NONCE
-    decrypt_dataflow.port_aad = common.AAD
-    decrypt_dataflow.port_aad_len = common.AAD_LEN
-
     decrypt_dataflow.port_axis_in_if.stream = drive_in_word()
+    # After drive_in_word(): a new packet brings its own.
+    decrypt_dataflow.port_key = _params.key
+    decrypt_dataflow.port_nonce = _params.nonce
+    decrypt_dataflow.port_aad = _params.aad
+    decrypt_dataflow.port_aad_len = _params.aad_len
+
     decrypt_dataflow.port_axis_out_if.ready = 1
     if not common.PERF and common.STRESS:
         decrypt_dataflow.port_axis_out_if.ready = drive_out_ready()
