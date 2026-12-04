@@ -171,8 +171,11 @@ module tb
       inp.tdata = '0;
       inp.tuser = '0;
 
-      // Reset assertion
-      rst = 1;
+      // Reset assertion; its edge, not only its level: the MAC's and the
+      // FIFOs' resets are asynchronous, and with two states a reset that is
+      // high from the start has no edge
+      rst = 0;
+      #1ns rst = 1;
       repeat (4) @(negedge clk);
       @(posedge clk);
       @(negedge clk);

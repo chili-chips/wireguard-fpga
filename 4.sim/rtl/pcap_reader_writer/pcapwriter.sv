@@ -87,7 +87,8 @@ module pcapwriter#
     /* verilator lint_off BLKSEQ */
     always @(posedge clk_in)
     begin
-        if (to_writer_avalon.valid || to_writer_axis.tvalid) begin
+        // not in reset: the clock before it acts, valid can have any value
+        if (!reset && (to_writer_avalon.valid || to_writer_axis.tvalid)) begin
             if(!first_sop) begin
 	        if(to_writer_avalon.sop || to_writer_axis.tvalid) begin   //Axis interface - first occurence of data signal
                     timestamp = int'(cnt_clk/1000);

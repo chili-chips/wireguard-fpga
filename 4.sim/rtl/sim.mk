@@ -12,6 +12,9 @@
 #   make SIM=icarus       Icarus Verilog (iverilog -g2012, vvp)
 #   make SIM=janushdl     JanusHDL (jhdl 0.21 or later)
 # Each simulator builds and runs in OUT (default output/): sim.log, wave.fst.
+# With Verilator (2-state) each register without a reset or an initial value
+# starts at a random value, so a missing reset shows. The seed is printed at
+# the start: SEED=<n> repeats a run, SEED=off starts them at 0.
 # PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1); the -G options
 # in VFLAGS set tb's parameters on every simulator. TIMESCALE is
 # 1ns/1ns unless a bench sets another: no `timescale in our HDL, the command
@@ -48,6 +51,11 @@ TOP_DUMMY_F = $(OUT)/top.DUMMY.filelist  # see its rule below
 # A bench with a scoreboard prints RESULT: PASS or RESULT: FAIL; FAIL fails
 # the make. A bench without one passes when its simulator ends without error.
 CHECK    = @! grep -q "RESULT: FAIL" $(OUT)/sim.log
+# 1 to 32768, another one in each run
+ifndef SEED
+  SEED := $(shell echo $$((RANDOM + 1)))
+endif
+RANDARGS = $(if $(filter off,$(SEED)),,+verilator+rand+reset+2 +verilator+seed+$(SEED))
 # the generated C++ built in parallel
 NPROC   ?= $(shell nproc 2>/dev/null || echo 1)
 
@@ -86,7 +94,8 @@ compile: unpack
 		$(addprefix -f ,$(SRC_F)) $(SRC) --top-module $(TB_NAME)
 
 sim: compile
-	cd $(OUT) && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) $(PLUSARGS) | tee sim.log
+	cd $(OUT) && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && \
+		{ echo "SEED=$(SEED)"; ./V$(TB_NAME) $(RANDARGS) $(PLUSARGS); } | tee sim.log
 	$(CHECK)
 
 #------------------------

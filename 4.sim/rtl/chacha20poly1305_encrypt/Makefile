@@ -8,6 +8,9 @@ VFLAGS = -Wno-PINCONNECTEMPTY -Wno-UNUSEDPARAM -Wno-GENUNNAMED -Wno-DECLFILENAME
 SRC_F  = tb.filelist
 SRC    = tb.sv
 
+# the C core has no reset and stays as it is: it needs its registers at 0
+SEED   = off
+
 include ../sim.mk
 
 # -----------------------------------------------------------------------------

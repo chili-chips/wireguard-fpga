@@ -159,7 +159,7 @@ module tb
   cap_beat_t rp_beat;
 
   always_ff @(posedge clk) begin
-    if (!replay && to_dec.tvalid && to_dec.tready && cap_frames < REPLAY_FRAMES &&
+    if (!rst && !replay && to_dec.tvalid && to_dec.tready && cap_frames < REPLAY_FRAMES &&
         cap_n < REPLAY_BEATS) begin
       cap[cap_n] <= '{data: to_dec.tdata, keep: to_dec.tkeep, last: to_dec.tlast};
       cap_n <= cap_n + 1;

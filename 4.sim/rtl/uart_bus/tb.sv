@@ -152,13 +152,13 @@ module tb;
   bit cpu_release = 1'b0;
   int cpu_errors = 0;
   logic [31:0] cpu_shadow[512];
+  bit          cpu_known [512];  // written once: before, DMEM can hold anything
 
   initial begin
     cpu_bus.vld  = 1'b0;
     cpu_bus.we   = '0;
     cpu_bus.addr = '0;
     cpu_bus.wdat = '0;
-    foreach (cpu_shadow[i]) cpu_shadow[i] = 'x;
   end
 
   task automatic cpu_req (input logic [31:0] a, input logic [3:0] we, input logic [31:0] d,
@@ -188,11 +188,12 @@ module tb;
         w = $urandom_range(0, 511);
         if ($urandom_range(0, 1) == 1) begin
           cpu_shadow[w] = $urandom;
+          cpu_known[w]  = 1'b1;
           cpu_req(CPU_DMEM + 32'(4 * w), 4'hF, cpu_shadow[w], q);
         end
         else begin
           cpu_req(CPU_DMEM + 32'(4 * w), 4'h0, '0, q);
-          if (!$isunknown(cpu_shadow[w]) && q !== cpu_shadow[w]) cpu_errors++;
+          if (cpu_known[w] && q !== cpu_shadow[w]) cpu_errors++;
         end
       end
       else if (cpu_mode == 2) begin
