@@ -7,7 +7,7 @@
 VFLAGS = -Wall -Wno-SPECIFYIGN -Wno-PINCONNECTEMPTY -Wno-UNUSEDPARAM -Wno-GENUNNAMED
 SRC_F  = $(TOP_DUMMY_F)  # the fixed crossbar: no ChaCha20-Poly1305 core
 # the Xilinx primitives the MAC instantiates, and glbl
-SRC    = $(addprefix ${SIM_SRC}/models/no-change/,BUFG.v BUFGMUX.v ODDR.v glbl.v) tb.sv
+SRC    = $(addprefix ${SIM_SRC}/models/,no-change/BUFG.v BUFGMUX_CTRL.sv no-change/ODDR.v no-change/glbl.v) tb.sv
 
 include ../sim.mk
 

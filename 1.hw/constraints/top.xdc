@@ -123,7 +123,7 @@ set_property PACKAGE_PIN N19 [get_ports {e1_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e1_txc]
 set_property PACKAGE_PIN K21 [get_ports e1_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX instead of the 125 MHz GTX clock
+# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e1_mii_tx_clk [get_ports e1_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e1_gtxc]
@@ -203,7 +203,7 @@ set_property PACKAGE_PIN H13 [get_ports {e2_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e2_txc]
 set_property PACKAGE_PIN T14 [get_ports e2_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX instead of the 125 MHz GTX clock
+# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e2_mii_tx_clk [get_ports e2_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e2_gtxc]
@@ -283,7 +283,7 @@ set_property PACKAGE_PIN T21 [get_ports {e3_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e3_txc]
 set_property PACKAGE_PIN V10 [get_ports e3_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX instead of the 125 MHz GTX clock
+# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e3_mii_tx_clk [get_ports e3_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e3_gtxc]
@@ -363,7 +363,7 @@ set_property PACKAGE_PIN P14 [get_ports {e4_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e4_txc]
 set_property PACKAGE_PIN U16 [get_ports e4_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX instead of the 125 MHz GTX clock
+# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e4_mii_tx_clk [get_ports e4_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e4_gtxc]
@@ -424,7 +424,7 @@ set_false_path -from $sys_clk -to [get_clocks e4_rx_clk]
 set_false_path -from [get_clocks e4_rx_clk] -to $sys_clk
 set_false_path -from $sys_clk -to $eth_clk
 set_false_path -from $eth_clk -to $sys_clk
-# TX clock of each port: gmii_phy_if's BUFGMUX passes the 125 MHz GTX clock
+# TX clock of each port: gmii_phy_if's BUFGMUX_CTRL passes the 125 MHz GTX clock
 # (I0) or, in MII mode, the PHY's TX clock (I1). One clock per mux input on its
 # output, never both at once (physically exclusive); the MII one is
 # asynchronous to all others, and report_cdc checks its crossings

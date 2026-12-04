@@ -69,7 +69,9 @@ module gmii_phy_if (
   );
 
   // the TX clock: the MII clock from the PHY at 10/100, else the GMII clock
-  BUFGMUX gmii_bufgmux_inst (
+  // (Chili.CHIPS: BUFGMUX_CTRL, not BUFGMUX, which can glitch when its select
+  // comes from another clock, as mii_select does)
+  BUFGMUX_CTRL gmii_bufgmux_inst (
       .I0 (clk),
       .I1 (phy_mii_tx_clk),
       .S  (mii_select),

@@ -76,7 +76,7 @@ if [ -z "${YOSYS_ARGS+set}" ]; then  # as run-lint.sh: read_slang built in, or t
 elif [ "$YOSYS_ARGS" = "-m slang" ]; then
   PLUGIN="plugin -i slang"
 fi
-PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
+PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
 GEN=$BLD/pypeline_build/soc  # the core the DPE uses, gzip'd
 CORES="chacha20poly1305_encrypt_decrypt_shared"
 TOPS=${EQY_TOPS:-top $BLOCK_TOPS}

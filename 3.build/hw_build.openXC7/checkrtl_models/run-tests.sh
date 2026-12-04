@@ -37,7 +37,7 @@ else
 fi
 
 CORE=chacha20poly1305_encrypt_decrypt_shared
-"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" without.sv BUFGMUX ODDR DSP48E1 STARTUPE2 >/dev/null &&
+"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" without.sv BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 >/dev/null &&
   "$PYTHON" "$HERE/../gen_core_bb.py" "$HERE/../../pypeline_build/soc/$CORE.v.gz" $CORE >> without.sv &&
   "$PYTHON" "$HERE/gen_models.py" without.sv > with.sv || { echo "no stubs"; exit 1; }
 cat "$HERE"/*.sv >> with.sv

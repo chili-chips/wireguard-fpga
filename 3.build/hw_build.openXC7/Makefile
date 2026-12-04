@@ -96,7 +96,7 @@ PURE_V_FILES = $(filter %.v,$(DESIGN_RTL))
 SV_ORDERED = $(filter %.sv,$(DESIGN_RTL))
 
 # Xilinx primitives the RTL instantiates (stubs for read_slang)
-XILINX_PRIMS = PLLE2_BASE BUFG IBUFGDS BUFGMUX ODDR DSP48E1 STARTUPE2 LUT1 LUT2
+XILINX_PRIMS = PLLE2_BASE BUFG IBUFGDS BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2
 
 .PHONY: all convert check-env check-sources clean clean-converted clean-all help info
 .DEFAULT_GOAL := all
@@ -159,8 +159,8 @@ $(EXTRACT_TIMESTAMP): $(CONV_TIMESTAMP)
 # =============================================================================
 # SYNTHESIS (Yosys)
 # =============================================================================
-# BUFGMUX: nextpnr main maps it onto a BUFGCTRL itself, as Vivado does (CE1 =
-# S, CE0 = ~S, S0 = S1 = 1; nextpnr#132), so the netlist keeps the BUFGMUX
+# BUFGMUX_CTRL: nextpnr main maps it onto a BUFGCTRL itself, as Vivado does (S1 =
+# S, S0 = ~S, CE0 = CE1 = 1; nextpnr#132), so the netlist keeps it
 
 ifeq ($(FRONTEND),slang)
 $(BUILD_ARTIFACTS)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(IMEM_INIT) gen_xilinx_bb.py
@@ -225,7 +225,7 @@ NEXTPNR_OPTS ?= $(if $(filter new,$(TOOLCHAIN)),--tmg-ripup --placer-heap-timing
 # with Vivado and also holds generated clocks and false paths (get_pins,
 # get_clocks), I/O delays and [current_design] bitstream options; nextpnr gets
 # the port lines: pins, I/O standards, clocks. Not the 25 MHz MII TX clocks
-# (eN_txc): nextpnr times a BUFGMUX output with one input clock only, and
+# (eN_txc): nextpnr times a clock mux output with one input clock only, and
 # picks eN_txc over the 125 MHz GTX clock, so 1000BASE-T TX would be timed at
 # 25 MHz (openXC7/nextpnr#241). What meets 8 ns also meets 40 ns. Not IOB:
 # nextpnr packs no fabric flop into ILOGIC/OLOGIC, so it would only be an

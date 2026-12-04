@@ -183,7 +183,7 @@ top_sv() {
 ALL=$(for t in $TOPS; do top_sv $t; done | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')
 OWN=$(own_rtl 1.hw bld | grep -v /pypeline_build/soc/ | tr '\n' ' ')
 INC="bld/sw_build"
-PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
+PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 declare -A RESULT
@@ -477,7 +477,7 @@ run_iob() {
 #                   follows clocks through them and sees what samples their pins.
 #                   README.md there: the method, how to add one.
 #                   NO_CHECKRTL_MODELS=1 leaves them out, to compare
-#   -clock-buffers  only these black boxes pass a clock on. Not BUFGMUX, which
+#   -clock-buffers  only these black boxes pass a clock on. Not the BUFGMUX family, which
 #                   the plugin's default list has: it has a model
 #   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
 #                   accept a single marked flop with no second stage

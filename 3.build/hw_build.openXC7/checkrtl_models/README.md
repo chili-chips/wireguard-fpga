@@ -15,6 +15,7 @@ The `checkrtl` phase of [`run-lint.sh`](../run-lint.sh) reads these models in pl
 | Block | Model | What it makes visible |
 |---|---|---|
 | `BUFGMUX` | [`BUFGMUX.sv`](BUFGMUX.sv) | the output has the clocks of both inputs; a select from another clock |
+| `BUFGMUX_CTRL` | [`BUFGMUX_CTRL.sv`](BUFGMUX_CTRL.sv) | the output has the clocks of both inputs; its select may come from any clock |
 | `ODDR` | [`ODDR.sv`](ODDR.sv) | data or enable from another clock; an async set or reset made in logic |
 | `STARTUPE2` | [`STARTUPE2.sv`](STARTUPE2.sv) | `EOS` used without a synchronizer |
 | crypto core, `DSP48E1` | clocked shell, [`one-clock.txt`](one-clock.txt) | any input from another clock |
@@ -23,7 +24,7 @@ Black boxes on purpose: `BUFG` and `IBUFGDS` (the checker follows them by itself
 
 ## With and without
 
-wireguard-fpga `top`, 2026-12-03:
+wireguard-fpga `top`, 2026-12-03, still with `BUFGMUX`:
 
 | | Without | With |
 |---|---|---|
@@ -33,6 +34,8 @@ wireguard-fpga `top`, 2026-12-03:
 | Injected: one flop on `EOS` | missed | caught |
 | Injected: core key bit from an Ethernet clock | missed | caught |
 | Injected: `ODDR` data from the system clock | missed | caught |
+
+The four selects were a real weakness: `mii_select` comes from another clock, and `BUFGMUX` can glitch when its select changes at a bad moment (UG953). `gmii_phy_if` now uses `BUFGMUX_CTRL`, whose select may change at any time (UG472), and the four findings are gone (Vivado still reports CDC-13 on it: waived).
 
 `NO_CHECKRTL_MODELS=1 bash run-lint.sh checkrtl` runs without them.
 
@@ -45,7 +48,7 @@ wireguard-fpga `top`, 2026-12-03:
 A good model:
 
 - samples every pin with the clock that samples it in the real block, and only then uses it;
-- adds no synchronizer the block does not have: a crossing at its pins must stay a finding;
+- adds no synchronizer the block does not have: a crossing at its pins must stay a finding (the exception is a pin the vendor guarantees for any clock, as the select of `BUFGMUX_CTRL`);
 - crosses between its own clocks only from a flop, through two flops;
 - holds a clock enable in a latch that is open while the clock is low, not in a falling-edge flop;
 - leaves out everything that changes no clock and no reset, and says so in its header.

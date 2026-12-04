@@ -61,7 +61,7 @@ cd hw_build.openXC7
 make check-env check-sources    # NEXTPNR_XILINX_DIR = openXC7 prefix, or its bin on PATH
 make                            # -> build_artifacts.slang/top.bit (~8 min, 3 GB)
 ```
-The default `top.filelist` builds the real `dpe_switch`, which does not route on openXC7 yet (#68); for a bitstream today, select `dpe_switch.DUMMY.sv` (the ~8 min is DUMMY on v1.0.0). openXC7 needs the software built first for `imem.INIT.vh`. `FRONTEND=sv2v` converts with sv2v instead of `read_slang`; `TOOLCHAIN=old` is the legacy nextpnr-xilinx flow. nextpnr gets only the port lines of `top.xdc` (minus the `eN_txc` MII clocks, nextpnr#241) plus `top.openxc7.xdc`, nextpnr maps `BUFGMUX` itself (main, nextpnr#132), and `NEXTPNR_OPTS` (`--tmg-ripup --placer-heap-timingweight 30`) is what closes the Ethernet RX clocks; issues in the `3.build/README.md` openXC7 table.
+The default `top.filelist` builds the real `dpe_switch`, which does not route on openXC7 yet (#68); for a bitstream today, select `dpe_switch.DUMMY.sv` (the ~8 min is DUMMY on v1.0.0). openXC7 needs the software built first for `imem.INIT.vh`. `FRONTEND=sv2v` converts with sv2v instead of `read_slang`; `TOOLCHAIN=old` is the legacy nextpnr-xilinx flow. nextpnr gets only the port lines of `top.xdc` (minus the `eN_txc` MII clocks, nextpnr#241) plus `top.openxc7.xdc`, nextpnr maps `BUFGMUX_CTRL` itself (main, nextpnr#132), and `NEXTPNR_OPTS` (`--tmg-ripup --placer-heap-timingweight 30`) is what closes the Ethernet RX clocks; issues in the `3.build/README.md` openXC7 table.
 
 **Simulation** (`4.sim/`, Verilator-based, VProc co-sim):
 ```bash
