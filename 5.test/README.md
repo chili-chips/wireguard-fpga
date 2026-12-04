@@ -4,6 +4,97 @@ SPDX-FileCopyrightText: 2026 Chili.CHIPS*ba
 SPDX-License-Identifier: BSD-3-Clause
 -->
 
+## Bitfiles
+
+[`0.bitfiles`](0.bitfiles) holds the bitstreams for the board tests, firmware included, compressed (`BITSTREAM.GENERAL.COMPRESS`).
+
+| File | Commit | Built with | Timing | Newer in the RTL since |
+|---|---|---|---|---|
+| `wireguard-fpga.2026-12-03.d7a8033.bit` | `d7a8033` | Vivado 2026.2 | met, worst slack +0.025 ns | `BUFGMUX_CTRL` in the Ethernet TX clock (step 6), eduBOS5 as in openPCIE, UART FIFO in SRLs |
+
+Load it over JTAG, from `3.build/hw_build.Vivado`:
+
+```
+vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-03.d7a8033.bit
+```
+
+## Test Sequence
+
+From the simplest to the whole system: go on only when a step passes. Steps 1 to 4 and 6 need one board, step 5 two. Write the bitfile, the board and the result of each step into an issue.
+
+### 1. UART CLI
+
+Open the terminal at 115200 baud (`minicom -D /dev/ttyUSB0`), then load the bitfile.
+
+| Do | Pass |
+|---|---|
+| Load the bitfile | the banner with the version, then the prompt; LED1 on |
+| `help` | the list of commands, no character lost |
+| `test chacha20poly1305`, `test blake2s`, `test curve25519`, `test rng`, `test timer` | each passes |
+| `flash id` | a JEDEC ID |
+| `config network`, `save`, `reboot` | the banner says "Configuration: from the flash"; `show network` has the addresses |
+
+### 2. All four ports at 1 Gb/s, long pings
+
+This is also the test of the Ethernet RX timing: the RX flops sit in the I/O cells, and their input delay is constrained to 3.75 ns, where the PHY's datasheet allows 5.5 ns. Only the board can show that it holds.
+
+Give each port a subnet of its own with `config network`, for example 192.168.1.98, 192.168.2.98, 192.168.3.98 and 192.168.4.98, mask 255.255.255.0. Connect a PC to one port after the other, with an address in that subnet:
+
+```
+ethtool eth0 | grep Speed                           # 1000Mb/s
+sudo ping -i 0.01 -c 10000 -s 56   192.168.1.98     # short frames
+sudo ping -i 0.01 -c 10000 -s 1472 192.168.1.98     # the longest frames, 100 s
+```
+
+**Pass:** 0% packet loss on each port, with both sizes, cold and after 30 minutes. Then all four ports at once, if there are enough PCs. A loss on one port only points at that port's RX timing or cable: swap the cable first.
+
+### 3. Routing in the clear, at full rate
+
+The CPU answers the pings of step 2. Here the data plane forwards by itself. Host A on eth2 (192.168.10.2), host B on eth3 (192.168.20.2), each with its port as the gateway. Two entries with `config routes`, Encrypt 0: 192.168.10.0 to interface 2, 192.168.20.0 to interface 3.
+
+```
+ping 192.168.20.2               # from host A; the first one is lost to ARP
+iperf3 -s                       # on host B
+iperf3 -c 192.168.20.2 -t 60    # on host A; then with -R, and with --bidir
+```
+
+**Pass:** a steady rate near 940 Mb/s in each direction, and no reason in `show drops` that counts up during the run (`clear drops` before it). Then the same over eth1 and eth4.
+
+### 4. WireGuard with a Linux PC
+
+One board and a PC with `wireguard-tools`: the handshake, the keys and the data path against an independent implementation.
+
+1. `wg key` on the board, which prints its public key; `wg genkey` and `wg pubkey` on the PC.
+2. `wg peer add` on the board with the PC's public key, IP address and port; the board as the peer on the PC's `wg0`.
+3. `config routes`: the PC's tunnel address, Encrypt 1, the peer's number, interface 1.
+4. `wg initiate` on the board, then a ping from the PC to a board address through the tunnel.
+
+**Pass:** `wg show` on both sides has a handshake; the pings are answered, also after 5 minutes (a new session about every 2 minutes); then `iperf3` through the board to a host behind it, for 10 minutes, with no reason in `show drops` that counts up. Write the rate down.
+
+### 5. WireGuard between two boards
+
+The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable.
+
+**Pass:** host A pings host B; on the cable there are only WireGuard packets (UDP 51820) and ARP, nothing in the clear; `iperf3` between the hosts for 10 minutes.
+
+### 6. Link speed changes
+
+Needs a bitfile built from `9071918` or later: from there on the TX clock changes with `BUFGMUX_CTRL`, with no glitch. On the PC, with a ping to the port running:
+
+```
+sudo ethtool -s eth0 speed 100  duplex full autoneg on
+sudo ethtool -s eth0 speed 10   duplex full autoneg on
+sudo ethtool -s eth0 speed 1000 duplex full autoneg on
+```
+
+**Pass:** the ping goes on at each speed once the link is up again, 20 changes on each port, with no reload of the board.
+
+### 7. Overnight
+
+Steps 4 or 5 with `iperf3` for 12 hours, then pull and plug the cables and the power.
+
+**Pass:** no stop of the traffic, the CLI still answers, the saved configuration is back after power-up (from the flash: the bitfile has to be loaded again), and the tunnel comes up by itself.
+
 ## Lab Test and Validation Setup
 
 After connecting the Alinx AX7201 boards with cables according to the topology, the FPGA must programmed as described in

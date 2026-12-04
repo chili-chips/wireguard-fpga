@@ -10,8 +10,9 @@ open_hw_target
 # Get the first hardware device in the chain (adjust if multiple devices exist)
 set device [lindex [get_hw_devices] 0]
 
-# Set the property of the device to the desired bitfile
-set_property PROGRAM.FILE {wireguard.runs/impl_1/top.bit} $device
+# The bitfile: the last build, or the one given with -tclargs
+set bitfile [expr {$argc > 0 ? [lindex $argv 0] : "wireguard.runs/impl_1/top.bit"}]
+set_property PROGRAM.FILE $bitfile $device
 
 # Program the hardware device
 program_hw_devices $device

@@ -88,8 +88,9 @@ Thumbs.db
 tb.xml
 tb.stems
 
-# Bitstreams: build them, never commit them
+# Bitstreams: build them; only those for the board tests are committed
 *.bit
+!/5.test/0.bitfiles/*.bit
 
 # LintCrux: generated inputs of run-lintcrux.sh
 /3.build/lintcrux_build/generated/
