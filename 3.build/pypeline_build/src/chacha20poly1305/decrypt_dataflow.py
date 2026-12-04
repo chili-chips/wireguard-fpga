@@ -7,6 +7,8 @@
 """Decrypt dataflow, structured ports, buffering, and resource selection."""
 import wireguard_env
 
+import core_clock
+
 from pypeline import (
     MAIN, NamedTuple, Wire, array_to_uint_le, sim_output, sim_wave,
     sim_wave_enabled, uint1_t, uint8_t,
@@ -228,7 +230,7 @@ decrypt_dataflow_core = make_decrypt_dataflow_core(
 )
 
 
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def decrypt_dataflow():
     # Connect the core's forward and feedback halves explicitly at the port boundary.
     core = decrypt_dataflow_core(

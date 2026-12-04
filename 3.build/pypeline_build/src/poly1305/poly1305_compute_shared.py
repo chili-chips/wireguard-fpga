@@ -11,6 +11,8 @@ See poly1305_design.md#shared-versus-private-compute-units for wiring and handsh
 """
 import wireguard_env  # noqa: F401
 
+import core_clock
+
 from types import SimpleNamespace
 from pypeline import (
     MAIN, NamedTuple, Reg, Feedback, Wire, struct, hw_func, uint1_t, uint2_t,
@@ -181,7 +183,7 @@ encrypt_finish_out_if: Wire[finish_out_if_t]
 decrypt_finish_out_if: Wire[finish_out_if_t]
 
 
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def poly1305_init_shared():
     o = init_arbiter(
         init_in_if_t.fwd_t(encrypt_init_in_if.stream),
@@ -195,7 +197,7 @@ def poly1305_init_shared():
     decrypt_init_out_if.stream = o.decrypt_out_if.stream
 
 
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def poly1305_finish_shared():
     o = finish_arbiter(
         finish_in_if_t.fwd_t(encrypt_finish_in_if.stream),

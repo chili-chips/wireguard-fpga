@@ -298,6 +298,7 @@ module dpe_switch
   // the shared ChaCha20-Poly1305 core (AAD: none, today)
   chacha20poly1305_encrypt_decrypt_shared u_aead (
       .clk_80p0              (inp.clk),
+      .rst                   (inp.rst),
       .encrypt_key           (enc_key),
       .encrypt_nonce         (enc_nonce),
       .encrypt_aad           (256'd0),

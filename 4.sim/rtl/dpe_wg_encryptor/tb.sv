@@ -161,6 +161,7 @@ module tb;
 
    chacha20poly1305_encrypt u_core (
       .clk_80p0              (clk),
+      .rst                   (rst),
       .encrypt_key           (core_key),
       .encrypt_nonce         (core_nonce),
       .encrypt_aad           (256'd0),

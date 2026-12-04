@@ -13,7 +13,7 @@ See poly1305_design.md for multiplier choices and arithmetic bounds.
 import wireguard_env  # noqa: F401
 
 from pypeline import (
-    NamedTuple, Reg, struct, hw_func, uint8_t, uint64_t, make_uint_t,
+    NamedTuple, Reg, NO_RESET, struct, hw_func, uint8_t, uint64_t, make_uint_t,
     array_to_uint_le, make_type_from_bytes, register_operator,
 )
 from stream import make_stream_interface
@@ -400,10 +400,10 @@ def tile_dsp(a: uint17_t, b: uint17_t) -> uint34_t:
     all 64 tiles they become a single 2176-bit vector in the exported
     Verilog, and Vivado then leaves MREG unused (#67).
     """
-    a_r: Reg[uint17_t]
-    b_r: Reg[uint17_t]
-    m_r: Reg[uint34_t]
-    p_r: Reg[uint34_t]
+    a_r: Reg[uint17_t, NO_RESET]
+    b_r: Reg[uint17_t, NO_RESET]
+    m_r: Reg[uint34_t, NO_RESET]
+    p_r: Reg[uint34_t, NO_RESET]
     product: uint34_t = p_r
     p_r = m_r
     m_r = _tile_mult(a_r, b_r)

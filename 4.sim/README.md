@@ -484,7 +484,7 @@ make -f MakefileVProc.mk SIM=janushdl run
 
 Status with JanusHDL 0.21.0 (2026-11-23, default run `BUILD=DEFAULT`): the design elaborates as written, with a warning for `tdp_ram.sv`'s two `always_ff` writers of `mem` (IEEE 1800-2023 9.2.2.4; `--strict` makes it an error). The firmware boots and Node1's frame is sent. It is too slow to end the test: about 1 ms simulated in 20 min, on a loaded machine. Verilator ends the same test with `All frames received: test done` at 3.96 ms, in 107 s with its build. The list of 0.17.0 limits is in [#1](https://github.com/chili-chips/wireguard-fpga/issues/1); all are fixed in 0.21.0.
 
-Status with JanusHDL 0.26.0 (4-state; 2026-12-01, load not recorded): the co-simulation with the RTL CPU, `make SIM=janushdl sim` ([`Makefile`](Makefile)), ends with PASS in 1651 s (Verilator: 334 s with its build). The block benches pass too (2026-12-02, load average 5 to 7 of 16 threads, 36 to 38 GB of 48 GB available: [rtl/README.md](rtl/README.md#status)), but `dpe_switch`, which stalls: the shared core's decrypt `tready` is X from 6 ns, from the generated core's `feedback_vars` nets (not yet looked into).
+Status with JanusHDL 0.26.0 (4-state; 2026-12-01, load not recorded): the co-simulation with the RTL CPU, `make SIM=janushdl sim` ([`Makefile`](Makefile)), ends with PASS in 1651 s (Verilator: 334 s with its build). The block benches pass too (2026-12-02, load average 5 to 7 of 16 threads, 36 to 38 GB of 48 GB available: [rtl/README.md](rtl/README.md#status)), `dpe_switch` too since the crypto core has a reset (2026-12-04, JanusHDL 0.28.0).
 
 ## Debugging Code
 

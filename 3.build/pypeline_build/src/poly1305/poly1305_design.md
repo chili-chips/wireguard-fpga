@@ -1055,8 +1055,8 @@ The body is hand-pipelined, not an AUTO_PIPELINE
   the shared core (Vivado 2026.2, 2026-12-02). One `Reg` for all 64 tiles
   describes the same stages, but the Verilog export writes it as one 2176-bit
   vector, and then Vivado leaves MREG unused and about 2,080 registers in the
-  fabric. The core has no reset; the valid line starts empty through its
-  initial value.
+  fabric. The datapath registers have no [reset](../../README.md#reset); the
+  operation line does.
 - **No wide carry chain.** Tiles on diagonal `i+j` sit `17*(i+j)` bits up and
   are 34 bits wide, so tiles of every second diagonal never overlap and
   concatenate into one word. A 3:2 carry-save adder needs two LUTs per bit if

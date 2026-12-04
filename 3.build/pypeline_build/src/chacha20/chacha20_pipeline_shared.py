@@ -13,6 +13,8 @@ Pypeline port of ../pipelinec_build/src/chacha20/chacha20_pipeline_shared.c
 """
 import wireguard_env  # noqa: F401
 
+import core_clock
+
 from pypeline import (
     MAIN,
     NamedTuple,
@@ -93,7 +95,7 @@ decrypt_pipeline_out_if: Wire[axis512_if_t]
 
 
 # Round-robin request arbitration and result routing around one shared pipeline.
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def chacha20_pipeline_shared():
     pipeline_in_ready: Feedback[uint1_t]
     pipeline_out: Feedback[chacha_shared_pipeline_out_stream_if_t.stream_t]

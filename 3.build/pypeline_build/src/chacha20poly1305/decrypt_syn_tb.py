@@ -14,6 +14,8 @@ run instructions, or decrypt_tb.py for the native random-vector testbench.
 """
 import wireguard_env  # noqa: F401
 
+import core_clock
+
 from pypeline import (
     MAIN,
     Wire,
@@ -95,7 +97,7 @@ def announce():
 
 
 # Registers, counters and stream logic require a timed MAIN.
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def decrypt_syn_tb() -> aead_axis_if_t.fwd_t:
     # Test vectors
     key: uint8_t[CHACHA20_KEY_SIZE] = KEY

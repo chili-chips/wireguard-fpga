@@ -51,13 +51,13 @@ The rules are in [`sim.mk`](sim.mk): `output/sim.log` and `output/wave.fst` with
 
 ## Status
 
-JanusHDL 0.26.0 (4-state), run 2026-12-02 on the Ryzen 9 6900HX, WSL2, one bench at a time beside the lint (load average 5.4 to 6.5 of 16 threads, 38 GB of 48 GB available; the encryptor and the decryptor at load 3 to 7, 36 to 39 GB available): every bench passes but `dpe_switch`. Four bench fixes made it so, all right on any simulator: `pcapreader` gives its `valid`s a reset (an X `tvalid` made the DUT's `tready` X: the encryptor and decryptor locked), `dpe_pcapwriter` ties its unused Avalon side to 0, the `lkup_egress` bench plans its token buckets after reset (at time 0 it read `port_ip` and `port_mac` before their `assign`s ran), and `sim.mk` hands the `-G` parameters to JanusHDL (`-g`) and Icarus (`-P`), with `JHDL_MAX_MEMORY=8G` (the decryptor's `LOOPBACK=1` run takes 4.1 GB with its waves). Times dated 2026-12-01 are from that day (its load not recorded).
+JanusHDL 0.26.0 (4-state), run 2026-12-02 on the Ryzen 9 6900HX, WSL2, one bench at a time beside the lint (load average 5.4 to 6.5 of 16 threads, 38 GB of 48 GB available; the encryptor and the decryptor at load 3 to 7, 36 to 39 GB available): every bench passes but `dpe_switch`, which passes since the core has a reset (2026-12-04, table below). Four bench fixes made it so, all right on any simulator: `pcapreader` gives its `valid`s a reset (an X `tvalid` made the DUT's `tready` X: the encryptor and decryptor locked), `dpe_pcapwriter` ties its unused Avalon side to 0, the `lkup_egress` bench plans its token buckets after reset (at time 0 it read `port_ip` and `port_mac` before their `assign`s ran), and `sim.mk` hands the `-G` parameters to JanusHDL (`-g`) and Icarus (`-P`), with `JHDL_MAX_MEMORY=8G` (the decryptor's `LOOPBACK=1` run takes 4.1 GB with its waves). Times dated 2026-12-01 are from that day (its load not recorded).
 
 JanusHDL 0.21.0, run 2026-11-23 without `+define+SYNTHESIS`. "—": not tried. Times are the whole `make` (Verilator: with its build), several benches at once on one machine. JanusHDL elaborates and runs every bench; `dpe_switch`, `dpe_wg_encryptor` and `dpe_wg_decryptor`, which run whole frames through the ChaCha20-Poly1305 cores, wrote no output frame within the 20 minutes we gave them.
 
 | Bench | Verilator | Icarus | JanusHDL 0.21.0 | JanusHDL 0.26.0 |
 |---|---|---|---|---|
-| `dpe_switch` | PASS (390 s) | no: PeakRDL `csr_pkg.sv` uses unpacked structs | no result: no frame out in 20 min | no result: stalls (2026-12-01: the shared core's decrypt `tready` X from 6 ns, from the generated core's `feedback_vars` nets) |
+| `dpe_switch` | PASS (390 s) | no: PeakRDL `csr_pkg.sv` uses unpacked structs | no result: no frame out in 20 min | PASS with 0.28.0 (10 min 29 s, 2026-12-04, the core with its reset). Before, without a reset in the core, it stalled: the decrypt `tready` stayed X ([#109](https://github.com/chili-chips/wireguard-fpga/issues/109)) |
 | `dpe` | PASS (5 s) | no: `csr_pkg.sv` | PASS (5 s) | PASS (1 s) |
 | `dpe_mux` | PASS (5 s) | PASS | PASS (5 s) | PASS (<1 s) |
 | `dpe_demux` | PASS (11 s) | PASS | PASS (5 s) | PASS (<1 s) |

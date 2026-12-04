@@ -9,6 +9,7 @@
 module t (
     input  logic         clk_a,
     input  logic         clk_b,
+    input  logic         rst,
     input  logic [255:0] key,
     input  logic         ready,
     output logic [127:0] tdata
@@ -19,6 +20,7 @@ module t (
   always_ff @(posedge clk_b) ready_q <= ready;
   chacha20poly1305_encrypt_decrypt_shared u_aead (
       .clk_80p0              (clk_b),
+      .rst                   (rst),
       .encrypt_key           (key_q),
       .encrypt_m_axis_tready (ready_q),
       .encrypt_m_axis_tdata  (tdata)

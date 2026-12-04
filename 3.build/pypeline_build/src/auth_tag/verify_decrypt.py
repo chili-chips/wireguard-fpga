@@ -18,6 +18,7 @@ from pypeline import (
     struct,
     hw_func,
     Reg,
+    NO_RESET,
     Feedback,
     enum,
     uint1_t,
@@ -223,8 +224,8 @@ def poly1305_verify_decrypt(
     # Sample state before transitions.
     perf_taps.state("verify.fsm", state, POLY1305_VERIFY_STATE_NAMES)
 
-    auth_tag_reg: Reg[poly1305_auth_tag_uint_t]
-    calc_tag_reg: Reg[poly1305_auth_tag_uint_t]
+    auth_tag_reg: Reg[poly1305_auth_tag_uint_t, NO_RESET]
+    calc_tag_reg: Reg[poly1305_auth_tag_uint_t, NO_RESET]
     tags_match_reg: Reg[uint1_t]
 
     o.auth_tag_if.ready = 0

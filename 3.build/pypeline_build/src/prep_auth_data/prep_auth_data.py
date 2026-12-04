@@ -20,6 +20,7 @@ from pypeline import (
     enum,
     hw_func,
     Reg,
+    NO_RESET,
     uint1_t,
     uint8_t,
     uint16_t,
@@ -67,7 +68,7 @@ def prep_auth_data_fsm(
 ) -> prep_auth_data_fsm_t:
     o: prep_auth_data_fsm_t
     state: Reg[prep_auth_data_state_t]
-    aad_reg: Reg[uint8_t[AAD_MAX_LEN]]
+    aad_reg: Reg[uint8_t[AAD_MAX_LEN], NO_RESET]
     counter: Reg[uint16_t]
     # Sample the occupied state before transitions (simulation only).
     perf_taps.state("prep.fsm", state, PREP_AUTH_DATA_STATE_NAMES)
@@ -187,11 +188,11 @@ def prep_auth_data_wide(
     axis_if: aead_axis_if_t.fb_t,
 ) -> result_t:
     state: Reg[state_t]
-    aad_reg: Reg[uint8_t[AAD_MAX_LEN]]
+    aad_reg: Reg[uint8_t[AAD_MAX_LEN], NO_RESET]
     aad_length: Reg[uint8_t]
     ct_length: Reg[uint16_t]
     # Queue complete authentication blocks across AAD/ciphertext/length phases.
-    blocks: Reg[block_t[4]]
+    blocks: Reg[block_t[4], NO_RESET]
     count: Reg[count_t]
     o: result_t
     o.axis_if.stream = aead_stream_null()

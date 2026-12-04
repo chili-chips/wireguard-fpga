@@ -168,10 +168,11 @@ if MODE == "sharing":
         # Early requests stay continuously asserted to check alternating ties;
         # later absolute start times add lone requesters without withdrawing a
         # valid that is stalled. Payload changes only after an input handshake.
-        init_enc.valid = (sent[0] < REQUESTS) & ((sent[0] < 6) | (cycle >= sent[0] * 9))
-        init_dec.valid = (sent[1] < REQUESTS) & ((sent[1] < 6) | (cycle >= sent[1] * 13))
-        finish_enc.valid = (sent[2] < REQUESTS) & ((sent[2] < 6) | (cycle >= sent[2] * 11))
-        finish_dec.valid = (sent[3] < REQUESTS) & ((sent[3] < 6) | (cycle >= sent[3] * 7))
+        running: uint1_t = cycle > 0  # cycle 0 is the native simulation's reset pulse
+        init_enc.valid = running & (sent[0] < REQUESTS) & ((sent[0] < 6) | (cycle >= sent[0] * 9))
+        init_dec.valid = running & (sent[1] < REQUESTS) & ((sent[1] < 6) | (cycle >= sent[1] * 13))
+        finish_enc.valid = running & (sent[2] < REQUESTS) & ((sent[2] < 6) | (cycle >= sent[2] * 11))
+        finish_dec.valid = running & (sent[3] < REQUESTS) & ((sent[3] < 6) | (cycle >= sent[3] * 7))
         init_enc.data = r[sent[0] % REQUESTS]
         init_dec.data = r[REQUESTS + sent[1] % REQUESTS]
         enc_index: uint32_t = sent[2] % REQUESTS

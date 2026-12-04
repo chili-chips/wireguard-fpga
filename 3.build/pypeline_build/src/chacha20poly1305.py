@@ -11,6 +11,8 @@ The flat AXI-stream pins connect to the structured dataflow wires here. See
 """
 import wireguard_env
 
+import core_clock
+
 from pypeline import (
     MAIN,
     PART,
@@ -114,7 +116,7 @@ decrypt_m_verified: Output[uint1_t] if wireguard_env.DECRYPT else int
 if wireguard_env.ENCRYPT:
     import encrypt_dataflow
 
-    @MAIN(wireguard_env.TARGET_MHZ)
+    @MAIN(core_clock.CORE_CLOCK)
     @wires
     def chacha20poly1305_encrypt_io_wires():
         encrypt_dataflow.port_axis_in_if.stream = axis_stream_from_flat(
@@ -141,7 +143,7 @@ if wireguard_env.ENCRYPT:
 if wireguard_env.DECRYPT:
     import decrypt_dataflow
 
-    @MAIN(wireguard_env.TARGET_MHZ)
+    @MAIN(core_clock.CORE_CLOCK)
     @wires
     def chacha20poly1305_decrypt_io_wires():
         decrypt_dataflow.port_axis_in_if.stream = axis_stream_from_flat(

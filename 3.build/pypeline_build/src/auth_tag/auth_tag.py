@@ -13,12 +13,12 @@ import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
-    NamedTuple, struct, hw_func, Reg, Feedback, enum, uint1_t, uint8_t,
+    NamedTuple, struct, hw_func, Reg, NO_RESET, Feedback, enum, uint1_t, uint8_t,
     make_uint_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
 from stream import stream_perf_probe as perf_taps
 from aead_types import (
-    POLY1305_AUTH_TAG_SIZE, axis128_if_t, axis128_stream_null,
+    POLY1305_AUTH_TAG_SIZE, axis128_frag_t, axis128_if_t, axis128_stream_null,
     axis128_keep_count, axis128_keep_count_t, axis128_count_to_keep,
     poly1305_auth_tag_stream_if_t, poly1305_auth_tag_stream_null,
     aead_axis_if_t, aead_stream_null, aead_keep_count, aead_count_to_keep,
@@ -73,7 +73,7 @@ def append_auth_tag(
         1,
     )
     # Hold the final ciphertext beat and its valid-byte count, r in [1, 16].
-    held_data_reg: Reg[uint8_t[POLY1305_AUTH_TAG_SIZE]]
+    held_data_reg: Reg[uint8_t[POLY1305_AUTH_TAG_SIZE], NO_RESET]
     held_keep_count_reg: Reg[axis128_keep_count_t]
 
     o.axis_in_if.ready = 0
@@ -177,7 +177,7 @@ def append_auth_tag_wide(
 ) -> append_result_t:
     waiting: Reg[uint1_t]
     second: Reg[uint1_t]
-    held: Reg[uint8_t[32]]
+    held: Reg[uint8_t[32], NO_RESET]
     held_count: Reg[count_t]
     o: append_result_t
     o.axis_in_if.ready = 0
@@ -293,13 +293,13 @@ def strip_auth_tag_wide(
     axis_out_if: aead_axis_if_t.fb_t,
     auth_tag_out_if: poly1305_auth_tag_stream_if_t.fb_t,
 ) -> strip_result_t:
-    held: Reg[uint8_t[32]]
+    held: Reg[uint8_t[32], NO_RESET]
     held_valid: Reg[uint1_t]
     finishing: Reg[uint1_t]
-    tail: Reg[uint8_t[64]]
+    tail: Reg[uint8_t[64], NO_RESET]
     tail_count: Reg[count_t]
     tail_second: Reg[uint1_t]
-    tag: Reg[uint8_t[16]]
+    tag: Reg[uint8_t[16], NO_RESET]
     tag_valid: Reg[uint1_t]
     o: strip_result_t
     # Probes sample the registers before this cycle's transitions (simulation
@@ -438,28 +438,31 @@ def axis128_early_tlast(
 ) -> axis128_early_tlast_t:
     o: axis128_early_tlast_t
 
-    buffer_reg: Reg[axis128_if_t.stream_t]
+    buffer_reg: Reg[axis128_frag_t, NO_RESET]
+    buffer_valid: Reg[uint1_t]
 
     # A nonfinal buffered beat needs the following beat's last flag.
-    buffer_is_tlast: uint1_t = buffer_reg.valid & buffer_reg.data.eod[0]
+    buffer_is_tlast: uint1_t = buffer_valid & buffer_reg.eod[0]
     buff_to_out_connected: uint1_t = (
         buffer_is_tlast | stream_in_if.stream.valid
     )
     o.axis_out_if.stream = axis128_stream_null()
     o.next_axis_out_is_tlast = 0
     if buff_to_out_connected:
-        o.axis_out_if.stream = buffer_reg
+        o.axis_out_if.stream.data = buffer_reg
+        o.axis_out_if.stream.valid = buffer_valid
         o.next_axis_out_is_tlast = (
             stream_in_if.stream.valid & stream_in_if.stream.data.eod[0]
         )
 
     # A consumed beat frees the buffer for replacement in the same cycle.
     if o.axis_out_if.stream.valid & axis_out_if.ready:
-        buffer_reg.valid = 0
+        buffer_valid = 0
 
-    o.stream_in_if.ready = ~buffer_reg.valid
+    o.stream_in_if.ready = ~buffer_valid
     if stream_in_if.stream.valid & o.stream_in_if.ready:
-        buffer_reg = stream_in_if.stream
+        buffer_reg = stream_in_if.stream.data
+        buffer_valid = 1
 
     return o
 
@@ -480,7 +483,7 @@ def strip_auth_tag(
     o: strip_auth_tag_out_t
     early_out_ready: Feedback[uint1_t]
     # Save the penultimate beat's tag prefix to combine with the final beat.
-    prev_data_reg: Reg[uint8_t[POLY1305_AUTH_TAG_SIZE]]
+    prev_data_reg: Reg[uint8_t[POLY1305_AUTH_TAG_SIZE], NO_RESET]
 
     early_tlast = axis128_early_tlast(
         stream_in_if=axis_in_if, axis_out_if=axis128_if_t.fb_t(early_out_ready)

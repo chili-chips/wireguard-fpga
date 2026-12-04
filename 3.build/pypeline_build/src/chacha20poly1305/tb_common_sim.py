@@ -69,8 +69,9 @@ WATCHDOG_CYCLES = param(
 
 
 def input_paused(direction, cycle):
+    # Cycle 0 is the native simulation's reset pulse: the core takes nothing.
     offset = 0 if direction == "encrypt" else 9
-    return STRESS and (cycle + offset) % 37 < 6
+    return cycle == 0 or (STRESS and (cycle + offset) % 37 < 6)
 
 
 def output_ready(direction, cycle):

@@ -93,7 +93,7 @@ def _generate_packet(rng: random.Random, packet_idx: int) -> dict:
 def drive_in_word() -> aead_axis_if_t.stream_t:
     if common.PERF:
         _runner.prepare_input()
-        return _src.drive().stream
+        return _src.drive(_runner.meter.cycle == 0).stream  # cycle 0 resets the core
 
     if dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle():
         idx = dec_state["in_packet_idx"]

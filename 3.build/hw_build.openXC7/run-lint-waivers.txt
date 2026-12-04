@@ -109,6 +109,24 @@ reset 'u_dpe\.u_dpe_switch\.u_dec_out_reg\.g_skid\.m_axis_tdata_reg'
 #   with its tvalid
 reset 'u_dpe\.u_dpe_switch\.u_decryptor\.u_dpe_if_skid_buffer_output\.sbuff\.g_skid\.m_axis_tdata_reg'
 
+#   The crypto core's netlist (Reg[T, NO_RESET] in pypeline_build/src): data
+#   registers, each read only with a state or a valid bit that is reset. The
+#   names are the generated module paths; what varies between builds is open.
+#   Encrypt, the held last ciphertext block; decrypt, the tag's first bytes;
+#   both, the AAD block: each shifted by a byte count
+reset '[^']*\.append_func_[^']*_if_held_data_reg_[^']*'
+reset '[^']*\.stripping_func_[^']*_if_prev_data_reg_[^']*'
+reset '[^']*\.prep_func_[^']*_if_aad_reg_[^']*'
+#   decrypt, the beat axis128_early_tlast holds (its valid bit has the reset)
+reset '[^']*\.stripping_func_[^']*\.auth_tag_axis128_early_tlast_[^']*_if_o_axis_out_if_[^']*'
+#   the two tags that are compared, and the MAC's tag register
+reset '[^']*\.verify_decrypt_poly1305_verify_decrypt_[^']*_if_(auth|calc)_tag_reg_[^']*'
+reset '[^']*\.append_func_[^']*\.auth_tag_in_if\[stream\]\[data\]'
+#   Poly1305: the 133-bit sum, whose carry selects the reduced result
+reset '[^']*\.poly1305_mac_pipelined_body_pipeline_[^']*\.uint133_mod_prime_[^']*'
+#   the library FIFO's read data register (its pointers and valid bits have resets)
+reset '[^']*\.fifo_fwft_inst\.data_out_pipe_reg'
+
 # external_lib: a reset synchronizer's output resets the async FIFO reset
 # synchronizers (async) and the logic of its clock domain (sync), by design
 verilator ^%Warning-SYNCASYNCNET: 1\.hw/external_lib/(axis/sync_reset|ethernet/gmii_phy_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg)'$

@@ -17,7 +17,8 @@
 #              conflicting drivers, used-but-undriven wires, latches
 #   reset      Yosys netlist and run-lint-reset.py: a control flop or flag with
 #              no reset (data and address flops need none: waived by name);
-#              the tops, then eduBOS5 alone with RV32M and the counters
+#              the tops, then eduBOS5 alone with RV32M and the counters, then
+#              the netlist of the generated crypto core
 #   ram        Yosys memory_libmap (synth_xilinx's) and run-lint-ram.py: a
 #              memory mapped to block or LUT RAM with read-first or
 #              transparency logic built in fabric; the tops
@@ -413,6 +414,18 @@ run_reset() {
   [ $rc -eq 0 ] && [ -s reset.cpu.json ] || { failed reset "eduBOS5 alone: exit $rc, no netlist"; return; }
   "$PYTHON" "$HERE/run-lint-reset.py" reset.cpu.json >> reset.out 2>> reset.log ||
     { failed reset "eduBOS5 alone: netlist check failed"; return; }
+  # the generated cores, black boxes everywhere else, from their tracked netlist
+  local c
+  for c in $CORES; do
+    gunzip -c "$REPO/3.build/pypeline_build/soc/$c.v.gz" > $c.v &&
+    "$YOSYS" $YOSYS_ARGS -q -l reset.$c.log -p "read_verilog $c.v; hierarchy -check -top $c;         proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.$c.json" >/dev/null 2>&1
+    rc=$?
+    cat reset.$c.log >> reset.log
+    [ $rc -eq 0 ] && [ -s reset.$c.json ] || { failed reset "$c: exit $rc, no netlist"; return; }
+    "$PYTHON" "$HERE/run-lint-reset.py" reset.$c.json >> reset.out 2>> reset.log ||
+      { failed reset "$c: netlist check failed"; return; }
+    rm -f $c.v
+  done
   # paths relative to the work directory, as in the slang phase
   found reset < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' reset.out | sort -u)
 }

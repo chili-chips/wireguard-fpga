@@ -15,7 +15,7 @@ import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
-    NamedTuple, Reg, Feedback, struct, enum, hw_func,
+    NamedTuple, Reg, NO_RESET, Feedback, struct, enum, hw_func,
     uint1_t, uint4_t, uint5_t, uint8_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
 from ram import make_ram
@@ -60,11 +60,11 @@ def body_pipeline(a: uint130_t, b: uint130_t, c: uint130_t) -> uint130_t:
     value. tile_products holds the first three stages in its DSPs (input, M
     and P registers). Datapath registers take no reset.
     """
-    c_p: Reg[uint130_t]
-    partial_reg: Reg[partial6_t]
-    fold_reg: Reg[csa133_t]
-    folded_reg: Reg[uint133_t]
-    output_reg: Reg[uint130_t]
+    c_p: Reg[uint130_t, NO_RESET]
+    partial_reg: Reg[partial6_t, NO_RESET]
+    fold_reg: Reg[csa133_t, NO_RESET]
+    folded_reg: Reg[uint133_t, NO_RESET]
+    output_reg: Reg[uint130_t, NO_RESET]
     result: uint130_t = output_reg
     output_reg = uint133_mod_prime(folded_reg)
     folded_reg = fold_reg.sum + fold_reg.carry
@@ -121,10 +121,9 @@ class context_state_t:
 
 @struct
 class context_t(NamedTuple):
-    """One packet's state, next to its words in the operand memory."""
+    """One packet's state. Its r and s are registers of their own, its other
+    values words of the operand memory."""
     state: context_state_t
-    r: uint130_t
-    s: uint128_t
     next_lane: uint3_t  # the next block's; after the last block, the oldest
     full: uint1_t       # LANES blocks seen: every lane is written
 
@@ -173,11 +172,11 @@ def operation_stage(request: op_t, block: uint8_t[16], r: uint130_t[PACKET_CONTE
     # ops[DONE] is at the body's output register. The line shifts every clock,
     # so it starts empty and stays right. The block goes along to ops[2].
     ops: Reg[op_t[DONE + 1]]
-    blocks: Reg[block_t[3]]
-    a_reg: Reg[uint130_t]
-    b_reg: Reg[uint130_t]
+    blocks: Reg[block_t[3], NO_RESET]
+    a_reg: Reg[uint130_t, NO_RESET]
+    b_reg: Reg[uint130_t, NO_RESET]
     a_forward: Reg[uint1_t]
-    c_reg: Reg[uint130_t]
+    c_reg: Reg[uint130_t, NO_RESET]
     output: Feedback[uint130_t]
     done: done_t
     done.op = ops[DONE]
@@ -350,6 +349,8 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
         auth_tag_if: poly1305_auth_tag_stream_if_t.fb_t,
     ) -> mac_result_t:
         contexts: Reg[context_t[PACKET_CONTEXTS]]
+        r: Reg[uint130_t[PACKET_CONTEXTS], NO_RESET]
+        s: Reg[uint128_t[PACKET_CONTEXTS], NO_RESET]
         # The context each step works on: packets take them in turn.
         key_context: Reg[uint1_t]
         issue_context: Reg[uint1_t]
@@ -360,7 +361,7 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
         finish_count: Reg[uint5_t]
         tag_reserved: Reg[uint1_t]  # from z's operation until the tag is taken
         tag_valid: Reg[uint1_t]
-        tag: Reg[uint128_t]
+        tag: Reg[uint128_t, NO_RESET]
 
         # One operation per clock: Start's first, then Finish's, then a block.
         # Start never waits, so its counts are exact. A Finish operation that
@@ -405,10 +406,7 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
             op = finish
         if starting:
             op = start
-        keys: uint130_t[PACKET_CONTEXTS]
-        for k in range(PACKET_CONTEXTS):
-            keys[k] = contexts[k].r
-        done = operation_stage(op, data_in_if.stream.data.frag.data, keys)
+        done = operation_stage(op, data_in_if.stream.data.frag.data, r)
 
         perf_taps.state("poly1305.prologue.fsm", start_active, START_STATE_NAMES)
         perf_taps.state("poly1305.epilogue.fsm", finish_active, FINISH_STATE_NAMES)
@@ -427,7 +425,7 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
         if tag_done:
             sim_assert(~tag_valid, "Poly1305 tag overwritten")
             low: uint128_t = done.data
-            tag = low + contexts[tag_context].s
+            tag = low + s[tag_context]
             tag_valid = 1
             contexts[tag_context].state = context_state_t.EMPTY
             tag_context = ~tag_context
@@ -461,8 +459,8 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
                 r_bytes.bytes[j] = key_bytes[j]
                 s_bytes[j] = key_bytes[j + 16]
             r_bytes = clamp(r_bytes)
-            contexts[key_context].r = array_to_uint_le(r_bytes.bytes)
-            contexts[key_context].s = array_to_uint_le(s_bytes)
+            r[key_context] = array_to_uint_le(r_bytes.bytes)
+            s[key_context] = array_to_uint_le(s_bytes)
             contexts[key_context].next_lane = 0
             contexts[key_context].full = 0
             contexts[key_context].state = context_state_t.STREAM_BODY

@@ -7,6 +7,8 @@
 """Encrypt dataflow, structured ports, buffering, and resource selection."""
 import wireguard_env
 
+import core_clock
+
 from pypeline import (
     MAIN, NamedTuple, Wire, array_to_uint_le, sim_output, sim_wave,
     sim_wave_enabled, uint8_t,
@@ -171,7 +173,7 @@ encrypt_dataflow_core = make_encrypt_dataflow_core(
 )
 
 
-@MAIN(wireguard_env.TARGET_MHZ)
+@MAIN(core_clock.CORE_CLOCK, reset_registers="all")
 def encrypt_dataflow():
     # Connect the core's forward and feedback halves explicitly at the port boundary.
     core = encrypt_dataflow_core(

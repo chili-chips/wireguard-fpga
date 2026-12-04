@@ -100,6 +100,7 @@ module tb
 
     chacha20poly1305_encrypt u_enc_core (
         .clk_80p0              (clk),
+        .rst                   (rst),
         .encrypt_key           (enc_key),
         .encrypt_nonce         (enc_nonce),
         .encrypt_aad           (256'd0),
@@ -198,6 +199,7 @@ module tb
 
   chacha20poly1305_decrypt u_core (
       .clk_80p0              (clk),
+      .rst                   (rst),
       .decrypt_key           (core_key),
       .decrypt_nonce         (core_nonce),
       .decrypt_aad           (256'd0),

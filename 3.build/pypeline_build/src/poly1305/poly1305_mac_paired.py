@@ -14,7 +14,7 @@ import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
-    AUTO_PIPELINE, NamedTuple, Reg, Feedback, struct, enum, hw_func,
+    AUTO_PIPELINE, NamedTuple, Reg, NO_RESET, Feedback, struct, enum, hw_func,
     uint1_t, uint8_t, make_uint_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
 from stream import make_stream_t, make_stream_interface
@@ -209,7 +209,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         prepared_if: prepared_if_t.fb_t,
     ) -> init_stage_result_t:
         state: Reg[init_state_t]
-        r: Reg[uint130_t]
+        r: Reg[uint130_t, NO_RESET]
         descriptor: Reg[prepared_t]
         next_context: Reg[uint1_t]
         result: Feedback[init_unit.return_t]
@@ -476,7 +476,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         state: Reg[finish_state_t]
         owner_context: Reg[uint1_t]
         tag_context: Reg[uint1_t]
-        tag: Reg[uint128_t]
+        tag: Reg[uint128_t, NO_RESET]
         result: Feedback[finish_unit.return_t]
         o: finish_stage_result_t
         o.completed_if.ready = (state == finish_state_t.IDLE) & result.stream_in_if.ready
