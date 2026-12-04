@@ -186,9 +186,8 @@ package edubos5_pkg;
 endpackage : edubos5_pkg
 
 // -----------------------------------------------------------------------------
-// Project:     WireGuard-FPGA
-// Description: NLnet-funded open-source implementation
-// Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
+// Project:     openPCIE
+// Description: NLnet-sponsored open-source implementation
 // Version:     1.0
 // Date:        Aug 30, 2022
 // -----------------------------------------------------------------------------

@@ -5,19 +5,16 @@
 //==========================================================================
 // eduBOS5 ALU: RV32I (ADD, SUB, COMPARISONS, SHIFTS)
 // 1 cycle to output - outputs are flopped
-// GOWIN_FAST_OP uses Gowin ALU54 DSP for timing closure
 //==========================================================================
 module edubos5_alu
   import edubos5_pkg::*;
 #(
-    parameter bit GOWIN_FAST_OP = 1'b1,
     // 1: the shift is computed before its register, like add/sub (3-stage
     // pipeline: its inputs have 2 cycles). 0: after it, from registered inputs
     parameter bit SHIFT_PRE_REG = 1'b0
 ) (
     input  logic              clk,
     input  logic              arst_n,          // resets funct3_alu_reg (the result select)
-    input  logic              reset,           // DSP reset, GOWIN_FAST_OP only
     input  logic              ce,              // load enable for all ALU registers
 
     input  cpu_data_t         aluin_1,
@@ -83,45 +80,12 @@ module edubos5_alu
   logic [31:0] alu_plus_reg;
   logic [32:0] alu_minus_reg;
 
-  if (GOWIN_FAST_OP) begin : g_dsp
-    // DSP ALU54 module for fast addition/substraction (108 MHz Fmax target)
-    logic [32:0] alu_dsp_plus, alu_dsp_minus;
-    logic [54:0] NC_caso_plus, NC_caso_minus;  // ALU54 cascade out, unused
-
-    Gowin_ALU54plus u_alu54_plus_dsp (
-        .clk   (clk),           //i
-        .ce    (ce),            //i
-        .reset (reset),         //i
-        .a     (aluin_1),       //i
-        .b     (aluin_2),       //i
-        .dout  (alu_dsp_plus),  //o
-        .caso  (NC_caso_plus)   //o
-    );
-
-    Gowin_ALU54minus u_alu54_minus_dsp (
-        .clk   (clk),            //i
-        .ce    (ce),             //i
-        .reset (reset),          //i
-        .a     (aluin_1),        //i
-        .b     (aluin_2),        //i
-        .dout  (alu_dsp_minus),  //o
-        .caso  (NC_caso_minus)   //o
-    );
-
-    assign alu_plus_reg  = alu_dsp_plus[31:0];
-    assign alu_minus_reg = alu_dsp_minus;
-  end : g_dsp
-  else begin : g_lut
-    logic  NC_reset;  // no DSP to reset
-    assign NC_reset = reset;
-
-    always_ff @(posedge clk) begin : _alu_add_sub
-      if (ce) begin
-        alu_plus_reg  <= aluin_1 + aluin_2;
-        alu_minus_reg <= {1'b0, aluin_1} + {1'b1, ~aluin_2} + 33'd1;
-      end
-    end : _alu_add_sub
-  end : g_lut
+  always_ff @(posedge clk) begin : _alu_add_sub
+    if (ce) begin
+      alu_plus_reg  <= aluin_1 + aluin_2;
+      alu_minus_reg <= {1'b0, aluin_1} + {1'b1, ~aluin_2} + 33'd1;
+    end
+  end : _alu_add_sub
 
   //---------------------------------------------------------------
   // Barrel roll: SLL flips its input and its output, so one right shifter
@@ -199,9 +163,8 @@ module edubos5_alu
 endmodule : edubos5_alu
 
 // -----------------------------------------------------------------------------
-// Project:     WireGuard-FPGA
-// Description: NLnet-funded open-source implementation
-// Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
+// Project:     openPCIE
+// Description: NLnet-sponsored open-source implementation
 // Version:     1.0
 // Date:        May 7, 2024
 // -----------------------------------------------------------------------------

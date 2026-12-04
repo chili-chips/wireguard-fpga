@@ -164,7 +164,10 @@ module soc_cpu
       .dmem_wdat   (dmem_wdat),
       .dmem_rdat   (dmem_rdat),
       .dmem_rdy    (dmem_rdy),
-      .dmem_vld    (dmem_vld)
+      .dmem_vld    (dmem_vld),
+
+      .halt   (1'b0),          // never requested: a program reload holds the CPU in reset
+      .halted (  /*LINT:OK*/)  // halt is never requested
   );
 
   //----------------------------------------------------
