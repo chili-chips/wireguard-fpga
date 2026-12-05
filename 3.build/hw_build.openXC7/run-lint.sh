@@ -499,11 +499,14 @@ run_iob() {
 #                   the plugin's default list has: it has a model
 #   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
 #                   accept a single marked flop with no second stage
-# The rules are those on clocks and resets. Not rstmix: opt_dff makes a
+#   -sdc            top.xdc, the reference for rule sdc: every clock of the
+#                   design declared, every declared clock on a real object, and
+#                   every crossing between two clocks declared asynchronous
+# The rules are those on clocks and resets, and sdc. Not rstmix: opt_dff makes a
 # synchronous reset pin of any select that picks a constant, of either level.
 # Widths, unused signals, latches and loops are the business of the verilator
 # and yosys phases
-CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath"
+CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath sdc"
 run_checkrtl() {
   have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
   [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
@@ -533,6 +536,7 @@ run_checkrtl() {
       --top top -I $INC bb.sv $(top_sv top); $models hierarchy -check -top top; \
       proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
       checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
+      -sdc 1.hw/constraints/top.xdc \
       -max-violations 0 -json checkrtl.json" >/dev/null 2>&1
   rc=$?
   [ $rc -eq 0 ] && grep -q '^==== end of checkrtl report' checkrtl.log && [ -s checkrtl.json ] ||

@@ -17,6 +17,8 @@
 #
 # Output: one line per finding,
 #   "<file>:<line>: '<signal> [<bits>]' <rule>/<kind>: <text>"
+#   ("constraints:0" and the constraint's object for a finding of rule sdc
+#   that names no design source)
 # Exit status 1 when the report cannot stand for a check: fewer than two
 # clock domains found.
 
@@ -70,7 +72,11 @@ def main(report, netlist):
     if (f['rule'], f['kind']) == ('cdc', 'sync_enable') and no_enable(f, names, q):
       dropped += 1
       continue
-    print("%s: '%s' %s/%s: %s" % (f['src'].split('|')[0].rsplit('.', 1)[0], f['range'],
+    # a finding on a constraint (rule sdc) can name no design source: the
+    # constraint's object instead
+    src = f.get('src') or 'constraints:0'
+    print("%s: '%s' %s/%s: %s" % (src.split('|')[0].rsplit('.', 1)[0],
+                                  f.get('range') or f.get('object', ''),
                                   f['rule'], f['kind'], f['text']))
   print('%d sync_enable finding(s) on flops with no enable dropped' % dropped, file=sys.stderr)
   return 0
