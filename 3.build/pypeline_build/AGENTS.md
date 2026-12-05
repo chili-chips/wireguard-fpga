@@ -206,7 +206,9 @@ Full documents:
   Mpacket/s. Faster init and finalization is the lever for small packets.
 - **ChaCha20:** one 512-bit block pipeline shared by both directions, with
   per-block round-robin arbitration (decrypt first). It serves 30.8 B/clock at
-  1920 bytes, so it is not a bottleneck.
+  1920 bytes, so it is not a bottleneck. At 128 bits it has half of the rounds,
+  and each block goes through them
+  [twice](src/chacha20/chacha20_design.md#two-passes-128-bits).
 - **Next steps the write-up lists:** waveform output for native sim, random
   backpressure (partly covered since by `-D TB_STRESS=1`), coverage-driven
   stimulus, and manually set pipeline depths.
@@ -318,8 +320,9 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   its last observation, not its best, and stops at "more states cannot help".
   **Rebuilt 2026-12-04** (PipelineC `8a7be595`, the 128-bit MAC on one pipeline,
   with `rst`): both meet 80 MHz in PipelineC's synthesis (95.2 MHz, ChaCha20 in 19
-  stages), and `latency_hints/` holds their profiles. The encryptor had to
-  start from the decryptor's: its 2026.1 hint starts ChaCha20 at 57 stages.
+  stages). **Rebuilt again 2026-12-04** with ChaCha20 in two passes (#112):
+  112.4 MHz in synthesis, 7 min each. There is no AUTO_PIPELINE left at 128 bits,
+  so nothing is swept and no hints are kept.
 - **The shared core (2026-11-24).** The two standalone cores do not fit
   beside the SoC (about 134%, #40), so `dpe_switch.sv` uses one
   `./build.py --shared --soc --verilog` core for both directions
@@ -336,6 +339,20 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   LUT (44%), 40.7k FF, 129 DSP48, 77.5 BRAM, every constraint met. The worst
   path on the 80 MHz clock has 0.540 ns to spare (the UART), in the core 0.725 ns
   (ChaCha20's pipeline), in the MACs 1.8 ns.
+  Rebuilt 2026-12-04 with ChaCha20 in two passes
+  ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112), 8 min): the
+  core alone, placed and routed, WNS +1.828 ns, 27.6k LUT, 15.4k FF, 128 DSP48,
+  18.5 BRAM. The routed SoC (Vivado 2026.2, 15 min), every constraint met:
+
+  | | LUT | FF | RAMB36 + RAMB18 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | ChaCha20 block pipeline | 18,089 → 9,154 | 12,673 → 5,547 | 8 + 1 | 0 |
+  | The core | 35,494 → 26,468 | 21,878 → 14,747 | 16 + 5 | 128 |
+  | The SoC | 59,019 (44%) → 50,043 (37%) | 40,699 → 33,568 | 74 + 7 | 129 |
+
+  The worst path on the 80 MHz clock has 0.130 ns to spare: the reset net, one
+  flop with 8,866 loads, 11.4 ns of wire and no logic. The worst path with logic
+  has 0.851 ns (the CPU), in ChaCha20's pipeline 2.1 ns.
   `top.filelist` now selects the real switch; the standalone netlists stay
   for the encryptor and decryptor block benches.
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
@@ -355,7 +372,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   `build.py --enc` and `--dec` pass. No workaround is left in this tree: no
   waiver, no patch, and `pypelinec` runs on Python 3.14 as on CI's 3.12. The
   2026-11 SoC builds above used `97097a87` and `4e7a7ced`.
-- **Fast rebuild, proposed for `build.py`:** with a warm synthesis cache and
+- **Fast rebuild, proposed for `build.py`** (256 bits; the `--soc` builds take 7 to
+  8 min since 2026-12-04): with a warm synthesis cache and
   the tracked `latency_hints/` profile, `pypelinec ... --syn_cache <shared
   store> --latency_hints <profile>.json --no_sweep` rebuilt the `--enc --soc`
   Verilog in 14 min with no Vivado run, byte-identical to the 2.5 h build

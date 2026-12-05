@@ -24,7 +24,9 @@ packet FSM that feeds it, and the sharing between the two directions.
 ## Block function
 
 `chacha20_loop_body` in [chacha20.py](chacha20.py) turns one 64-byte block of
-input into one 64-byte block of output:
+input into one 64-byte block of output. This is the one-pass form, with all 20
+rounds unrolled, that the 256-bit profile uses. The 128-bit profile does the
+same arithmetic in [two passes](#two-passes-128-bits):
 
 ```mermaid
 flowchart LR
@@ -66,6 +68,24 @@ end-of-data flag (`eod`) pass straight from `inputs.axis_in` to the output.
 
 ## Block pipeline
 
+`make_block_pipeline` in [chacha20.py](chacha20.py) builds the block pipeline
+with the number of passes of the profile, `CHACHA20_PASSES`
+([parameters](../../README.md#design-parameters)):
+
+| | One pass | Two passes |
+| --- | --- | --- |
+| Profile | 256 bits | 128 bits, `--soc` among them |
+| Rounds built | 20 | 10 |
+| Blocks per clock | 1 | 1/2 |
+| Needed for the data, both directions at full rate | 1 | 1/2 |
+| Stages | PipelineC's choice (AUTO_PIPELINE) | 10, a register after each round |
+| Accepted block to result | 23 clocks (19 stages) | 23 clocks |
+| Blocks in flight | at most 24 | at most 17 |
+
+Both have the same valid/ready ports and keep the order of the blocks.
+
+### One pass (256 bits)
+
 `make_stream_auto_pipeline(chacha_shared_pipeline)` in
 [chacha20_pipeline_shared.py](chacha20_pipeline_shared.py) wraps that function
 (plus a direction bit, described [below](#sharing-between-encrypt-and-decrypt))
@@ -101,6 +121,61 @@ limit of `L+5` and launches an input word (`no_handshake_in.valid`) only while
 a credit is free; `fifo_func` holds the results until the consumer is ready.
 That is enough to accept one 64-byte block per clock while the consumer keeps
 up, and several packets, from both directions, can be in flight at once.
+
+### Two passes (128 bits)
+
+`make_two_pass_pipeline` builds half of the rounds and sends each block through
+them twice ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112)):
+
+```mermaid
+flowchart LR
+    in["block<br>data, keep, key, nonce, counter"] --> init["initial state<br>register"]
+    in --> ram["delay line<br>RAM, 32 x 962 bits"]
+    init --> mux(("mux"))
+    mux --> rounds["10 rounds<br>a register after each"]
+    rounds -->|"first pass: again"| mux
+    rounds -->|"second pass: result"| add["+ initial state<br>XOR data, keep"]
+    ram --> add
+    add --> fifo["result FIFO<br>16 words"]
+    fifo --> out["result"]
+```
+
+- **The time tells the place.** The stages never stall. A block accepted in
+  clock `t` starts its first pass in `t+1`, its second in `t+11`, and its result
+  goes to the FIFO in `t+21`. So the results keep the order of the blocks, and
+  no tag, address or scheduler is needed.
+- **A second pass goes first.** `ready` is a register. It is low in the one
+  clock before a second pass starts, so a new block never meets one. Nothing can
+  block a second pass, so there is no deadlock. Under full load the pipeline takes
+  10 blocks in 10 clocks, then none for 10. The longest wait is 10 clocks for one
+  direction alone, 11 when both send.
+- **The block waits in a delay line.** The last step needs the initial state
+  again, and the data to XOR. They wait in a distributed RAM, written every clock
+  and read 21 words behind. It takes 642 LUTs; a shift register takes 962.
+- **The mux is cheap.** It takes 188 LUTs for 512 bits: the first round's adders
+  and XORs absorb the rest, and four words of an initial state are constants.
+- **The capacity is the limit of the core alone.** Both directions at full rate
+  take every slot for the data, and the key blocks come on top. With 1420-byte
+  packets back to back, the core alone does 8.8 Gb/s encrypt and 7.9 Gb/s
+  decrypt at once (104 and 115 clocks per packet, `measure.py --shared --soc`,
+  2026-12-04). 4x 1GbE needs 4 Gb/s each way, and the
+  [DPE](../../README.md#throughput-in-the-soc) gives the core less.
+- **Credits.** At most 17 blocks are in flight, so all results fit into the
+  FIFO (16 words and its output register) when the receivers stall.
+- **Reset.** The valid bits, the counters and the FIFO reset. The states and the
+  delay line hold only data and do not.
+
+The stages are written out, not left to AUTO_PIPELINE. One round per stage fits
+the 12.5 ns clock, so there is no depth to search for, and the data registers go
+without a reset.
+
+`chacha20_pipeline_shared` alone, placed and routed at 80 MHz (`xc7a200t-2`,
+Vivado 2026.2, 2026-12-04):
+
+| | LUT | FF | RAMB36 + RAMB18 | Slack |
+| --- | ---: | ---: | ---: | ---: |
+| One pass, 19 stages | 19,325 | 13,359 | 8 + 1 | 0.46 ns |
+| Two passes | 10,877 | 5,634 | 8 + 1 | 1.98 ns |
 
 ## Packet streams and the Poly1305 key
 
@@ -243,7 +318,8 @@ private `pipeline_func` at each call site instead. The dataflow interface is
 the same either way; the sharing options are in the README's
 [parameter table](../../README.md#design-parameters).
 
-Sharing gives both directions the combined capacity of one block per clock.
+Sharing gives both directions the combined capacity of one block per clock, or
+one per two clocks with [two passes](#two-passes-128-bits).
 Key blocks, partial blocks, and downstream stalls consume some of that capacity,
 so it is not an end-to-end payload throughput guarantee. See the README's
 [bottleneck analysis](../../README.md#finding-a-bottleneck) for measurements.
@@ -252,12 +328,26 @@ so it is not an end-to-end payload throughput guarantee. See the README's
 
 | Source | Responsibility |
 | --- | --- |
-| [chacha20.py](chacha20.py) | [Block function](#block-function), [packet FSM](#packet-streams-and-the-poly1305-key), width conversion, and private pipeline wiring. |
+| [chacha20.py](chacha20.py) | [Block function](#block-function), [block pipeline](#block-pipeline) with one or two passes, [packet FSM](#packet-streams-and-the-poly1305-key), width conversion, and private pipeline wiring. |
 | [chacha20_pipeline_shared.py](chacha20_pipeline_shared.py) | [Shared pipeline](#sharing-between-encrypt-and-decrypt), arbitration, direction routing, and wire adapters. |
+| [block_pipeline_tb.py](block_pipeline_tb.py) | Native testbench of the shared block pipeline. |
 | [encrypt_dataflow.py](../chacha20poly1305/encrypt_dataflow.py), [decrypt_dataflow.py](../chacha20poly1305/decrypt_dataflow.py) | Select private or shared definitions for each dataflow. |
 | [aead_types.py](../aead_types.py) | Stream types and downstream FIFO sizing from the selected pipeline's latency and credits. |
+
+## Verification
 
 ChaCha20 is checked by the full AEAD testbenches against independent reference
 results; use the README's [simulation workflow](../../README.md#simulation).
 [Functional coverage](../../README.md#functional-coverage) records whether each
 packet's last block is partial or whole (`cover.chacha.last_*`).
+
+[block_pipeline_tb.py](block_pipeline_tb.py) checks the shared block pipeline
+alone, with one or two passes. Every block has its own key, nonce, counter, data
+and length; the first ones are the vectors of RFC 8439. It covers both directions
+at once, full rate, gaps, stalls of one direction and resets with blocks in both
+passes. It also checks the order, the rate and the latency (3 to 5 minutes):
+
+```bash
+pypelinec src/chacha20/block_pipeline_tb.py --sim --comb --run all \
+  --out_dir generated-files/block-pipeline-tb -D DATA_BITWIDTH=128 -D TARGET_MHZ=80
+```

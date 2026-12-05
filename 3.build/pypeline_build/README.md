@@ -13,9 +13,10 @@ datapath**, one shared ChaCha20 pipeline, and a private pipelined Poly1305 MAC
 per direction. Poly1305 processes two 16-byte blocks per beat using
 [paired, interleaved accumulators](src/poly1305/poly1305_design.md#breaking-the-serial-chain), and experimental Pypeline HDL
 [AUTO_FSM based initialization/finalization state machines](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp).
-The SoC uses the 128-bit profile (`--soc`): one block per beat, and one
+The SoC uses the 128-bit profile (`--soc`): one block per beat, one
 [hand-made pipeline](src/poly1305/poly1305_design.md#128-bit-controller-and-feedback)
-per direction for the whole MAC.
+per direction for the whole MAC, and half of ChaCha20's rounds, which each block
+goes through [twice](src/chacha20/chacha20_design.md#two-passes-128-bits).
 Current throughput targets use 1420- and 1920-byte payloads. For smaller
 packets, the FSM latency caps could be derived from the required throughput
 at a chosen payload size.
@@ -216,11 +217,14 @@ state machines, counters. Beats offered while `rst` is high are lost, whatever
 - A register that holds only data, a key or a product is `Reg[T, NO_RESET]`:
   the DSP, accumulator, key and tag registers.
 - Pypeline has no way to leave out the data stages of an `AUTO_PIPELINE` or of
-  a library buffer, so ChaCha20's pipeline resets too. The whole reset costs
-  692 LUTs (1.9%) and 1,119 flops (5%) of the shared `--soc` core and no
-  timing: 36,218 LUT, 21,423 FF, slack 0.37 ns without it; 36,910 LUT,
-  22,542 FF, slack 0.60 ns with it (the core alone, placed and routed at 80 MHz
-  on `xc7a200t-2`, Vivado 2026.2, 2026-12-04).
+  a library buffer. So the 256-bit profile's ChaCha20 pipeline resets too; the
+  128-bit one is [written out](src/chacha20/chacha20_design.md#two-passes-128-bits),
+  without a reset on its data.
+- The whole reset cost 692 LUTs (1.9%) and 1,119 flops (5%) of the shared `--soc`
+  core and no timing: 36,218 LUT, 21,423 FF, slack 0.37 ns without it; 36,910
+  LUT, 22,542 FF, slack 0.60 ns with it (the core alone, placed and routed at
+  80 MHz on `xc7a200t-2`, Vivado 2026.2, 2026-12-04, with ChaCha20 still in one
+  AUTO_PIPELINE).
 - The `reset` phase of `run-lint.sh` reads the core's netlist too and reports a
   control register without a reset.
 - Native simulation pulses `rst` in cycle 0, so the testbenches send nothing in
@@ -243,9 +247,10 @@ state machines, counters. Beats offered while `rst` is high are lost, whatever
 | [src/chacha20poly1305.py](src/chacha20poly1305.py) | Hardware top and flat external I/O. |
 | [src/chacha20poly1305_tb.py](src/chacha20poly1305_tb.py) | Native testbench top for random/stress checks and performance measurement. |
 | [src/chacha20poly1305_syn_tb.py](src/chacha20poly1305_syn_tb.py) | Fixed-vector testbench top. |
+| [src/chacha20/block_pipeline_tb.py](src/chacha20/block_pipeline_tb.py) | Native testbench of ChaCha20's [block pipeline](src/chacha20/chacha20_design.md#verification), with the RFC 8439 vectors. |
 | [src/poly1305/mac_components_tb.py](src/poly1305/mac_components_tb.py), [src/poly1305/paired_path_tb.py](src/poly1305/paired_path_tb.py) | Poly1305 component and paired-path testbenches; the MAC mode also runs the RFC 8439 vectors of [rfc8439_mac_vectors.py](src/poly1305/rfc8439_mac_vectors.py). |
 | [soc/](soc/) | The SoC's gzip'd Verilog: the shared core `top.filelist` uses, and the standalone encrypt and decrypt cores for the block benches. |
-| [latency_hints/](latency_hints/) | Kept pipeline depths (`latency_profile.json`) per profile, for `--latency-hints`. |
+| [latency_hints/](latency_hints/) | Kept pipeline depths (`latency_profile.json`) of the 256-bit profile, for `--latency-hints`. The 128-bit profile has no depth to search for. |
 | [pipelinec.ref](pipelinec.ref) | Oldest PipelineC commit this design works with. |
 | `generated-files/` | Ignored local build outputs, synthesis cache, and measurements. |
 
@@ -305,6 +310,7 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | `--poly1305-compute` | `POLY1305_COMPUTE_IMPL` | 256 bits only: `fsm` (default), `mcp`; selects initialization/finalization ([architecture comparison](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp)). MCP automatically shares both resources unless sharing is explicitly selected. |
 | `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | 256 bits only: initialization/finalization FSM latency caps; defaults `44` / `45`. The 128-bit profile keeps `64` / `64` in its name without effect. |
 | `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other profiles default to `85` when sharing both resources, otherwise `30`. |
+| `-D CHACHA20_PASSES=N` (`build.py` only) | `CHACHA20_PASSES` | Times a block goes through ChaCha20's rounds: `1` (256 bits: 20 rounds, a block per clock) or `2` (128 bits: 10 rounds, a block per two clocks). Default: by width ([block pipeline](src/chacha20/chacha20_design.md#block-pipeline)). |
 | `--soc` | `DATA_BITWIDTH`, `TARGET_MHZ` | SoC profile: `--data-bitwidth 128 --target-mhz 80`, the DPE stream width and clock. A different explicit value for either is an error. |
 
 Thanks to **FPGA-House-AG** for the
@@ -405,6 +411,7 @@ Testbench parameters (`-D NAME=VALUE`; none change the hardware):
 | `TB_SEED` | `8439` | Seed of the random lengths and payloads. |
 | `TB_PACKETS` | `0` | Packets per direction; `0` keeps the mode's count (12, 20 with stress, the plan's with closure). Decrypt adds one tampered packet. |
 | `TB_CLOSURE` | `0` | Replace the random lengths with the coverage-closing plan of [func_coverage_goals.py](src/chacha20poly1305/func_coverage_goals.py). |
+| `TB_PACKET_PARAMS` | `0` | Every packet has its own random key, nonce, AAD and AAD length. A direction sends the next packet when the last one has left the core. |
 | `TB_WATCHDOG_CYCLES` | `2000` | Fail a direction that accepts no beat for this many cycles with packets pending. |
 | `TB_COVERAGE_JSON` | none | Write the run's raw coverage facts and turn the probe taps on; `measure.py --coverage` sets it. |
 
@@ -641,22 +648,25 @@ The core alone streams one 128-bit beat per clock: at 80 MHz, 4 Gb/s of
 because each packet waits for its tag and the next one waits for it.
 
 Measured 2026-12-04 on the real `dpe_switch` (shared `--soc` core with the
-[whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop),
+[whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop) and
+ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
-output always ready, every output byte-exact. Every packet took the same
-number of clocks. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
+output always ready, every output byte-exact. Every packet of a case but the
+mixed one took the same number of clocks. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
 CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
 | Case | Clocks/packet | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
 | --- | ---: | ---: | ---: |
 | Encrypt, 1420 B | 170 | 5.35 | 56 MHz |
 | Decrypt, 1420 B | 269 | 3.38 | 89 MHz |
-| Encrypt and decrypt alternating, 1420 B | 183.5 (average) | 4.95 | 60 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 4.93 | 61 MHz |
 | Encrypt, 20 B (smallest) | 75 | 0.17 | 446 MHz |
 | Decrypt, 20 B (smallest) | 74 | 0.17 | 440 MHz |
 
 The 2026-12-02 core, with AUTO_FSM units for initialization and finalization,
-took 206, 305, 201.5, 119 and 126 clocks.
+took 206, 305, 201.5, 119 and 126 clocks. With all 20 ChaCha20 rounds, the mixed
+case took 183.5: now a block of one direction can wait a clock for a second
+pass of the other. The others did not change.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
 frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 10%.
@@ -798,8 +808,8 @@ Its delay fell with depth: 37.4 ns combinational, 16.7 ns at 4 stages,
 11.4 ns at 8.
 
 Sources: wireguard-fpga `27e74cd` (256-bit) and `7643c59` (128-bit), same
-design files; PipelineC `5b816e9d` with the PipelineC#394 workaround. Each
-profile's pipeline depths are kept in [latency_hints/](latency_hints/).
+design files; PipelineC `5b816e9d` with the PipelineC#394 workaround. The
+256-bit profile's pipeline depths are kept in [latency_hints/](latency_hints/).
 
 ## Appendix: baseline results
 
