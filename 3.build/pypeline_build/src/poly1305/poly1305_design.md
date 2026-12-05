@@ -1076,8 +1076,10 @@ the routed SoC these stages took 19.8 ns (the core alone: 18.6 ns). With the
 hand-pipelined body the routed SoC met 80 MHz, and the worst paths were in
 the two AUTO_FSM units that then did initialization and finalization. Both
 are gone now ([Start and Finish](#start-and-finish-on-the-body-pipeline)).
-In the routed SoC of 2026-12-04 (Vivado 2026.2, 12.5 ns) the MAC's worst path
-has 1.8 ns to spare, the worst path of the core, in ChaCha20's pipeline, 0.7 ns.
+In the routed SoC of 2026-12-04 (Vivado 2026.2, 12.5 ns; `d252584`, before
+ChaCha20 in two passes, [#112](https://github.com/chili-chips/wireguard-fpga/issues/112))
+the MAC's worst path has 1.8 ns to spare, the worst path of the core, in
+ChaCha20's pipeline, 0.7 ns. The table is of the same build.
 
 | Both directions, routed SoC | Two AUTO_FSM units (2026-12-04, `9179052`) | One pipeline |
 | --- | ---: | ---: |
