@@ -350,9 +350,11 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   | The core | 35,494 → 26,468 | 21,878 → 14,747 | 16 + 5 | 128 |
   | The SoC | 59,019 (44%) → 50,043 (37%) | 40,699 → 33,568 | 74 + 7 | 129 |
 
-  The worst path on the 80 MHz clock has 0.130 ns to spare: the reset net, one
-  flop with 8,866 loads, 11.4 ns of wire and no logic. The worst path with logic
-  has 0.851 ns (the CPU), in ChaCha20's pipeline 2.1 ns.
+  In that build the worst path on the 80 MHz clock had 0.130 ns to spare: the
+  system reset, one flop with thousands of loads all over the chip, 11.4 ns of
+  wire and no logic. With the reset on a global buffer (`clk_rst_gen.sv`, same
+  day) the clock has 0.624 ns to spare (UART to the CPU's read data), the SoC
+  50,008 LUT. A reset flop of its own for the core did not help (0.025 ns).
   `top.filelist` now selects the real switch; the standalone netlists stay
   for the encryptor and decryptor block benches.
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`

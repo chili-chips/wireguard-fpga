@@ -87,8 +87,17 @@ module clk_rst_gen (
       .out (sys_reset)
   );
 
-  assign sys_rst   = sys_reset;
-  assign sys_rst_n = ~sys_reset;
+  // The system reset on a global buffer: it has thousands of loads all over
+  // the chip, and on ordinary wires it was the worst 80 MHz path (#112)
+  logic sys_reset_g;
+
+  BUFG sys_rst_bufg_inst (
+      .O (sys_reset_g),
+      .I (sys_reset)
+  );
+
+  assign sys_rst   = sys_reset_g;
+  assign sys_rst_n = ~sys_reset_g;
   assign sys_clk   = sys_pll_clk;
 
   //==========================================================================
