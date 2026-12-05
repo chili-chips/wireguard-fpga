@@ -6,7 +6,8 @@
 # Tests of the models in this folder (seconds):
 #   - tests/BUFGMUX_tb.sv with Icarus Verilog: BUFGMUX.sv switches with no glitch
 #   - tests/<case>.sv with the checkrtl plugin, once with the black boxes and once
-#     with the models; the findings must be those of its "without:" and "with:"
+#     with the models of this folder (the plugin's checkrtl_models pass); the
+#     findings must be those of its "without:" and "with:"
 #
 # usage:  bash run-tests.sh
 # Tools, as in run-lint.sh: YOSYS, YOSYS_ARGS, YOSYS_CONFIG, PYTHON, CHECKRTL;
@@ -37,16 +38,21 @@ else
 fi
 
 CORE=chacha20poly1305_encrypt_decrypt_shared
-"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" without.sv BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 >/dev/null &&
-  "$PYTHON" "$HERE/../gen_core_bb.py" "$HERE/../../pypeline_build/soc/$CORE.v.gz" $CORE >> without.sv &&
-  "$PYTHON" "$HERE/gen_models.py" without.sv > with.sv || { echo "no stubs"; exit 1; }
-cat "$HERE"/*.sv >> with.sv
+"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 >/dev/null &&
+  "$PYTHON" "$HERE/../gen_core_bb.py" "$HERE/../../pypeline_build/soc/$CORE.v.gz" $CORE >> bb.sv || { echo "no stubs"; exit 1; }
+if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl_models' 2>/dev/null | grep -q '^ *checkrtl_models \['; then
+  echo "checkrtl plugin too old, need 8ce297e2 or newer (no checkrtl_models pass)"; exit 1
+fi
 
-# the run-lint.sh checkrtl phase's script and options (run_checkrtl)
+# the run-lint.sh checkrtl phase's script and options (run_checkrtl); with: only
+# the models of this folder (-no-builtin), so the plugin's own cannot stand in
+declare -A PASS=([without]="" \
+  [with]="checkrtl_models -dir $HERE -one-clock-file $HERE/one-clock.txt -no-builtin;")
 findings() {  # $1 case, $2 without or with: the kinds of finding, once each, or none
   rm -f r.json
-  "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l "$1.$2.log" -p "read_slang --top t $2.sv $HERE/tests/$1.sv; \
-      hierarchy -check -top t; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
+  env -u CHECKRTL_MODELS_PATH \
+  "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l "$1.$2.log" -p "read_slang --top t bb.sv $HERE/tests/$1.sv; \
+      ${PASS[$2]} hierarchy -check -top t; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
       checkrtl -rule cdc -rule cdcbus -rule cdcdup -rule reconv -rule rdc -rule rstsync -rule rstglitch \
       -rule rstclk -rule clkdata -rule clkgate -rule clkedge -rule looppath -clock-buffers BUFG,IBUFGDS \
       -cdc-attr none -json r.json" >/dev/null 2>&1 && [ -s r.json ] || { echo "yosys failed"; return; }

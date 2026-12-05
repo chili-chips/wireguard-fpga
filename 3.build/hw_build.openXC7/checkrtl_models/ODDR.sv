@@ -8,7 +8,9 @@
 //
 // D2 is sampled on the rising edge too, as in "SAME_EDGE"; the falling edge of
 // "OPPOSITE_EDGE", the IS_*_INVERTED parameters and the timing of Q are not
-// modeled: they change the edge, not the clock.
+// modeled: they change the edge, not the clock. MSGON and XON (simulation
+// messages and X) are there because the Yosys stub has them: the checkrtl_models
+// pass keeps the parameters that read_slang gave each instance from the stub.
 
 module ODDR #(
     parameter DDR_CLK_EDGE = "OPPOSITE_EDGE",
@@ -16,7 +18,9 @@ module ODDR #(
     parameter IS_C_INVERTED = 1'b0,
     parameter IS_D1_INVERTED = 1'b0,
     parameter IS_D2_INVERTED = 1'b0,
-    parameter SRTYPE = "SYNC"
+    parameter SRTYPE = "SYNC",
+    parameter MSGON = "TRUE",
+    parameter XON = "TRUE"
 ) (
     output logic Q,
     input  logic C,

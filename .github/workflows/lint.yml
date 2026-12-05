@@ -24,7 +24,7 @@ on:
 env:
   VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
   VERILATOR_SHA: 1b3f232f
-  CHECKRTL_SHA: 8b18c1fe                # chipsalliance/uhdm2rtlil, 2026-12-03
+  CHECKRTL_SHA: 8ce297e2                # chipsalliance/uhdm2rtlil, 2026-12-04
   OSS_CAD_SUITE_VERSION: '2026-11-26'
 
 jobs:
@@ -76,8 +76,12 @@ jobs:
           git checkout -q "$CHECKRTL_SHA" -- src/plugins/checkrtl
           cd src/plugins/checkrtl
           mkdir -p "$RUNNER_TEMP/checkrtl-obj" "$HOME/checkrtl"
-          # not yosys-config --build: it compiles the 32 files one after the other
-          ls *.cc checks/*.cc | CXXFLAGS="$(yosys-config --cxxflags) -O2" xargs -P "$(nproc)" -I{} \
+          # models.cc embeds models/*.sv (models_builtin.inc, as the plugin's CMake
+          # build makes it); the plugin also reads checkrtl_models/ next to the .so
+          cmake -DSRC="$PWD/models" -DOUT="$RUNNER_TEMP/checkrtl-obj/models_builtin.inc" -P models_embed.cmake
+          cp -r models "$HOME/checkrtl/checkrtl_models"
+          # not yosys-config --build: it compiles the 33 files one after the other
+          ls *.cc checks/*.cc | CXXFLAGS="$(yosys-config --cxxflags) -O2 -I$RUNNER_TEMP/checkrtl-obj" xargs -P "$(nproc)" -I{} \
             sh -c 'g++ $CXXFLAGS -c "$1" -o "$RUNNER_TEMP/checkrtl-obj/$(basename "$1" .cc).o"' _ {}
           g++ -shared -o "$HOME/checkrtl/checkrtl.so" "$RUNNER_TEMP"/checkrtl-obj/*.o
 

@@ -31,7 +31,8 @@
 #              coded, reconvergence, async resets computed from logic or with
 #              no reset synchronizer, gated clocks (run-lint-checkrtl.py). A
 #              black box that has a model in checkrtl_models (BUFGMUX, the crypto
-#              core, ...) is that RTL here. Needs no Vivado, so in CI
+#              core, ...) is that RTL here, read by the plugin's checkrtl_models
+#              pass. Needs no Vivado, so in CI
 #   slang      slang -Wextra: strict IEEE parse and elaboration, second
 #              opinion; every error is a finding. The chip view through
 #              read_slang (the synthesis front end), the simulation view
@@ -485,12 +486,15 @@ run_iob() {
 # reset as a mux before a $dff, which the plugin would take for logic before a
 # synchronizer; opt_dff makes it the flop's reset pin. Only top: the block tops
 # have one clock.
-#   checkrtl_models plain RTL in place of the black boxes that have a model there
-#                   (<name>.sv) or are listed in one-clock.txt (a clocked shell
-#                   made from the ports: the crypto core, DSP48E1). The checker
-#                   follows clocks through them and sees what samples their pins.
-#                   README.md there: the method, how to add one.
-#                   NO_CHECKRTL_MODELS=1 leaves them out, to compare
+#   checkrtl_models the plugin's pass (8ce297e2 or newer): plain RTL in place of
+#                   the black boxes that have a model in our checkrtl_models
+#                   (<name>.sv, -dir, ahead of the plugin's own) or are listed
+#                   in one-clock.txt (a clocked shell made from the ports: the
+#                   crypto core, DSP48E1). The checker follows clocks through
+#                   them and sees what samples their pins. README.md there: the
+#                   method, how to add one.
+#                   NO_CHECKRTL_MODELS=1 runs without the pass: no models at all,
+#                   to compare
 #   -clock-buffers  only these black boxes pass a clock on. Not the BUFGMUX family, which
 #                   the plugin's default list has: it has a model
 #   -cdc-attr none  ASYNC_REG does not excuse a crossing: the plugin would
@@ -515,17 +519,18 @@ run_checkrtl() {
     return
   fi
   # a black box that has a model is that RTL here
-  local rc models=""
+  local rc models="checkrtl_models -dir $HERE/checkrtl_models -one-clock-file $HERE/checkrtl_models/one-clock.txt;"
   if [ -n "${NO_CHECKRTL_MODELS:-}" ]; then
-    cp bb.sv checkrtl.bb.sv
-  else
-    "$PYTHON" "$HERE/checkrtl_models/gen_models.py" bb.sv > checkrtl.bb.sv 2>> checkrtl.log ||
-      { failed checkrtl "gen_models.py"; return; }
-    mkdir checkrtl_models && cp "$HERE"/checkrtl_models/*.sv checkrtl_models/
-    models=" $(echo checkrtl_models/*.sv)"
+    models=""
+  elif ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl_models' > checkrtl.log 2>&1 ||
+       ! grep -q '^ *checkrtl_models \[' checkrtl.log; then
+    failed checkrtl "checkrtl plugin too old, need 8ce297e2 or newer (no checkrtl_models pass)"
+    return
   fi
+  # CHECKRTL_MODELS_PATH unset: only our models and the plugin's
+  env -u CHECKRTL_MODELS_PATH \
   "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l checkrtl.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS \
-      --top top -I $INC checkrtl.bb.sv$models $(top_sv top); hierarchy -check -top top; \
+      --top top -I $INC bb.sv $(top_sv top); $models hierarchy -check -top top; \
       proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
       checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
       -max-violations 0 -json checkrtl.json" >/dev/null 2>&1
@@ -534,7 +539,8 @@ run_checkrtl() {
     { failed checkrtl "exit $rc, no report"; return; }
   "$PYTHON" "$HERE/run-lint-checkrtl.py" checkrtl.json checkrtl.net.json > checkrtl.out 2>> checkrtl.log ||
     { failed checkrtl "report check failed"; return; }
-  found checkrtl < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' checkrtl.out | sort -u)
+  found checkrtl < <(sed -E -e 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' \
+    -e 's#^[^ :]*/hw_build\.openXC7/(checkrtl_models/)#\1#' checkrtl.out | sort -u)
 }
 
 # The chip view through read_slang, the front end that synthesizes it; the

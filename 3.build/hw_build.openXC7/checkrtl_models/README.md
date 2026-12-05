@@ -8,7 +8,13 @@ SPDX-License-Identifier: BSD-3-Clause
 
 [checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) checks clock crossings on RTL. A vendor primitive or a generated core is a black box to it: a crossing into one is not seen. Here such a block gets a small plain-RTL model. The checker needs no change: it reads the model as it reads the rest of the design.
 
-The `checkrtl` phase of [`run-lint.sh`](../run-lint.sh) reads these models in place of the black boxes. They are for lint only, never for synthesis or simulation of the design.
+The `checkrtl` phase of [`run-lint.sh`](../run-lint.sh) puts these models in place of the black boxes, with the plugin's own pass ([`checkrtl_models`](https://github.com/chipsalliance/uhdm2rtlil/blob/main/src/plugins/checkrtl/docs/models.md), plugin `8ce297e2` or newer), after `read_slang` and before `hierarchy`:
+
+```
+checkrtl_models -dir checkrtl_models -one-clock-file checkrtl_models/one-clock.txt
+```
+
+It loads `<module>.sv` from `-dir` for each black box of that name, and makes a clocked shell of each block in `one-clock.txt`. The models came to the plugin from here: `BUFGMUX`, `BUFGMUX_CTRL`, `ODDR` and `STARTUPE2` now also ship with it. Ours take precedence (`-dir` is searched first). They are for lint only, never for synthesis or simulation of the design.
 
 ## Models
 
@@ -41,8 +47,8 @@ The four selects were a real weakness: `mii_select` comes from another clock, an
 
 ## Add a model
 
-- **One clock:** add a line `<module> <clock port>` to `one-clock.txt`. [`gen_models.py`](gen_models.py) makes a shell from the ports: a flop on every input and every output.
-- **Anything else:** write `<module>.sv` with the same ports and parameters. It replaces the black box of that name.
+- **One clock:** add a line `<module> <clock port>` to `one-clock.txt`. The plugin makes a shell from the ports of the black-box stub: a flop on every input and every output.
+- **Anything else:** write `<module>.sv` with the same ports and parameters. It replaces the black box of that name; nothing to register or rebuild. It needs every parameter of the stub (`bb.sv` of `run-lint.sh`), even one it does not use: read_slang gives each instance all of them, and `hierarchy` rejects one the model lacks (`MSGON`, `XON` of `ODDR`).
 - Add a case to `tests/`, with the findings expected without and with the model in its header.
 
 A good model:
@@ -59,4 +65,4 @@ A good model:
 bash run-tests.sh    # about 2 s: yosys with the checkrtl plugin, iverilog
 ```
 
-It switches `BUFGMUX.sv` 4000 times and looks for glitches, then runs each case without and with the models. CI runs it too.
+It switches `BUFGMUX.sv` 4000 times and looks for glitches, then runs each case without and with the models. "With" uses only the models of this folder (`-no-builtin`), so a model of the plugin cannot pass a test for ours. CI runs it too.

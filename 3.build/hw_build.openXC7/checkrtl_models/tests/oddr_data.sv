@@ -4,7 +4,7 @@
 //
 // a register of another clock into D1 of an ODDR
 // without: none
-// with:    cdc/logic
+// with:    cdc/single_flop
 
 module t (
     input  logic clk_a,
