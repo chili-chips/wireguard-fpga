@@ -342,10 +342,15 @@ def residue_add_mod(a: uint130_t, b: uint130_t) -> uint130_t:
 # Tiled carry-save product for the 128-bit feedback body (#67).
 #
 # A*B + c is 64 DSP-sized 17x17 tiles and an adder tree with no wide carry
-# chain. Each tile is one DSP48E1 with its registers (tile_dsp). Tiles on one
-# diagonal i+j sit 17*(i+j) bits up, 34 bits wide, so tiles of every second
-# diagonal never overlap: 15 words take all 64 tiles by concatenation alone.
-# Carry-save 3:2 adders (LUTs only) take the 15 words and c down to two, fold
+# chain. Tile a_i*b_j sits 17*(i+j) bits up, so the tiles of one diagonal
+# i+j add with no shift, and the DSP48E1s add them in their own post-adders:
+# up to three tiles of a diagonal form a chain, each DSP's P register
+# cascading into the next one's add (P = A*B + PCIN), one clock a link. The
+# chain's DSPs differ only in their registers, so that every chain ends four
+# clocks after a and b (tile_head, tile_dsp_add, tile_dsp_add2). c goes into
+# the C ports of the chains that start with an adder (P = A*B + C), 34 bits
+# a diagonal. That leaves 27 sums of at most 36 bits, which concatenate into
+# 9 words. Carry-save 3:2 adders (LUTs only) take them down to two, fold
 # 2^130 = 5 (mod p) in carry-save form, and a single 133-bit add finishes:
 # fold < 7*2^130, which uint133_mod_prime takes. Every word of a carry-save
 # tree is at most the true total (< 2^260), so 260 bits never drop a carry.
@@ -353,11 +358,74 @@ def residue_add_mod(a: uint130_t, b: uint130_t) -> uint130_t:
 TILE_BITS = 17
 TILE_LIMBS = 8  # 8*17 = 136 >= 130
 TILE_COUNT = TILE_LIMBS * TILE_LIMBS
-# Diagonal d = i+j holds min(d, 14-d)+1 tiles: 7 words for even d, 8 for odd.
-EVEN_WORDS = 7
-TILE_WORDS = 15
+TILE_DIAGONALS = 2 * TILE_LIMBS - 1
+CHAIN_TILES = 3  # the longest chain: three adds in four clocks
+SUM_BITS = 2 * TILE_BITS + 2  # three tiles, or two and 34 bits of c
+C_BITS = 2 * TILE_BITS
 uint17_t = make_uint_t(TILE_BITS)
 uint34_t = make_uint_t(2 * TILE_BITS)
+uint35_t = make_uint_t(2 * TILE_BITS + 1)
+uint36_t = make_uint_t(SUM_BITS)
+
+
+def _dsp_chains():
+    """Plain Python: the DSP chains, diagonal by diagonal, and the word each goes in.
+
+    A diagonal of n tiles takes ceil(n/3) chains, their sizes as even as
+    possible (n=4: 2+2, n=7: 3+2+2); only a diagonal of one tile (d=0, d=14)
+    is a single tile. A chain of three starts with tile_head, which
+    has no C input in time; the others start with an adder, which can add 34
+    bits of c from bit 17*d up. Diagonals that have one take c in turn, so c is
+    covered with no gap. A sum spans bits 17*d to 17*d + 35; first fit in
+    diagonal order packs them into the fewest words with no overlap (interval
+    colouring).
+    """
+    chains = []
+    c_next = 0
+    for d in range(TILE_DIAGONALS):
+        tiles = [(i, d - i) for i in range(max(0, d - TILE_LIMBS + 1), min(d, TILE_LIMBS - 1) + 1)]
+        n = len(tiles)
+        count = -(-n // CHAIN_TILES)
+        sizes = [n // count + (k < n % count) for k in range(count)]
+        k = 0
+        for size in sorted(sizes, reverse=True):
+            c_bits = (-1, 0)
+            c_end = min(TILE_BITS * d + C_BITS, 130)
+            if size < CHAIN_TILES and TILE_BITS * d <= c_next < c_end:
+                c_bits = (c_next, c_end)
+                c_next = c_end
+            chains.append((d, tiles[k:k + size], c_bits))
+            k += size
+    assert c_next == 130, "c is not covered"
+    word_end = []
+    words = []
+    for (d, _, _) in chains:
+        lo = TILE_BITS * d
+        for w, end in enumerate(word_end):
+            if end <= lo:
+                break
+        else:
+            w = len(word_end)
+            word_end.append(0)
+        word_end[w] = lo + SUM_BITS
+        words.append(w)
+    return chains, words, len(word_end)
+
+
+_CHAINS, SUM_WORD, SUM_WORDS = _dsp_chains()
+DSP_SUMS = len(_CHAINS)
+SUM_SHIFT = [TILE_BITS * d for (d, _, _) in _CHAINS]
+SUM_TILES = [len(t) for (_, t, _) in _CHAINS]
+SUM_I = [[t[k][0] if k < len(t) else 0 for k in range(CHAIN_TILES)] for (_, t, _) in _CHAINS]
+SUM_J = [[t[k][1] if k < len(t) else 0 for k in range(CHAIN_TILES)] for (_, t, _) in _CHAINS]
+# The bits lo..hi-1 of c that the chain's first adder takes (lo = -1: none),
+# moved to the chain's place 17*d: (c >> lo) & mask, shifted up lo - 17*d.
+SUM_C_LO = [lo for (_, _, (lo, _)) in _CHAINS]
+SUM_C_MASK = [(1 << (hi - lo)) - 1 if lo >= 0 else 0 for (_, _, (lo, hi)) in _CHAINS]
+SUM_C_SHIFT = [lo - TILE_BITS * d if lo >= 0 else 0 for (d, _, (lo, _)) in _CHAINS]
+assert all(hi - TILE_BITS * d <= C_BITS for (d, _, (lo, hi)) in _CHAINS if lo >= 0)
+assert sum(SUM_TILES) == TILE_COUNT
+assert SUM_WORDS == 9  # the carry-save tree below takes 9 words
 
 from operators.soft_mult import make_inferred_mult as _make_inferred_mult  # noqa: E402
 
@@ -366,13 +434,13 @@ _tile_mult = _make_inferred_mult(uint17_t, uint17_t)
 
 
 @struct
-class tiles_t(NamedTuple):
-    values: uint34_t[TILE_COUNT]
+class dsp_sums_t(NamedTuple):
+    values: uint36_t[DSP_SUMS]
 
 
 @struct
-class tile_words_t(NamedTuple):
-    values: uint260_t[TILE_WORDS + 1]
+class sum_words_t(NamedTuple):
+    values: uint260_t[SUM_WORDS]
 
 
 @struct
@@ -387,65 +455,102 @@ class csa133_t(NamedTuple):
     carry: uint133_t
 
 
-@struct
-class partial6_t(NamedTuple):
-    values: uint260_t[6]
-
-
+# A DSP48E1 per tile, each a small function with its own registers, as the
+# DSP template has them: input (AREG/BREG), M (MREG), then the add into P
+# (PREG). As one register for all tiles they become a single wide vector in
+# the exported Verilog, and Vivado then leaves MREG unused (#67). The three
+# kinds differ in their registers only, so that a chain's sum is ready four
+# clocks after a and b whatever its length.
 @hw_func
-def tile_dsp(a: uint17_t, b: uint17_t) -> uint34_t:
-    """One DSP48E1: a*b three clocks later (AREG/BREG, MREG, PREG).
-
-    The registers belong to the tile, one set per DSP. As one register for
-    all 64 tiles they become a single 2176-bit vector in the exported
-    Verilog, and Vivado then leaves MREG unused (#67).
-    """
+def tile_head(a: uint17_t, b: uint17_t) -> uint34_t:
+    """The first tile of a chain of three: a*b two clocks later (AREG/BREG,
+    PREG; no MREG), into the next tile's add (PCOUT to PCIN)."""
     a_r: Reg[uint17_t, NO_RESET]
     b_r: Reg[uint17_t, NO_RESET]
-    m_r: Reg[uint34_t, NO_RESET]
     p_r: Reg[uint34_t, NO_RESET]
     product: uint34_t = p_r
-    p_r = m_r
-    m_r = _tile_mult(a_r, b_r)
+    p_r = _tile_mult(a_r, b_r)
     a_r = a
     b_r = b
     return product
 
 
-TILE_DSP_REGISTERS = 3
+@hw_func
+def tile_dsp_add(a: uint17_t, b: uint17_t, addend: uint34_t) -> uint35_t:
+    """a*b + addend three clocks after a and b (AREG/BREG, MREG, PREG); the
+    addend comes two clocks after them, into the post-adder: the head's P
+    (PCIN) or 34 bits of c (C port)."""
+    a_r: Reg[uint17_t, NO_RESET]
+    b_r: Reg[uint17_t, NO_RESET]
+    m_r: Reg[uint34_t, NO_RESET]
+    p_r: Reg[uint35_t, NO_RESET]
+    total: uint35_t = p_r
+    p_r = m_r + addend
+    m_r = _tile_mult(a_r, b_r)
+    a_r = a
+    b_r = b
+    return total
 
 
 @hw_func
-def tile_products(a: uint130_t, b: uint130_t) -> tiles_t:
-    """The 64 tile products a_i*b_j, tile 8i+j, TILE_DSP_REGISTERS clocks later."""
-    o: tiles_t
-    for i in range(TILE_LIMBS):
-        a_limb: uint17_t = a >> (TILE_BITS * i)
-        for j in range(TILE_LIMBS):
-            b_limb: uint17_t = b >> (TILE_BITS * j)
-            o.values[TILE_LIMBS * i + j] = tile_dsp(a_limb, b_limb)
+def tile_dsp_add2(a: uint17_t, b: uint17_t, addend: uint35_t) -> uint36_t:
+    """a*b + addend four clocks after a and b (AREG/BREG twice, MREG, PREG);
+    the addend comes three clocks after them: the previous tile's P (PCIN),
+    34 bits of c registered (C port, CREG), or 0."""
+    a_r: Reg[uint17_t, NO_RESET]
+    b_r: Reg[uint17_t, NO_RESET]
+    a_r2: Reg[uint17_t, NO_RESET]
+    b_r2: Reg[uint17_t, NO_RESET]
+    m_r: Reg[uint34_t, NO_RESET]
+    p_r: Reg[uint36_t, NO_RESET]
+    total: uint36_t = p_r
+    p_r = m_r + addend
+    m_r = _tile_mult(a_r2, b_r2)
+    a_r2 = a_r
+    b_r2 = b_r
+    a_r = a
+    b_r = b
+    return total
+
+
+TILE_DSP_REGISTERS = 4
+
+
+@hw_func
+def tile_products(a: uint130_t, b: uint130_t, c: uint130_t, c_p: uint130_t) -> dsp_sums_t:
+    """The DSP sums of all 64 tiles a_i*b_j plus c, TILE_DSP_REGISTERS clocks
+    after a and b; c comes two clocks after them, c_p (c registered) three."""
+    o: dsp_sums_t
+    for s in range(DSP_SUMS):
+        a0: uint17_t = a >> (TILE_BITS * SUM_I[s][0])
+        b0: uint17_t = b >> (TILE_BITS * SUM_J[s][0])
+        a1: uint17_t = a >> (TILE_BITS * SUM_I[s][1])
+        b1: uint17_t = b >> (TILE_BITS * SUM_J[s][1])
+        a2: uint17_t = a >> (TILE_BITS * SUM_I[s][2])
+        b2: uint17_t = b >> (TILE_BITS * SUM_J[s][2])
+        c_part: uint34_t = 0
+        c_part_p: uint34_t = 0
+        if SUM_C_LO[s] >= 0:
+            c_part = ((c >> SUM_C_LO[s]) & SUM_C_MASK[s]) << SUM_C_SHIFT[s]
+            c_part_p = ((c_p >> SUM_C_LO[s]) & SUM_C_MASK[s]) << SUM_C_SHIFT[s]
+        if SUM_TILES[s] == 3:
+            o.values[s] = tile_dsp_add2(a2, b2, tile_dsp_add(a1, b1, tile_head(a0, b0)))
+        elif SUM_TILES[s] == 2:
+            o.values[s] = tile_dsp_add2(a1, b1, tile_dsp_add(a0, b0, c_part))
+        else:
+            o.values[s] = tile_dsp_add2(a0, b0, c_part_p)
     return o
 
 
 @hw_func
-def tile_words(p: tiles_t, c: uint130_t) -> tile_words_t:
-    """Concatenate the tiles into 15 words (even diagonals first) plus c."""
-    o: tile_words_t
-    for w in range(TILE_WORDS):
+def tile_words(p: dsp_sums_t) -> sum_words_t:
+    """Concatenate the DSP sums into SUM_WORDS words, none overlapping in a word."""
+    o: sum_words_t
+    for w in range(SUM_WORDS):
         o.values[w] = 0
-    o.values[TILE_WORDS] = c
-    for i in range(TILE_LIMBS):
-        for j in range(TILE_LIMBS):
-            tile: uint260_t = p.values[TILE_LIMBS * i + j]
-            # Word: the tile's place on its diagonal, counted from the
-            # diagonal's smallest i; odd diagonals follow the even words.
-            if i + j > TILE_LIMBS - 1:
-                o.values[((i + j) % 2) * EVEN_WORDS + i - (i + j - TILE_LIMBS + 1)] = (
-                    o.values[((i + j) % 2) * EVEN_WORDS + i - (i + j - TILE_LIMBS + 1)]
-                    | (tile << (TILE_BITS * (i + j))))
-            else:
-                o.values[((i + j) % 2) * EVEN_WORDS + i] = (
-                    o.values[((i + j) % 2) * EVEN_WORDS + i] | (tile << (TILE_BITS * (i + j))))
+    for s in range(DSP_SUMS):
+        value: uint260_t = p.values[s]
+        o.values[SUM_WORD[s]] = o.values[SUM_WORD[s]] | (value << SUM_SHIFT[s])
     return o
 
 
@@ -467,39 +572,17 @@ def csa133(x: uint133_t, y: uint133_t, z: uint133_t) -> csa133_t:
 
 
 @hw_func
-def tile_reduce16(w: tile_words_t) -> partial6_t:
-    """16 words to 6 in three 3:2 levels (16 -> 11 -> 8 -> 6), LUTs only."""
-    # Level 1: 5 adders, word 15 (c) passes.
+def tile_fold(w: sum_words_t) -> csa133_t:
+    """9 words to S + C in four 3:2 levels (9 -> 6 -> 4 -> 3 -> 2), then the
+    fold low + 5*high in carry-save form, to two 133-bit words whose sum is
+    < 7*2^130 and congruent to A*B + c (mod p). LUTs only."""
     a0 = csa260(w.values[0], w.values[1], w.values[2])
     a1 = csa260(w.values[3], w.values[4], w.values[5])
     a2 = csa260(w.values[6], w.values[7], w.values[8])
-    a3 = csa260(w.values[9], w.values[10], w.values[11])
-    a4 = csa260(w.values[12], w.values[13], w.values[14])
-    # Level 2: 11 -> 8.
     b0 = csa260(a0.sum, a0.carry, a1.sum)
     b1 = csa260(a1.carry, a2.sum, a2.carry)
-    b2 = csa260(a3.sum, a3.carry, a4.sum)
-    # Level 3: 8 -> 6.
-    c0 = csa260(b0.sum, b0.carry, b1.sum)
-    c1 = csa260(b1.carry, b2.sum, b2.carry)
-    o: partial6_t
-    o.values[0] = c0.sum
-    o.values[1] = c0.carry
-    o.values[2] = c1.sum
-    o.values[3] = c1.carry
-    o.values[4] = a4.carry
-    o.values[5] = w.values[TILE_WORDS]
-    return o
-
-
-@hw_func
-def tile_fold(x: partial6_t) -> csa133_t:
-    """6 words to S + C, then the fold low + 5*high in carry-save form, to two
-    133-bit words whose sum is < 7*2^130 and congruent to A*B + c (mod p)."""
-    d0 = csa260(x.values[0], x.values[1], x.values[2])
-    d1 = csa260(x.values[3], x.values[4], x.values[5])
-    e0 = csa260(d0.sum, d0.carry, d1.sum)
-    f0 = csa260(e0.sum, e0.carry, d1.carry)
+    d0 = csa260(b0.sum, b0.carry, b1.sum)
+    f0 = csa260(d0.sum, d0.carry, b1.carry)
     s_lo130: uint130_t = f0.sum
     c_lo130: uint130_t = f0.carry
     s_lo: uint133_t = s_lo130

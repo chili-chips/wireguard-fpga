@@ -188,9 +188,12 @@ serves all lanes at one block per clock.
   ([schedules](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
 - **Seven plain stages.** The 128-bit body is hand-pipelined
   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)): 64 DSP
-  tiles of 17x17 bits, each a function with its own input and two product
-  registers (the DSP48E1's AREG/BREG, MREG and PREG), carry-save adders down
-  to two words, the fold `low + 5*high` in
+  tiles of 17x17 bits, each a function with its own registers (the DSP48E1's
+  AREG/BREG and PREG; MREG on all but the chain heads, and a second input
+  register on the chain tails). The tiles of each diagonal add in the DSPs'
+  post-adders, in chains of up to three (PCOUT to PCIN), and `c` goes into
+  their C ports ([sums in the DSPs](src/poly1305/poly1305_design.md#feedback-stages)).
+  Then carry-save adders down to two words, the fold `low + 5*high` in
   carry-save form, one 133-bit add, then a select of `x` or `x + 5 - 2^130`.
   No stage has more than one 133-bit carry chain. Each register adds a lane,
   not a stall: `L = 7`.

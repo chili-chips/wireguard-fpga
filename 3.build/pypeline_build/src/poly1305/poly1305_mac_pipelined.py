@@ -24,7 +24,7 @@ from aead_types import (
 )
 from poly1305_math import (
     u8_16_t, uint3_t, uint128_t, uint130_t, uint133_t, clamp, uint133_mod_prime,
-    partial6_t, csa133_t, tile_products, tile_words, tile_reduce16, tile_fold,
+    csa133_t, tile_products, tile_words, tile_fold,
 )
 from stream import stream_perf_probe as perf_taps
 
@@ -41,14 +41,14 @@ def block_coefficient(block: uint8_t[16]) -> uint130_t:
     return c
 
 
-# Registers between the body's input (tile A, B) and output registers: the
-# tile products twice (DSP MREG, PREG), the first carry-save level, the
-# carry-save fold, the 133-bit add (#67). Each one is a plain single-cycle
-# register and adds a lane, not a stall: the LANES lanes share the stages in
-# turn (C-slow).
+# Registers between the body's input (tile A, B) and output registers: three
+# in the DSPs (the tile products and their sums, cascaded along each diagonal),
+# the carry-save fold, the 133-bit add (#67). Each one is a plain
+# single-cycle register and adds a lane, not a stall: the LANES lanes share the
+# stages in turn (C-slow).
 BODY_CORE_REGISTERS = 5
 LANES = BODY_CORE_REGISTERS + 2
-# c joins the tile products, two clocks after a and b.
+# c joins the tile products in the DSPs' post-adders, two clocks after a and b.
 C_DELAY = 2
 
 
@@ -57,19 +57,17 @@ def body_pipeline(a: uint130_t, b: uint130_t, c: uint130_t) -> uint130_t:
     """a*b + c mod p, canonical, LANES clocks after a and b; c comes C_DELAY clocks after them.
 
     Registers are assigned last stage first, each from its predecessor's old
-    value. tile_products holds the first three stages in its DSPs (input, M
-    and P registers). Datapath registers take no reset.
+    value. tile_products holds the first four stages in its DSPs (input, M
+    and P registers, chained) and adds c there. Datapath registers take no reset.
     """
     c_p: Reg[uint130_t, NO_RESET]
-    partial_reg: Reg[partial6_t, NO_RESET]
     fold_reg: Reg[csa133_t, NO_RESET]
     folded_reg: Reg[uint133_t, NO_RESET]
     output_reg: Reg[uint130_t, NO_RESET]
     result: uint130_t = output_reg
     output_reg = uint133_mod_prime(folded_reg)
     folded_reg = fold_reg.sum + fold_reg.carry
-    fold_reg = tile_fold(partial_reg)
-    partial_reg = tile_reduce16(tile_words(tile_products(a, b), c_p))
+    fold_reg = tile_fold(tile_words(tile_products(a, b, c, c_p)))
     c_p = c
     return result
 

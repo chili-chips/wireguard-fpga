@@ -280,7 +280,7 @@ per-packet setup and finalization are not in this chart; they are in
 | Pairs (`d = c0·r + c1`, default 256-bit) | One block per lane step: two blocks per clock, the full 256-bit beat. | The coefficient pipeline's extra multiplier, and the final `r` (or odd-tail) step in finalization. |
 | Inferred feedback multiplier (`inferred_body`, 256-bit) | A deep feedback pipeline, which would need more lanes. | A wider single product on the feedback path; Karatsuba stays elsewhere ([multipliers](#multipliers-and-arithmetic-bounds)). |
 | One pipeline for everything (128-bit) | The setup and finalization units, with their multipliers. | 11 of the body's clocks per packet ([schedules](#start-and-finish-on-the-body-pipeline)). |
-| Tiled carry-save feedback (128-bit, [#67](https://github.com/chili-chips/wireguard-fpga/issues/67)) | A routed stage holding a whole inferred product or a whole reduction. | 64 DSP48E1 tiles with their own registers, carry-save adders in LUTs, `L = 7` ([feedback stages](#feedback-stages)). |
+| Tiled carry-save feedback (128-bit, [#67](https://github.com/chili-chips/wireguard-fpga/issues/67)) | A routed stage holding a whole inferred product or a whole reduction. | 64 DSP48E1 tiles with their own registers, summed along each diagonal in DSP cascades; carry-save adders in LUTs for the rest; `L = 7` ([feedback stages](#feedback-stages)). |
 | Two packet banks | A wait for the 15-clock drain before the next packet can stream. | A second bank of `r`, `s`, powers and accumulators. |
 | Private setup and finalization units (256-bit) | Arbitration between encrypt and decrypt for each packet's setup and tag ([sharing](#shared-versus-private-compute-units)). | A setup unit and a finalization unit per direction. |
 | AUTO_FSM for setup and finalization (256-bit) | Duplicated multipliers: each unit reuses a few multipliers over many clocks ([AUTO_FSM versus AUTO_MCP](#auto_fsm-versus-auto_mcp)). | 44 clocks of setup and 47 of finalization per packet, which sets the packet-rate floor ([where the time goes](#where-the-time-goes)). |
@@ -1042,24 +1042,38 @@ The body is hand-pipelined, not an AUTO_PIPELINE
 | Register | Work before it | Longest logic |
 | --- | --- | --- |
 | Tile A, B | operand `a` or the forwarded result; operand `b` | 2:1 mux |
-| Tile M | 64 products `a_i*b_j` of 17-bit limbs (`tile_dsp`) | one DSP48E1 |
-| Tile P | none: the second product register | none |
-| Partial | the tiles concatenated into 15 words plus `c`, carry-save 16 to 6 (`tile_words`, `tile_reduce16`) | three LUT levels |
-| Fold | carry-save 6 to `S + C`, then `low + 5*high` of both, 6 to 2 (`tile_fold`) | six LUT levels |
+| DSP 2 | 64 products `a_i*b_j` of 17-bit limbs: M, or P of a chain's first tile | one DSP48E1 multiply |
+| DSP 3 | product + the previous tile's P (PCIN) or + up to 34 bits of `c` (C port) | DSP post-adder |
+| DSP 4 | each chain's last add: 27 sums of 1 to 3 tiles of one diagonal, `c` included (`tile_products`) | DSP post-adder |
+| Fold | the sums concatenated into 9 words (`tile_words`), carry-save 9 to `S + C`, then `low + 5*high` of both, to 2 (`tile_fold`) | seven LUT levels |
 | Folded | one 133-bit add: `f < 7*2^130` | 34 CARRY4 |
 | Output | `x = l + 5q` and `y = x + 5` side by side; `y - 2^130` if `y >= 2^130`, else `x` (`uint133_mod_prime`) | 33 CARRY4 and a mux |
 
-- **DSP template.** Each tile is one small function, `tile_dsp`, with its own
-  input, M and P registers directly around the multiply. Vivado packs all of
-  them into the tile's DSP48E1: AREG, BREG, MREG and PREG on all 128 tiles of
-  the shared core (Vivado 2026.2, 2026-12-02). One `Reg` for all 64 tiles
-  describes the same stages, but the Verilog export writes it as one 2176-bit
+- **Sums in the DSPs.** Tile `a_i*b_j` sits `17*(i+j)` bits up, so the tiles
+  of one diagonal add with no shift. Up to three of them form a chain: each
+  DSP48E1's P register cascades into the next one's post-adder
+  (`P = A*B + PCIN`), one clock a link. The three kinds of tile differ only in
+  their registers, so that every chain ends four clocks after `a` and `b`:
+  `tile_head` (AREG/BREG, PREG; no MREG), `tile_dsp_add` (AREG/BREG, MREG,
+  PREG) and `tile_dsp_add2` (two input registers, MREG, PREG). A diagonal of
+  `n` tiles takes `ceil(n/3)` chains. `c` goes into the C ports of the chains
+  that start with an adder (`P = A*B + C`), up to 34 bits a diagonal; a single
+  tile takes its part a clock later, from `c`'s register (CREG). So the 64
+  products and `c` leave the DSPs as 27 sums in 9 words, where the tiles alone
+  took 15 words and `c` one more, and the DSPs' P registers replace the
+  partial-sum register.
+- **DSP template.** Each tile is one small function with its own input, M and
+  P registers directly around the multiply and add. Vivado packs all of them
+  into the tile's DSP48E1, with no attribute (Vivado 2026.2, 2026-12-05,
+  shared core): AREG/BREG and PREG on all 128 tiles, MREG on all but the 24
+  chain heads, 74 PCIN cascades, the C port on 10. One `Reg` for all 64 tiles
+  describes the same stages, but the Verilog export writes it as one wide
   vector, and then Vivado leaves MREG unused and about 2,080 registers in the
-  fabric. The datapath registers have no [reset](../../README.md#reset); the
-  operation line does.
-- **No wide carry chain.** Tiles on diagonal `i+j` sit `17*(i+j)` bits up and
-  are 34 bits wide, so tiles of every second diagonal never overlap and
-  concatenate into one word. A 3:2 carry-save adder needs two LUTs per bit if
+  fabric (2026-12-02). The datapath registers have no
+  [reset](../../README.md#reset); the operation line does.
+- **No wide carry chain.** A sum spans 36 bits from `17*d` up, so sums of
+  diagonals three apart never overlap: first fit in diagonal order packs the
+  27 into 9 words by concatenation alone. A 3:2 carry-save adder needs two LUTs per bit if
   the tool may flatten the hierarchy. PypelineC writes each operator as a
   module, so with the hierarchy kept it takes up to seven: synthesize the core
   with Vivado's default, `-flatten_hierarchy rebuilt`.
@@ -1086,6 +1100,22 @@ ChaCha20's pipeline, 0.7 ns. The table is of the same build.
 | DSP48E1, whole SoC | 200 | 129 |
 | LUT, whole SoC | 85.5k (64%) | 59.0k (44%) |
 | Encrypt, 1420 B: last input beat of the core to the tag | 108 clocks | 72 clocks |
+
+Until 2026-12-05 every tile was a DSP of its own, with P = M only, and the
+fabric added all 64 products and `c`: 15 words and `c`, 16 to 6 in a partial
+stage, then 6 to 2 and the fold. With the sums in the DSPs, the same seven
+stages and the same 128 DSP48E1 (Vivado 2026.2, routed, 80 MHz):
+
+| | Tiles summed in LUTs | Sums in the DSPs |
+| --- | ---: | ---: |
+| One MAC: LUT / FF | 5,351 / 2,525 | 3,760 / 1,637 |
+| The core alone: LUT / FF | 27,604 / 15,350 | 24,428 / 13,574 |
+| The core alone: WNS | +1.770 ns | +1.704 ns |
+| The MAC's worst path | +2.886 ns | +2.627 ns |
+| The SoC: LUT / FF | 50,008 / 33,568 | 46,757 / 31,792 |
+
+The CARRY4 count does not change (1,719 in the core): the two 133-bit carry
+chains are as they were.
 
 ## Multipliers and arithmetic bounds
 

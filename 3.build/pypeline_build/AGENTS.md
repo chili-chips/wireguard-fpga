@@ -56,12 +56,18 @@ the exceptions above, even though `REUSE.toml` also covers this directory.
   top-level and shared-resource boundaries. Interface ports use matching `_if`
   names across arguments and results; interface types use `_if_t`.
 - One small function per DSP tile, with its own input, M and P `Reg`s
-  (`tile_dsp`), never one `Reg` that holds all tiles. In the Verilog export
+  (`tile_head`, `tile_dsp_add`, `tile_dsp_add2`), never one `Reg` that holds
+  all tiles. In the Verilog export
   one array `Reg` becomes one wide vector, and Vivado then leaves MREG unused.
   Our 64-tile body: MREG on 0 of 64 DSPs and 3787 FFs, against 64 of 64 and
   1707 FFs with a function per tile (Vivado 2026.2, 2026-12-02). PipelineC's
   VHDL read directly packs both forms
   ([PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396)).
+- Sum products in the DSPs, not the fabric: write `p_r = m_r + addend` in
+  the tile's function, with `addend` another tile's P register (Vivado makes a
+  PCIN cascade) or a fabric value (the C port). Match each link's registers
+  so the chain ends on the stage you want (`tile_head`, `tile_dsp_add`,
+  `tile_dsp_add2`). No attributes, no primitives.
 - Size buffers from the selected instances' resolved pipeline metadata, ex. using
   [aead_types.py](src/aead_types.py).
 - Give every hardware MAIN `core_clock.CORE_CLOCK` and, if it has registers,
@@ -357,6 +363,18 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   50,008 LUT. A reset flop of its own for the core did not help (0.025 ns).
   `top.filelist` now selects the real switch; the standalone netlists stay
   for the encryptor and decryptor block benches.
+  Rebuilt 2026-12-05 with Poly1305's tile sums in the DSPs' post-adders
+  ([sums in the DSPs](src/poly1305/poly1305_design.md#feedback-stages), 8 min;
+  the standalone `--enc` and `--dec` netlists too, 6 min each):
+  the core alone, placed and routed, WNS +1.704 ns, 24.4k LUT, 13.6k FF,
+  1,719 CARRY4, 128 DSP48, 18.5 BRAM. The routed SoC (Vivado 2026.2), every
+  constraint met, 80 MHz clock +0.664 ns (CPU to the UART):
+
+  | | LUT | FF | CARRY4 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | One MAC (the core alone) | 5,351 → 3,760 | 2,525 → 1,637 | unchanged | 64 |
+  | The core, in the SoC | 26,459 → 23,216 | 14,747 → 12,971 | unchanged | 128 |
+  | The SoC | 50,008 (37%) → 46,757 (35%) | 33,568 → 31,792 | 2,461 | 129 |
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then
