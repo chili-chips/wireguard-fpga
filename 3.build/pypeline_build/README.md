@@ -16,7 +16,9 @@ per direction. Poly1305 processes two 16-byte blocks per beat using
 The SoC uses the 128-bit profile (`--soc`): one block per beat, one
 [hand-made pipeline](src/poly1305/poly1305_design.md#128-bit-controller-and-feedback)
 per direction for the whole MAC, and half of ChaCha20's rounds, which each block
-goes through [twice](src/chacha20/chacha20_design.md#two-passes-128-bits).
+goes through [twice](src/chacha20/chacha20_design.md#two-passes-128-bits),
+with the adds at its register stages in DSP48E1s
+([adds in DSP48E1s](src/chacha20/chacha20_design.md#adds-in-dsp48e1s)).
 Current throughput targets use 1420- and 1920-byte payloads. For smaller
 packets, the FSM latency caps could be derived from the required throughput
 at a chosen payload size.

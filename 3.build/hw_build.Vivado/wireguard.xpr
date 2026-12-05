@@ -608,6 +608,11 @@
           <Attr Name="UsedIn" Val="implementation"/>
         </FileInfo>
       </File>
+      <File Path="$PPRDIR/../../1.hw/constraints/top.synth.xdc">
+        <FileInfo>
+          <Attr Name="UsedIn" Val="synthesis"/>
+        </FileInfo>
+      </File>
       <Config>
         <Option Name="TargetConstrsFile" Val="$PPRDIR/../../1.hw/constraints/top.xdc"/>
         <Option Name="ConstrsType" Val="XDC"/>

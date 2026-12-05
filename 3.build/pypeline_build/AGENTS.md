@@ -68,6 +68,14 @@ the exceptions above, even though `REUSE.toml` also covers this directory.
   PCIN cascade) or a fabric value (the C port). Match each link's registers
   so the chain ends on the stage you want (`tile_head`, `tile_dsp_add`,
   `tile_dsp_add2`). No attributes, no primitives.
+- A plain add goes into a DSP48E1 only with `USE_DSP` from an XDC; Vivado
+  ignores it on `current_design`, and Pypeline has no attribute. Give each such
+  add its own small function with the DSP's registers (`dsp_add_p` in
+  [chacha20.py](src/chacha20/chacha20.py)) and name the add
+  inside it in `1.hw/constraints/top.synth.xdc` (`<call>/bin_op_plus_*`: on
+  the call's own instance `USE_DSP` does not reach the add). Only at a stage's
+  start or end: a DSP between two fabric adds misses 80 MHz
+  ([adds in DSP48E1s](src/chacha20/chacha20_design.md#adds-in-dsp48e1s)).
 - Size buffers from the selected instances' resolved pipeline metadata, ex. using
   [aead_types.py](src/aead_types.py).
 - Give every hardware MAIN `core_clock.CORE_CLOCK` and, if it has registers,
@@ -375,6 +383,19 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   | One MAC (the core alone) | 5,351 → 3,760 | 2,525 → 1,637 | unchanged | 64 |
   | The core, in the SoC | 26,459 → 23,216 | 14,747 → 12,971 | unchanged | 128 |
   | The SoC | 50,008 (37%) → 46,757 (35%) | 33,568 → 31,792 | 2,461 | 129 |
+
+  Rebuilt 2026-12-05 with 36 of ChaCha20's adds in DSP48E1s
+  ([adds in DSP48E1s](src/chacha20/chacha20_design.md#adds-in-dsp48e1s); the
+  standalone netlists too). The SoC's synthesis reads
+  `1.hw/constraints/top.synth.xdc` for it. Same latency, same clocks per
+  packet. The routed SoC (Vivado 2026.2), every constraint met, 80 MHz clock
+  +0.470 ns (was +0.664); ChaCha20's worst path has 1.674 ns.
+
+  | | LUT | FF | CARRY4 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | ChaCha20 block pipeline, in the SoC | 9,145 → 7,985 | 5,547 → 4,392 | 176 adds → 140 | 0 → 36 |
+  | The core, in the SoC | 23,216 → 22,056 | 12,971 → 11,816 | | 128 → 164 |
+  | The SoC | 46,757 (35%) → 45,631 (34%) | 31,792 → 30,637 | 2,461 → 2,173 | 129 → 165 |
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then

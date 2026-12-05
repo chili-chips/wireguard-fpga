@@ -267,6 +267,115 @@ TWO_PASS_MAX_IN_FLIGHT = 17
 # Words of the delay line: a power of two above TWO_PASS_LATENCY, so its
 # counters wrap by themselves, and what one LUT holds.
 DELAY_WORDS = 32
+assert ROUND_STAGES % 2 == 0, "a pass ends with a diagonal round"
+
+
+# The rounds of the two passes, with adds in DSP48E1s.
+#
+# A round is four quarter rounds side by side, each four 32-bit adds in a row,
+# with an XOR and a rotation after each add. All four fit one 12.5 ns clock in
+# the fabric, so a stage is one round. A DSP48E1 add can keep a register only
+# at the ends of the clock, and a DSP between two other adds is too slow
+# (whole rounds in DSPs miss 80 MHz by 2.6 ns). So the last add of each
+# quarter round, c + d, ends in a DSP's P register (dsp_add_p), the register
+# between two rounds. The other three adds stay in the fabric, and so does
+# b's last XOR, which now comes after the register: b ^= c, b <<<= 7 needs
+# the new c.
+#
+# So a round stage hands on its round open: c holds c + d before the last add,
+# b the value before its last XOR and rotation. round_stage closes it behind
+# the register. The first stage takes the start state or the last stage's
+# state from the mux, the last one closes its round in the fabric.
+#
+# Vivado puts an add into a DSP48E1 only when told so: USE_DSP on the add in
+# each dsp_add_p call, in the SoC's 1.hw/constraints/top.synth.xdc.
+
+# Words (a, b, c, d) of the four quarter rounds, of a column round [0] and a
+# diagonal round [1].
+QR_WORDS = (
+    ((0, 4, 8, 12), (1, 5, 9, 13), (2, 6, 10, 14), (3, 7, 11, 15)),
+    ((0, 5, 10, 15), (1, 6, 11, 12), (2, 7, 8, 13), (3, 4, 9, 14)),
+)
+QR_A = [[w[0] for w in r] for r in QR_WORDS]
+QR_B = [[w[1] for w in r] for r in QR_WORDS]
+QR_C = [[w[2] for w in r] for r in QR_WORDS]
+QR_D = [[w[3] for w in r] for r in QR_WORDS]
+QR_COUNT = 4
+
+
+@hw_func
+def dsp_add_p(x: uint32_t, y: uint32_t) -> uint32_t:
+    """One DSP48E1: x + y one clock later (P register)."""
+    p_r: Reg[uint32_t, NO_RESET]
+    total: uint32_t = p_r
+    p_r = x + y
+    return total
+
+
+def make_open_round(diagonal):
+    """A round from a full state, left open (see above)."""
+
+    @hw_func
+    def open_round(s: chacha20_state) -> chacha20_state:
+        o: chacha20_state
+        for j in range(QR_COUNT):
+            a1: uint32_t = s.state[QR_A[diagonal][j]] + s.state[QR_B[diagonal][j]]
+            d1: uint32_t = rotl(s.state[QR_D[diagonal][j]] ^ a1, 16)
+            c1: uint32_t = s.state[QR_C[diagonal][j]] + d1
+            b1: uint32_t = rotl(s.state[QR_B[diagonal][j]] ^ c1, 12)
+            a2: uint32_t = a1 + b1
+            o.state[QR_A[diagonal][j]] = a2
+            o.state[QR_B[diagonal][j]] = b1
+            o.state[QR_C[diagonal][j]] = c1
+            o.state[QR_D[diagonal][j]] = rotl(d1 ^ a2, 8)
+        return o
+
+    return open_round
+
+
+open_column_round = make_open_round(0)
+open_diagonal_round = make_open_round(1)
+
+
+def make_round_stage(diagonal, open_round):
+    """The register after an open round of the other kind, then this round."""
+    previous = 1 - diagonal
+
+    @hw_func
+    def round_stage(s: chacha20_state) -> chacha20_state:
+        """s, the previous round, open: its c + d into the DSPs' P registers,
+        a, b and d into flops. Then b's last XOR, and this round, left open."""
+        a_r: Reg[uint32_t[QR_COUNT], NO_RESET]
+        b_r: Reg[uint32_t[QR_COUNT], NO_RESET]
+        d_r: Reg[uint32_t[QR_COUNT], NO_RESET]
+        closed: chacha20_state
+        for j in range(QR_COUNT):
+            c2: uint32_t = dsp_add_p(s.state[QR_C[previous][j]], s.state[QR_D[previous][j]])
+            closed.state[QR_A[previous][j]] = a_r[j]
+            closed.state[QR_B[previous][j]] = rotl(b_r[j] ^ c2, 7)
+            closed.state[QR_C[previous][j]] = c2
+            closed.state[QR_D[previous][j]] = d_r[j]
+            a_r[j] = s.state[QR_A[previous][j]]
+            b_r[j] = s.state[QR_B[previous][j]]
+            d_r[j] = s.state[QR_D[previous][j]]
+        return open_round(closed)
+
+    return round_stage
+
+
+column_round_stage = make_round_stage(0, open_column_round)
+diagonal_round_stage = make_round_stage(1, open_diagonal_round)
+
+
+@hw_func
+def close_diagonal_round(s: chacha20_state) -> chacha20_state:
+    """An open diagonal round's last adds and XORs, in the fabric."""
+    o: chacha20_state = s
+    for j in range(QR_COUNT):
+        c2: uint32_t = s.state[QR_C[1][j]] + s.state[QR_D[1][j]]
+        o.state[QR_B[1][j]] = rotl(s.state[QR_B[1][j]] ^ c2, 7)
+        o.state[QR_C[1][j]] = c2
+    return o
 
 
 def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
@@ -307,8 +416,9 @@ def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
         read_address: Reg[delay_address_t] = DELAY_WORDS - TWO_PASS_LATENCY
         new_valid: Reg[uint1_t]
         new_state: Reg[chacha20_state, NO_RESET]
-        # stages[k] holds a block after its k+1st round of the pass.
-        stages: Reg[chacha20_state[ROUND_STAGES], NO_RESET]
+        # The state after the last round of a pass. The registers between the
+        # rounds are in the round stages.
+        last_state: Reg[chacha20_state, NO_RESET]
         first_pass: Reg[uint1_t[ROUND_STAGES]]
         second_pass: Reg[uint1_t[ROUND_STAGES]]
         LAST = ROUND_STAGES - 1
@@ -325,7 +435,7 @@ def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
         write_address += 1
         read_address += 1
         f = result_fifo(
-            stream_out_if.ready, finish_func(waited.p1.rd_data, stages[LAST]), second_pass[LAST]
+            stream_out_if.ready, finish_func(waited.p1.rd_data, last_state), second_pass[LAST]
         )
         sim_assert(~second_pass[LAST] | f.data_in_ready, "ChaCha20 result FIFO overflow")
         o.stream_out_if.stream.data = f.data_out
@@ -342,20 +452,24 @@ def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
             ready = ~second_pass_next
             in_flight -= 1
 
-        # Last stage first: each one takes its predecessor's old value.
         again: uint1_t = first_pass[LAST]
         sim_assert(~(new_valid & again), "a new block meets a second pass")
         state: chacha20_state = new_state
         if again:
-            state = stages[LAST]
-        for k in range(LAST, 0, -1):
+            state = last_state
+        # Stage k computes round k of the pass; from stage 1 on, a stage
+        # starts with the register after the round before.
+        rounds: chacha20_state = open_column_round(state)
+        for k in range(1, ROUND_STAGES):
             if k % 2:
-                stages[k] = diagonal_round(stages[k - 1])
+                rounds = diagonal_round_stage(rounds)
             else:
-                stages[k] = column_round(stages[k - 1])
+                rounds = column_round_stage(rounds)
+        last_state = close_diagonal_round(rounds)
+        # Last stage first: each one takes its predecessor's old value.
+        for k in range(LAST, 0, -1):
             first_pass[k] = first_pass[k - 1]
             second_pass[k] = second_pass[k - 1]
-        stages[0] = column_round(state)
         first_pass[0] = new_valid
         second_pass[0] = again
         new_state = start_func(stream_in_if.stream.data)

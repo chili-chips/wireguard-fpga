@@ -177,6 +177,43 @@ Vivado 2026.2, 2026-12-04):
 | One pass, 19 stages | 19,325 | 13,359 | 8 + 1 | 0.46 ns |
 | Two passes | 10,877 | 5,634 | 8 + 1 | 1.98 ns |
 
+### Adds in DSP48E1s
+
+A quarter round is four 32-bit adds in a row, each followed by an XOR and a
+rotation; a stage computes all four in one clock. A DSP48E1 add can keep a
+register only at the start or the end of that path, and one between two
+other adds is too slow: a ring of 10 rounds with every add in a DSP misses
+80 MHz by 2.6 ns. So the last add of each quarter round, `c + d`, goes into a
+DSP and ends in its P register (`dsp_add_p`), the register between two
+rounds. The latency stays as it was. `b`'s last XOR and rotation
+(`b ^= c; b <<<= 7`) need the new `c`, so they move behind the register.
+
+A stage hands on its round "open": `c` before its last add, `b` before its last
+XOR. `round_stage` closes it behind the register and computes the next round.
+The first stage takes the full state from the mux, and the last closes its round
+in the fabric for the mux and the final add: 9 of the 10 register stages hold
+4 DSPs each, 36 in all. The other three adds of each quarter round, and all
+XORs, stay in LUTs.
+
+The next round's first add, `a + b`, could take `a` from a DSP input register
+too (72 DSPs, about 1,100 flops less), but then a stage starts and ends in a
+DSP: the routed SoC kept only +0.049 ns at 80 MHz, so we left it out.
+
+Vivado puts an add into a DSP only when told so, and Pypeline has no
+attribute for it: `1.hw/constraints/top.synth.xdc` sets `USE_DSP` on the add
+inside each `dsp_add_p` call, in the SoC's synthesis only. PipelineC's own
+synthesis check has no such file, so it times the adds in the fabric.
+
+The shared core alone, placed and routed at 80 MHz (`xc7a200t-2`, Vivado 2026.2,
+2026-12-05), with the `USE_DSP` line:
+
+| `chacha20_pipeline_shared` | LUT | FF | CARRY4 | DSP48 |
+| --- | ---: | ---: | ---: | ---: |
+| All adds in the fabric | 9,984 | 5,579 | 176 adds | 0 |
+| 36 adds in DSPs | 8,178 | 4,422 | 140 adds | 36 |
+
+The core's worst slack: 1.52 ns before, 1.63 ns after.
+
 ## Packet streams and the Poly1305 key
 
 `chacha20_fsm` in [chacha20.py](chacha20.py) adapts one direction's packet
