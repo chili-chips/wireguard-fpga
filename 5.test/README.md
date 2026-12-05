@@ -10,12 +10,12 @@ SPDX-License-Identifier: BSD-3-Clause
 
 | File | Commit | Built with | Timing |
 |---|---|---|---|
-| `wireguard-fpga.2026-12-04.d252584.bit` | `d252584` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.540 ns on the 80 MHz clock |
+| `wireguard-fpga.2026-12-04.4f86fff.bit` | `4f86fff` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.624 ns on the 80 MHz clock |
 
 Load it over JTAG, from `3.build/hw_build.Vivado`:
 
 ```
-vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-04.d252584.bit
+vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-04.4f86fff.bit
 ```
 
 ## Test Sequence
