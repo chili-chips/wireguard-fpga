@@ -235,13 +235,12 @@ checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1
 checkrtl  rdc/(logic|single_flop): register reset by u_clk_rst_gen\.sys_pll_locked captures [^ ]+, which u_clk_rst_gen\.eth_pll_locked resets, 
 # checkrtl rule sdc (top.xdc as the reference), limits of the plugin, not gaps
 # in top.xdc; Vivado finds every one of these objects and clocks:
-# - Vivado hierarchical names (u_eth_1/eth/...) are not found, nor the pins of
-#   the BUFGMUX_CTRL and ODDR instances that checkrtl_models replaces with
-#   flattened RTL (chipsalliance/uhdm2rtlil#1836)
-checkrtl ^constraints:0: 'u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/(gmii_bufgmux_inst/(I0|I1|O)|tx_ssio_sdr_inst/clk_oddr_inst/C)' sdc/no_object: 
-# - so the generated MII and GTX clocks on the BUFGMUX output are not found, and
-#   both clocks of the mux land on its MII input
-checkrtl ^1\.hw/top\.sv:[0-9]+: 'e[1-4]_txc' sdc/same_clock: clocks e[1-4]_mii_tx_clk and e[1-4]_gtx_clk are declared asynchronous 
+# - the two generated clocks on each port's BUFGMUX_CTRL output (e*_tx_gtx from
+#   the 125 MHz PLL on I0, e*_tx_mii from the PHY's e*_txc on I1, -add,
+#   physically exclusive) are each taken as every clock on the mux output, so
+#   every asynchronous pair with one of them, and the e*_gtx_clk derived from
+#   e*_tx_gtx, reads as one clock (chipsalliance/uhdm2rtlil#1859)
+checkrtl ^1\.hw/(top\.sv|fpgatech_lib/XILINX/fpga_pll_125M\.sv):[0-9]+: '(e[1-4]_txc|u_clk_rst_gen\.u_eth_pll\.eth_pll_out)' sdc/same_clock: clocks e[1-4]_(tx_gtx|tx_mii|gtx_clk|mii_tx_clk) and e[1-4]_(tx_gtx|tx_mii|gtx_clk|mii_tx_clk) are declared asynchronous
 # - a PLL's output clock is not derived from its input, as Vivado derives it
 #   (chipsalliance/uhdm2rtlil#1837): the 80 MHz system clock reads as
 #   undeclared and clk_p as clocking nothing
@@ -255,4 +254,4 @@ checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startup
 #   (get_cells -hier -filter), which Vivado applies (clock_interaction: False
 #   Path); the plugin counts only clock-level declarations
 #   (chipsalliance/uhdm2rtlil#1838)
-checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.(rx_mii_select_sync|rx_prescale_sync) \[0\]' sdc/undeclared_crossing: 2 signals of clock e[1-4]_(rx|gtx)_clk are captured in clock e[1-4]_(rx|gtx)_clk 
+checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.(rx_mii_select_sync|rx_prescale_sync) \[0\]' sdc/undeclared_crossing: 2 signals of clock e[1-4]_(rx_clk|gtx_clk|tx_gtx) are captured in clock e[1-4]_(rx_clk|gtx_clk|tx_gtx)

@@ -24,7 +24,7 @@ on:
 env:
   VERILATOR_REV: v5.054-420-g1b3f232f   # git describe; built from its hash
   VERILATOR_SHA: 1b3f232f
-  CHECKRTL_SHA: 8ce297e2                # chipsalliance/uhdm2rtlil, 2026-12-04
+  CHECKRTL_SHA: c08609b5                # chipsalliance/uhdm2rtlil, 2026-12-06
   OSS_CAD_SUITE_VERSION: '2026-11-26'
 
 jobs:
