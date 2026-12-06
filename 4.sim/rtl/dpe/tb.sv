@@ -124,7 +124,10 @@ module tb;
    initial begin
       int errors;
       rst = 1;
-      from_csr.dpe.fcr.pause.value = 0;
+      // all 0: no pause, empty tables (left X, the table RAMs' write
+      // enables are X on 4-state simulators); wg_port too, which resets to
+      // 51820 in hardware but takes no part in the routing checked here
+      from_csr = '{default: '0};
 
       repeat (5) @(negedge clk);
       rst = 0;

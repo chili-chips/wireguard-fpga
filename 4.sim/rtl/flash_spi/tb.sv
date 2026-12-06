@@ -55,6 +55,17 @@ module tb #(
   assign csr_sta.cryptokey_table.rd_ack  = 1'b0;
   assign csr_sta.cryptokey_table.wr_ack  = 1'b0;
   assign csr_sta.cryptokey_table.rd_data = '0;
+  // nor are the other clients: their inputs stay 0, or the counters and status
+  // fields that load from them hold X (JanusHDL --xprop merge lists them)
+  assign csr_sta.cpu_fifo  = '{default: '0};
+  assign csr_sta.uart      = '{default: '0};
+  assign csr_sta.gpio      = '{default: '0};
+  assign csr_sta.ethernet  = '{default: '0};
+  assign csr_sta.dpe       = '{default: '0};
+  assign csr_sta.cycle     = '{default: '0};
+  assign csr_sta.trng      = '{default: '0};
+  assign csr_sta.hw_cfg    = '{default: '0};
+  assign csr_sta.dpe_drops = '{default: '0};
 
   soc_csr u_csr (
       .bus     (bus),

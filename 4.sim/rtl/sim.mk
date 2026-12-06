@@ -10,11 +10,13 @@
 # then includes this file. SIM picks the simulator:
 #   make                  Verilator (default)
 #   make SIM=icarus       Icarus Verilog (iverilog -g2012, vvp)
-#   make SIM=janushdl     JanusHDL (jhdl 0.21 or later)
+#   make SIM=janushdl     JanusHDL (jhdl 0.23 or later)
 # Each simulator builds and runs in OUT (default output/): sim.log, wave.fst.
 # With Verilator (2-state) each register without a reset or an initial value
 # starts at a random value, so a missing reset shows. The seed is printed at
-# the start: SEED=<n> repeats a run, SEED=off starts them at 0.
+# the start: SEED=<n> repeats a run, SEED=off starts them at 0. JanusHDL
+# (4-state) runs with --xprop merge, so an if or case on X shows too
+# (XPROP=standard: as the standard has it).
 # PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1); the -G options
 # in VFLAGS set tb's parameters on every simulator. TIMESCALE is
 # 1ns/1ns unless a bench sets another: no `timescale in our HDL, the command
@@ -118,14 +120,18 @@ else ifeq ($(SIM),janushdl)
 # jhdl stops a run over 4 GiB; the decryptor's, with its waves, takes more
 JHDL_MAX_MEMORY ?= 8G
 export JHDL_MAX_MEMORY
+# an if or case on X takes both ways and merges them (X where they differ), and
+# the run ends with a list of those conditions (jhdl 0.23 or later)
+XPROP ?= merge
 
 compile: unpack $(OUT)/files.f
 	jhdl --elaborate-only --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
-		$(addprefix -g,$(TOP_PARAMS)) -f $(OUT)/files.f $(SRC)
+		$(addprefix -g,$(TOP_PARAMS)) --xprop $(XPROP) -f $(OUT)/files.f $(SRC)
 
 sim: unpack $(OUT)/files.f
 	cd $(OUT); jhdl --top $(TB_NAME) --timescale $(TIMESCALE) +define+SIM_ONLY \
-		$(addprefix -g,$(TOP_PARAMS)) -f files.f $(SRC_ABS) --fst wave.fst $(PLUSARGS) | tee sim.log
+		$(addprefix -g,$(TOP_PARAMS)) --xprop $(XPROP) -f files.f $(SRC_ABS) --fst wave.fst \
+		$(PLUSARGS) | tee sim.log
 	$(CHECK)
 
 #------------------------

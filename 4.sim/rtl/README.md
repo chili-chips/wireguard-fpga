@@ -11,11 +11,11 @@ One directory per block. In it:
 ```
 make                  # Verilator (default)
 make SIM=icarus       # Icarus Verilog
-make SIM=janushdl     # JanusHDL 0.21 or later
+make SIM=janushdl     # JanusHDL 0.23 or later
 make wave             # GTKWave on output/wave.fst
 ```
 
-The rules are in [`sim.mk`](sim.mk): `output/sim.log` and `output/wave.fst` with every simulator, timescale `1ns/1ns` unless a bench sets `TIMESCALE` (the TRNG bench: `1ns/1ps`), and `PLUSARGS` for the simulation (`make PLUSARGS=+trng_rings=1`). A bench's `-G` options in `VFLAGS` set `tb`'s parameters on every simulator (Icarus `-P`, JanusHDL `-g`): `make SIM=janushdl LOOPBACK=0` in `dpe_wg_decryptor`. JanusHDL runs with `JHDL_MAX_MEMORY=8G` (its default limit, 4 GiB, stops the decryptor's run with waves). With Verilator, registers without a reset or an initial value start at random values, so a missing reset shows ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)). `sim.log` begins with the seed: `make SEED=<n>` repeats a run, `SEED=off` starts them at 0. `OUT=output-<name>` builds and runs in that folder instead of `output/`, so two runs of one bench can go side by side (`run-regression.sh`); `NPROC` sets the C++ build's jobs (default: all cores).
+The rules are in [`sim.mk`](sim.mk): `output/sim.log` and `output/wave.fst` with every simulator, timescale `1ns/1ns` unless a bench sets `TIMESCALE` (the TRNG bench: `1ns/1ps`), and `PLUSARGS` for the simulation (`make PLUSARGS=+trng_rings=1`). A bench's `-G` options in `VFLAGS` set `tb`'s parameters on every simulator (Icarus `-P`, JanusHDL `-g`): `make SIM=janushdl LOOPBACK=0` in `dpe_wg_decryptor`. JanusHDL runs with `JHDL_MAX_MEMORY=8G` (its default limit, 4 GiB, stops the decryptor's run with waves). With Verilator, registers without a reset or an initial value start at random values, so a missing reset shows ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)). `sim.log` begins with the seed: `make SEED=<n>` repeats a run, `SEED=off` starts them at 0. JanusHDL (4-state) runs with `--xprop merge` (`XPROP=standard` for the standard's behaviour): an `if` or `case` on X takes both ways, and the run ends with a list of those conditions. With 0.29.0 every bench passes so (2026-12-06); outside the old C core (`chacha20poly1305_encrypt`, no reset), every condition on the list is X only at time 0 or the first clock edge, in reset. `OUT=output-<name>` builds and runs in that folder instead of `output/`, so two runs of one bench can go side by side (`run-regression.sh`); `NPROC` sets the C++ build's jobs (default: all cores).
 
 ## Self-checking DPE benches
 

@@ -446,14 +446,18 @@ assign gmii[3].txd  = e4_txd;
    );
 
 
-// Registers may start at random values (SEED in MakefileVProc.mk):
-// versimSV.cpp starts with the assertions off, and they go on here, once the
-// reset has acted and the CPU has decoded its first instruction (its decode
-// flops have no reset)
+// Registers may start at random values (SEED in MakefileVProc.mk): the
+// assertions start off and go on once the reset has acted and the CPU has
+// decoded its first instruction (its decode flops have no reset).
+// $assertcontrol with all assertion types (the default, 255), as
+// $assertoff/$asserton leave out unique, unique0, priority and expect
+// (IEEE 1800-2023, the assertion control tasks). Verilator honours it for
+// unique/priority; JanusHDL 0.29.0 still reports them while off.
    initial begin
+      $assertcontrol(4);  // off
       @(negedge dut.sys_rst);
       repeat (16) @(posedge dut.sys_clk);
-      $asserton;
+      $assertcontrol(3);  // on
    end
 
 // Simulation: filling the routing_table

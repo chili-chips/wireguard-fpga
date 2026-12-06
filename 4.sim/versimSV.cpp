@@ -72,9 +72,6 @@ int main(int argc, char** argv, char**) {
    const std::unique_ptr<VerilatedContext> contextp{new VerilatedContext};
    contextp->traceEverOn(true);
    contextp->commandArgs(argc, argv);
-   // tb.sv turns them on after the reset; here, as $assertcontrol does not
-   // turn off the "unique if" checks (Verilator 5.055)
-   contextp->assertOn(false);
 
    // Construct the Verilated model, from Vtop.h generated from Verilating
    const std::unique_ptr<Vtb> topp{new Vtb{contextp.get()}};
