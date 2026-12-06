@@ -697,7 +697,18 @@ What would change it, biggest first:
    tag wait. Encrypt then tends to N clocks, decrypt to about N + the tag
    check. The DPE wrappers follow on our side.
 2. **A shorter fixed tag latency** (about 72 clocks): it sets the small-packet
-   rate. The MAC's share is 29 now, so ChaCha20's latency comes next.
+   rate. The MAC's share is 29 now. What binds the rest (measured 2026-12-05):
+   - Decrypt, and encrypt above a few blocks: the MAC's key. The key block
+     leaves ChaCha20 23 clocks after the first beat, and `r^7` follows 25
+     clocks later ([Start](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
+     The ciphertext waits in the authentication FIFO.
+   - Encrypt, 20 B: the ciphertext. Its block enters ChaCha20 4 clocks after
+     the key block (the beats are packed first), and reaches the MAC 9 clocks
+     after the key.
+   - So computing the keystream ahead of the data gains at most 3 clocks
+     (encrypt, 20 B): the core sees key and nonce only 3 clocks (encrypt) or
+     1 clock (decrypt) before the first beat, one packet at a time. Shortening
+     the key's path (Start, the key block) is the lever.
 3. **The clock** is not the lever: decrypt would need 89 MHz, and
    the routed SoC is built for 80 MHz
    ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
