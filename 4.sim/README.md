@@ -743,7 +743,7 @@ The speed comes from VProc's [coroutine patch](#local-changes): before it, every
 | Component | In use | Source |
 |---|---|---|
 | Verilator | 5.055 (devel, `v5.054-550-g7d00ea0d`) | [verilator.org](https://verilator.org) |
-| JanusHDL | 0.29.0 (0.23 or later), optional (`SIM=janushdl`): runs, too slow to end the default test, see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
+| JanusHDL | 0.30.0 (0.23 or later), optional (`SIM=janushdl`): runs, too slow to end the default test, see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
 | VProc **(modified, see below)** | 1.13.4 + 2 (`ae80e5b5`) | [wyvernSemi/vproc](https://github.com/wyvernSemi/vproc) |
 | mem_model | `main` c7b9c62 (1.0.1 + one fix) | [wyvernSemi/mem_model](https://github.com/wyvernSemi/mem_model) |
 | rv32 ISS **(modified, see below)** | 1.3.3 (`774d84fa`) | [wyvernSemi/rv32](https://github.com/wyvernSemi/rv32) |
