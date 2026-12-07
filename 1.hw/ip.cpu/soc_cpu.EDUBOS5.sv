@@ -6,7 +6,7 @@
 // Wireguard-1GE FPGA * NLnet-sponsored open-source implementation
 //--------------------------------------------------------------------------
 // Description:
-//   soc_cpu with the eduBOS5 core (cpu.EDUBOS5/, from openPCIE). Same module
+//   soc_cpu with the eduBOS5 core (cpu.EDUBOS5/, from the eduBOS5 repo). Same module
 //   name and ports as soc_cpu.PICORV32.sv: top.filelist picks the core by
 //   which soc_cpu file it lists. Same address map:
 //
