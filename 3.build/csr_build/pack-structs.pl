@@ -15,9 +15,6 @@
 #   reads as a whole; the logic is the same, checked with Yosys.
 #
 #   usage: perl pack-structs.pl csr.sv csr_pkg.sv
-#
-#   Master: openCologne-PCIE 4.build/csr_build; copies in openPCIE, eduBOS5,
-#   Elreg-Phase2, wireguard-fpga and uberClock must match.
 #==========================================================================
 
 use strict;
