@@ -98,7 +98,7 @@
 //
 //   A frame that passes (bypass: not WireGuard data of a known peer) goes
 //   out between two frames of emit, ahead of packets still in the core
-//   (PASS_AHEAD; else it waits until every packet before it is out). Emit
+//   (PASS_AHEAD, the default; else it waits until every packet before it is out). Emit
 //   has the output first: it starts a frame when the core releases the
 //   plaintext (all of it, after the tag check), and keeps the output to the
 //   frame's end. So the decrypted frames keep their order, and the passing
@@ -147,19 +147,21 @@ module dpe_wg_decryptor
     // (about 210 bits of LUTRAM) each; 3 reach it. At most 4: the core holds
     // their plaintext until their tags are checked (see VERIFY_BEATS)
     parameter int OVERLAP    = 4,
-    // A frame that passes (bypass) waits for the packets that came before
-    // it and are still in the core (0), or may leave before them (1).
-    // 0 (default): every frame leaves in the order it came; mixed traffic
-    //    (encrypt and decrypt packets alternating) goes one packet at a time
-    //    through each block: 185 clocks a frame at 1420 B, 41.5 at 20 B.
-    // 1: mixed traffic overlaps too: 130 and 14 clocks. Frames of one flow
-    //    (an IPv4 5-tuple) keep their order: they all take one path through
-    //    the block (see the header). Frames of other flows may pass each
-    //    other, so a packet to a peer can take its counter before one that
-    //    came earlier (a hairpin still being decrypted): legal, but the
-    //    system bench's model gives counters in arrival order, so only its
-    //    perf cases check 1 (make overlap: byp, mix)
-    parameter bit PASS_AHEAD = 1'b0
+    // A frame that passes (bypass) may leave before packets that came
+    // before it and are still in the core (1), or waits for them (0).
+    // 1 (default): mixed traffic (encrypt and decrypt packets alternating)
+    //    overlaps too: 130 clocks a frame at 1420 B, 14 at 20 B, against 185
+    //    and 41. Safe: the packets decrypted keep their order among
+    //    themselves, and so do the passing frames; an inner IPv4 flow
+    //    (5-tuple) comes in the tunnel or outside it, so it keeps its order.
+    //    On a peer's outer UDP flow, handshakes and keepalives (to the CPU)
+    //    may pass data still in the core (see the header): WireGuard takes
+    //    them in any order (counters, the replay window, timers), as UDP may
+    //    reorder them anyway. Frames of different flows change order, which
+    //    IPv4 allows. The system bench checks it (sys_check.py flow_order).
+    // 0: every frame leaves in the order it came, and mixed traffic goes one
+    //    packet at a time through each block.
+    parameter bit PASS_AHEAD = 1'b1
 ) (
     axis_if.s_axis inp,
     axis_if.m_axis outp,

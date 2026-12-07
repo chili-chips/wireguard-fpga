@@ -667,7 +667,7 @@ CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 | --- | ---: | ---: | ---: | ---: |
 | Encrypt, 1420 B | 170 | 101 | 9.00 | 33 MHz |
 | Decrypt, 1420 B | 269 | 101 | 9.00 | 33 MHz |
-| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 184.5 (average); 130.3 with `PASS_AHEAD` | 4.93; 6.97 | 61 MHz; 43 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 (average; 184.5 with `PASS_AHEAD=0`) | 6.97 | 43 MHz |
 | Encrypt, 20 B (smallest) | 75 | 26 | 0.49 | 155 MHz |
 | Decrypt, 20 B (smallest) | 74 | 26 | 0.49 | 155 MHz |
 
@@ -691,16 +691,16 @@ Where the clocks go:
 - **20 B:** the MAC's Finish. One packet finishes at a time, and its seven
   operations chain over 25 clocks
   ([schedules](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
-- **Mixed:** by default as before. A frame that passes a block (bypass)
-  waits until the packets in its core are out, so frames leave in the order
-  they came: an encrypt packet waits in the decryptor behind the decrypt
-  ahead of it, and the other way round. 20 B alternating: 41 clocks a
-  frame (41 before). With `PASS_AHEAD` (`dpe_switch`, off by default) a
-  bypass frame may leave between two frames of the block's emit, ahead of
-  packets still in the core; frames of one flow (an IPv4 5-tuple) keep their
-  order: 1420 B alternating 130.3 clocks a frame, 20 B 13.9. What is left at
-  1420 B: the encryptor holds its output from a frame's first ciphertext
-  beat to its tag, which comes up to the MAC's Finish later.
+- **Mixed:** a frame that passes a block (bypass) leaves between two frames
+  of the block's emit, ahead of packets still in its core (`PASS_AHEAD`,
+  `dpe_switch`, on by default); frames of one flow (an IPv4 5-tuple) keep
+  their order, and a peer's packets take their counters in the order they
+  are encrypted. 1420 B alternating: 130.3 clocks a frame, 20 B 13.9. With
+  `PASS_AHEAD=0` a bypass frame waits until the packets in the core are
+  out, so frames leave in the order they came: 184.5 and 41, as one at a
+  time. What is left at 1420 B: the encryptor holds its output from a
+  frame's first ciphertext beat to its tag, which comes up to the MAC's
+  Finish later.
 - **Counters:** the encryptor writes `send_cnt + 1` back when a packet starts,
   so the CSR's `send_cnt` counts packets started, and a frame dropped later
   for a bad IPv4 length has used a counter.
@@ -708,8 +708,8 @@ Where the clocks go:
 What would change it, biggest first:
 
 1. **Mixed traffic, 1420 B: let the encryptor send a frame only when it is
-   whole** (its tag in), so a passing frame never waits for a tag
-   (`PASS_AHEAD` on): a buffer of one frame (2 RAMB36), or a sign from the
+   whole** (its tag in), so a passing frame never waits for a tag: a
+   buffer of one frame (2 RAMB36), or a sign from the
    core that the tag is in. Estimated about 95 clocks a frame.
 2. **A shorter fixed tag latency** (about 72 clocks): one at a time, it set the
    small-packet rate; with overlap it only sets the latency. The MAC's share

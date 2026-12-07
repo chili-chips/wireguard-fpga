@@ -63,16 +63,17 @@
 //   timing.
 //
 //   A frame that passes (bypass: not to be encrypted) goes out between two
-//   frames of emit, ahead of packets still in the core (PASS_AHEAD; else it
-//   waits until every packet before it is out). Emit has the output first:
-//   it starts a frame when the core has its first ciphertext beat, and
-//   keeps the output to the frame's end. So the encrypted frames keep their
-//   order, and the passing ones theirs. A flow (an IPv4 5-tuple) is routed
-//   by its destination, so all its frames take one of the two paths and
-//   keep their order; only frames the route or TTL sends elsewhere (to the
-//   CPU: TTL 1, our address) can pass frames of their flow, which the CPU
-//   answers anyway. Frames of different flows may change order, which
-//   IPv4 allows.
+//   frames of emit, ahead of packets still in the core (PASS_AHEAD, the
+//   default; else it waits until every packet before it is out). Emit has
+//   the output first: it starts a frame when the core has its first
+//   ciphertext beat, and keeps the output to the frame's end. So the
+//   encrypted frames keep their order, and the passing ones theirs. A flow
+//   (an IPv4 5-tuple) is routed by its destination, so all its frames take
+//   one of the two paths and keep their order; only frames the route or TTL
+//   sends elsewhere (to the CPU: TTL 1, our address) can pass frames of
+//   their flow, which the CPU answers anyway. Frames of different flows may
+//   change order, which IPv4 allows; so may packets to one peer, which take
+//   their counters in the order they are encrypted.
 //
 //   Each packet takes the next send_cnt as its nonce counter and writes
 //   send_cnt + 1 back at once, in the clock after the peer table's answer,
@@ -112,19 +113,22 @@ module dpe_wg_encryptor
     // packets. More: up to the core's own rate, one queue entry (about 320
     // bits of LUTRAM) each
     parameter int OVERLAP    = 4,
-    // A frame that passes (bypass) waits for the packets that came before
-    // it and are still in the core (0), or may leave before them (1).
-    // 0 (default): every frame leaves in the order it came; mixed traffic
-    //    (encrypt and decrypt packets alternating) goes one packet at a time
-    //    through each block: 185 clocks a frame at 1420 B, 41.5 at 20 B.
-    // 1: mixed traffic overlaps too: 130 and 14 clocks. Frames of one flow
-    //    (an IPv4 5-tuple) keep their order: they all take one path through
-    //    the block (see the header). Frames of other flows may pass each
-    //    other, so a packet to a peer can take its counter before one that
-    //    came earlier (a hairpin still being decrypted): legal, but the
-    //    system bench's model gives counters in arrival order, so only its
-    //    perf cases check 1 (make overlap: byp, mix)
-    parameter bit PASS_AHEAD = 1'b0
+    // A frame that passes (bypass) may leave before packets that came
+    // before it and are still in the core (1), or waits for them (0).
+    // 1 (default): mixed traffic (encrypt and decrypt packets alternating)
+    //    overlaps too: 130 clocks a frame at 1420 B, 14 at 20 B, against 185
+    //    and 41. Safe: the packets to encrypt keep their order among
+    //    themselves, and so do the passing frames; an IPv4 flow (5-tuple)
+    //    takes one of the two paths, so it keeps its order, but for its
+    //    frames that go to the CPU (TTL 1, our address: see the header), which
+    //    may pass it. Frames of different flows change order, which IPv4
+    //    allows. So a packet to a peer may take a later counter than one that
+    //    came earlier (a hairpin still being decrypted): counters stay unique
+    //    and rising in the order sent, all WireGuard asks. The system bench
+    //    checks exactly that (sys_check.py flow_order).
+    // 0: every frame leaves in the order it came, and mixed traffic goes one
+    //    packet at a time through each block.
+    parameter bit PASS_AHEAD = 1'b1
 ) (
     axis_if.s_axis               inp,
     axis_if.m_axis               outp,

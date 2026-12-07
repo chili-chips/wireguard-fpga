@@ -7,7 +7,8 @@ built here from the plaintext (../wg_check.py's RFC 8439 reference),
 independent of the RTL.
 
   sys_check.py gen PLAIN.pcap IN.pcap   the bench's input
-  sys_check.py check PLAIN.pcap OUT.pcap META.txt   the output: each frame
+  sys_check.py check PLAIN.pcap OUT.pcap META.txt DROPS.txt [flow]   the
+      output (flow: dpe_switch PASS_AHEAD, see flow_order): each frame
       byte for byte, in order, its tuser (dst, bypass_all) and, where a
       case gives one, its tid from META
   sys_check.py perf PLAIN.pcap CASE N IN.pcap WANT.pcap   throughput input
@@ -707,33 +708,79 @@ def perf_frames(plain_path, case, n):
     return frames
 
 
+def wg_open(frame):
+    """A WireGuard data frame from this device to an entry's peer: (entry,
+    counter, the plaintext: the padded inner IPv4 packet), else None."""
+    if (len(frame) < 58 + 32 or frame[12:14] != b'\x08\x00' or frame[23] != 17
+            or int.from_bytes(frame[34:36], 'big') != US['port']
+            or int.from_bytes(frame[42:46], 'little') != 4):
+        return None
+    rid = int.from_bytes(frame[46:50], 'little')
+    n = next((n for n, q in PEERS.items() if q['remote_id'] == rid), None)
+    if n is None:
+        return None
+    ctr = int.from_bytes(frame[50:58], 'little')
+    nonce = bytes(4) + ctr.to_bytes(8, 'little')
+    return n, ctr, wg.chacha20(PEERS[n]['enc'], nonce, frame[58:-16])
+
+
+def wg_reseal(frame, ctr):
+    """The same WireGuard data frame at another counter."""
+    n, _, pt = wg_open(frame)
+    nonce = bytes(4) + ctr.to_bytes(8, 'little')
+    ct = wg.chacha20(PEERS[n]['enc'], nonce, pt)
+    return frame[:50] + ctr.to_bytes(8, 'little') + ct + wg.aead_tag(PEERS[n]['enc'], nonce, ct)
+
+
 def flow(frame):
     """A frame's flow: an IPv4 frame's 5-tuple (protocol, source and
     destination address, and the 4 bytes after the header: the UDP or TCP
-    ports), else its Ethernet header. dpe_switch keeps the order of the
-    frames of one flow; frames of different flows may pass each other (a
-    bypass frame ahead of packets in the core, dpe_wg_encryptor PASS_AHEAD)."""
+    ports), else its Ethernet header; a WireGuard frame to a peer, that of
+    the packet inside, per entry. dpe_switch keeps the order of the frames
+    of one flow; frames of different flows may pass each other (a bypass
+    frame ahead of packets in the core, dpe_wg_encryptor PASS_AHEAD)."""
+    sealed = wg_open(frame)
+    if sealed:
+        return b'wg' + bytes([sealed[0]]) + flow(bytes(12) + b'\x08\x00' + sealed[2])
     if frame[12:14] == b'\x08\x00' and len(frame) >= 34:
         ihl = 4 * (frame[14] & 15)
         return b'ip' + frame[23:24] + frame[26:34] + frame[14 + ihl:18 + ihl]
     return b'eth' + frame[:14]
 
 
-def flow_order(want, got):
+def flow_order(want, got, in_order=True):
     """Match each frame of got with the next unmatched frame of its flow in
-    want; they must be equal. Returns (the want index of each got frame,
-    None) or (None, what is wrong)."""
-    left = {}
+    want; they must be equal, byte for byte. The encryptor gives each packet
+    the next counter of its entry as it encrypts it: in_order, that is
+    want's (frames in arrival order); else, with frames of other flows
+    passing each other (a hairpin still decrypted while plaintext to the
+    same peer goes ahead), the k-th frame out to an entry has the k-th
+    counter want has for it (strictly rising, no gap, none twice), and its
+    want frame is taken at that counter. Returns (the want index of each got
+    frame, None) or (None, what is wrong)."""
+    left, ctrs = {}, {}
     for i, w in enumerate(want):
         left.setdefault(flow(w), []).append(i)
+        sealed = wg_open(w)
+        if sealed:
+            ctrs.setdefault(sealed[0], []).append(sealed[1])
+    nth = {n: 0 for n in ctrs}
     order = []
     for j, g in enumerate(got):
         q = left.get(flow(g))
         if not q:
             return None, f'frame {j}: no frame of its flow left to come'
         i = q.pop(0)
-        if want[i] != g:
-            w = want[i]
+        w = want[i]
+        sealed = wg_open(g)
+        if sealed and not in_order:
+            n, ctr = sealed[0], sealed[1]
+            k = nth[n]
+            if k >= len(ctrs[n]) or ctr != sorted(ctrs[n])[k]:
+                return None, f'frame {j}: entry {n} counter {ctr}, not its next'
+            nth[n] += 1
+            w = wg_reseal(w, ctr)
+        if w != g:
             n = next((k for k in range(min(len(w), len(g))) if w[k] != g[k]), min(len(w), len(g)))
             return None, (f'frame {j}: its flow\'s next is frame {i}; differs at byte {n} '
                           f'(length {len(g)}, want {len(w)})')
@@ -760,7 +807,7 @@ def main(mode, plain_path, *paths):
         # another flow's (dpe_switch PASS_AHEAD)
         got, want = wg.packets(plain_path), wg.packets(paths[0])
         how = paths[1] if len(paths) > 1 else ''
-        order, err = flow_order(want, got)
+        order, err = flow_order(want, got, how not in ('flow', 'overtake'))
         if err or len(got) != len(want):
             print(f'{len(got)} frames out, want {len(want)}: {err or "frames missing"}')
             return 1
@@ -791,16 +838,21 @@ def main(mode, plain_path, *paths):
     raced = len(got) - fixed  # entry 8's frames out before its clear
     # each flow in order (frames of other flows may pass each other); the
     # frames not out are the race's last ones
-    order, err = flow_order([c[1] for c in want], got)
+    in_order = not (len(paths) > 3 and paths[3] == 'flow')  # dpe_switch PASS_AHEAD 0
+    order, err = flow_order([c[1] for c in want], got, in_order)
     if err:
         print(err)
         return 1
-    if overtaken(order):  # PASS_AHEAD 0: in order
+    if in_order and overtaken(order):
         print(f'{overtaken(order)} frames out of order')
         return 1
     out = set(order)
     if any(i not in out and not (len(c) > 5 and c[5] == 'race') for i, c in enumerate(want)):
         print('a frame not out, not of the race')
+        return 1
+    race_at = [i for i, c in enumerate(want) if len(c) > 5 and c[5] == 'race']
+    if sorted(i for i in order if i in race_at) != race_at[:raced]:
+        print('the race\'s frames out are not its first ones')
         return 1
     for i, (j, g, m) in enumerate(zip(order, got, meta)):
         c = want[j]
@@ -820,7 +872,8 @@ def main(mode, plain_path, *paths):
             print(f'drops ({" ".join(DROP_KEYS)}) {n}, want {w}')
             return 1
     print(f'{len(got)} frames, as they should be ({len(cases) - len(got)} dropped, '
-          f'{raced} of {len(race)} out before the clear race; drops counted: {EGRESS_DROPS})')
+          f'{raced} of {len(race)} out before the clear race; drops counted: {EGRESS_DROPS}; '
+          f'{overtaken(order)} passed by another flow\'s)')
     return 0
 
 

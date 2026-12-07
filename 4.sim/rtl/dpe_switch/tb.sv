@@ -76,8 +76,8 @@ module tb
     parameter int PASS_PCT = 60,   // the throttles on both sides
     parameter bit PERF     = 1'b0,  // the throughput run (see above)
     // dpe_switch's: a bypass frame may leave before packets in the core
-    // (perf only: the model gives counters in arrival order)
-    parameter bit PASS_AHEAD = 1'b0
+    // (sys_check.py then checks each flow's order, not all frames')
+    parameter bit PASS_AHEAD = 1'b1
 );
   logic clk, rst, rst_src;  // rst_src: the source waits for the tables
   logic pcapfinished, idle;

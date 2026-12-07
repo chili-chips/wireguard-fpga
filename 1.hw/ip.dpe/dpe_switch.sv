@@ -83,10 +83,10 @@ module dpe_switch
   import net_pkg::*;
   import lkup_pkg::*;
 #(
-    // the encryptor's and the decryptor's: 1, a bypass frame may leave
-    // before packets still in the core (frames of one flow keep their
+    // the encryptor's and the decryptor's: 1 (default), a bypass frame may
+    // leave before packets still in the core (frames of one flow keep their
     // order); 0, it waits (dpe_wg_encryptor has the pros and cons)
-    parameter bit PASS_AHEAD = 1'b0
+    parameter bit PASS_AHEAD = 1'b1
 ) (
     axis_if.s_axis       inp,
     axis_if.m_axis       outp,
