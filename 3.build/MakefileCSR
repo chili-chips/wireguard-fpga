@@ -36,6 +36,7 @@ $(PKRDLTOP): MakefileCSR
 
 rtl: $(RDLSRC) $(MEMSRC)
 	@peakrdl regblock $< $(MEMDEFS) -o $(GENDIR)/ --cpuif passthrough --top $(RDLCSRTOP)
+	@perl $(RDLDIR)/pack-structs.pl $(GENDIR)/$(RDLCSRTOP).sv $(GENDIR)/$(RDLCSRTOP)_pkg.sv   # its structs packed
 
 $(PKRDLHTML): $(RDLSRC) $(MEMSRC)
 	@peakrdl html $< $(MEMDEFS) -o $@ --top $(RDLWGTOP)

@@ -67,9 +67,9 @@ module csr (
     //--------------------------------------------------------------------------
     // Address Decode
     //--------------------------------------------------------------------------
-    typedef struct {
-        struct {
-            struct {
+    typedef struct packed {
+        struct packed {
+            struct packed {
                 logic data_31_0;
                 logic data_63_32;
                 logic data_95_64;
@@ -78,7 +78,7 @@ module csr (
                 logic trigger;
                 logic status;
             } rx;
-            struct {
+            struct packed {
                 logic data_31_0;
                 logic data_63_32;
                 logic data_95_64;
@@ -88,27 +88,27 @@ module csr (
                 logic status;
             } tx;
         } cpu_fifo;
-        struct {
+        struct packed {
             logic rx;
             logic rx_trigger;
             logic tx;
             logic tx_trigger;
         } uart;
         logic gpio;
-        struct {
+        struct packed {
             logic status;
             logic mac_47_32;
             logic mac_31_0;
-        } ethernet[4];
+        } [0:3] ethernet;
         logic hw_id;
         logic hw_version;
-        struct {
+        struct packed {
             logic fcr;
             logic wg_port;
             logic wg_ip;
         } dpe;
         logic cycle;
-        struct {
+        struct packed {
             logic ctrl;
             logic status;
             logic data;
@@ -116,7 +116,7 @@ module csr (
             logic apt_max;
         } trng;
         logic hw_cfg;
-        struct {
+        struct packed {
             logic nsec;
             logic sec_lo;
             logic sec_hi;
@@ -125,17 +125,17 @@ module csr (
             logic set_sec_hi;
             logic ctrl;
         } rtc;
-        struct {
+        struct packed {
             logic ctrl;
             logic tx;
             logic status;
             logic tx4;
             logic rx4;
         } flash;
-        struct {
+        struct packed {
             logic ip;
-        } eth_ip[4];
-        struct {
+        } [0:3] eth_ip;
+        struct packed {
             logic l2;
             logic pending;
             logic src;
@@ -266,284 +266,284 @@ module csr (
     //--------------------------------------------------------------------------
     // Field logic
     //--------------------------------------------------------------------------
-    typedef struct {
-        struct {
-            struct {
-                struct {
-                    struct {
+    typedef struct packed {
+        struct packed {
+            struct packed {
+                struct packed {
+                    struct packed {
                         logic [31:0] next;
                         logic load_next;
                     } tdata;
                 } data_31_0;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] next;
                         logic load_next;
                     } tdata;
                 } data_63_32;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] next;
                         logic load_next;
                     } tdata;
                 } data_95_64;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] next;
                         logic load_next;
                     } tdata;
                 } data_127_96;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [2:0] next;
                         logic load_next;
                     } tuser_dst;
-                    struct {
+                    struct packed {
                         logic next;
                         logic load_next;
                     } tuser_bypass_stage;
-                    struct {
+                    struct packed {
                         logic next;
                         logic load_next;
                     } tuser_bypass_all;
-                    struct {
+                    struct packed {
                         logic [5:0] next;
                         logic load_next;
                     } tid;
-                    struct {
+                    struct packed {
                         logic next;
                         logic load_next;
                     } tlast;
-                    struct {
+                    struct packed {
                         logic [15:0] next;
                         logic load_next;
                     } tkeep;
                 } control;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic next;
                         logic load_next;
                     } tvalid;
                 } trigger;
             } rx;
-            struct {
-                struct {
-                    struct {
+            struct packed {
+                struct packed {
+                    struct packed {
                         logic next;
                         logic load_next;
                     } tready;
                 } trigger;
             } tx;
         } cpu_fifo;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } read;
             } rx_trigger;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [7:0] next;
                     logic load_next;
                 } data;
             } tx;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } write;
             } tx_trigger;
         } uart;
-        struct {
-            struct {
+        struct packed {
+            struct packed {
                 logic next;
                 logic load_next;
             } led1;
-            struct {
+            struct packed {
                 logic next;
                 logic load_next;
             } led2;
         } gpio;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [15:0] next;
                     logic load_next;
                 } mac;
             } mac_47_32;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } mac;
             } mac_31_0;
-        } ethernet[4];
-        struct {
-            struct {
-                struct {
+        } [0:3] ethernet;
+        struct packed {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } pause;
             } fcr;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [15:0] next;
                     logic load_next;
                 } port;
             } wg_port;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } ip;
             } wg_ip;
         } dpe;
-        struct {
-            struct {
+        struct packed {
+            struct packed {
                 logic [31:0] next;
                 logic load_next;
                 logic incrthreshold;
                 logic overflow;
             } count;
         } cycle;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } enable;
-                struct {
+                struct packed {
                     logic next;
                     logic load_next;
                 } raw;
-                struct {
+                struct packed {
                     logic [3:0] next;
                     logic load_next;
                 } rate;
             } ctrl;
         } trng;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [29:0] next;
                     logic load_next;
                 } nsec;
             } set_nsec;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } sec;
             } set_sec_lo;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } sec;
             } set_sec_hi;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } load;
             } ctrl;
         } rtc;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic next;
                     logic load_next;
                 } cs;
             } ctrl;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [7:0] next;
                     logic load_next;
                 } data;
             } tx;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } data;
             } tx4;
         } flash;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                 } ip;
             } ip;
-        } eth_ip[4];
-        struct {
-            struct {
-                struct {
+        } [0:3] eth_ip;
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } l2;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } pending;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } src;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } own;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } ttl;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } tx_nosession;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } rx_nosession;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
                     logic overflow;
                 } count;
             } csum;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] next;
                     logic load_next;
                     logic incrthreshold;
@@ -554,224 +554,224 @@ module csr (
     } field_combo_t;
     field_combo_t field_combo;
 
-    typedef struct {
-        struct {
-            struct {
-                struct {
-                    struct {
+    typedef struct packed {
+        struct packed {
+            struct packed {
+                struct packed {
+                    struct packed {
                         logic [31:0] value;
                     } tdata;
                 } data_31_0;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] value;
                     } tdata;
                 } data_63_32;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] value;
                     } tdata;
                 } data_95_64;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [31:0] value;
                     } tdata;
                 } data_127_96;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic [2:0] value;
                     } tuser_dst;
-                    struct {
+                    struct packed {
                         logic value;
                     } tuser_bypass_stage;
-                    struct {
+                    struct packed {
                         logic value;
                     } tuser_bypass_all;
-                    struct {
+                    struct packed {
                         logic [5:0] value;
                     } tid;
-                    struct {
+                    struct packed {
                         logic value;
                     } tlast;
-                    struct {
+                    struct packed {
                         logic [15:0] value;
                     } tkeep;
                 } control;
-                struct {
-                    struct {
+                struct packed {
+                    struct packed {
                         logic value;
                     } tvalid;
                 } trigger;
             } rx;
-            struct {
-                struct {
-                    struct {
+            struct packed {
+                struct packed {
+                    struct packed {
                         logic value;
                     } tready;
                 } trigger;
             } tx;
         } cpu_fifo;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic value;
                 } read;
             } rx_trigger;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [7:0] value;
                 } data;
             } tx;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic value;
                 } write;
             } tx_trigger;
         } uart;
-        struct {
-            struct {
+        struct packed {
+            struct packed {
                 logic value;
             } led1;
-            struct {
+            struct packed {
                 logic value;
             } led2;
         } gpio;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [15:0] value;
                 } mac;
             } mac_47_32;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } mac;
             } mac_31_0;
-        } ethernet[4];
-        struct {
-            struct {
-                struct {
+        } [0:3] ethernet;
+        struct packed {
+            struct packed {
+                struct packed {
                     logic value;
                 } pause;
             } fcr;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [15:0] value;
                 } port;
             } wg_port;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } ip;
             } wg_ip;
         } dpe;
-        struct {
-            struct {
+        struct packed {
+            struct packed {
                 logic [31:0] value;
             } count;
         } cycle;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic value;
                 } enable;
-                struct {
+                struct packed {
                     logic value;
                 } raw;
-                struct {
+                struct packed {
                     logic [3:0] value;
                 } rate;
             } ctrl;
         } trng;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [29:0] value;
                 } nsec;
             } set_nsec;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } sec;
             } set_sec_lo;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } sec;
             } set_sec_hi;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic value;
                 } load;
             } ctrl;
         } rtc;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic value;
                 } cs;
             } ctrl;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [7:0] value;
                 } data;
             } tx;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } data;
             } tx4;
         } flash;
-        struct {
-            struct {
-                struct {
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } ip;
             } ip;
-        } eth_ip[4];
-        struct {
-            struct {
-                struct {
+        } [0:3] eth_ip;
+        struct packed {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } l2;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } pending;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } src;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } own;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } ttl;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } tx_nosession;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } rx_nosession;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } csum;
-            struct {
-                struct {
+            struct packed {
+                struct packed {
                     logic [31:0] value;
                 } count;
             } opts;

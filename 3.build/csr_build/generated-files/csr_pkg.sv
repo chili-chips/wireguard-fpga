@@ -7,79 +7,79 @@ package csr_pkg;
     localparam CSR_MIN_ADDR_WIDTH = 14;
     localparam CSR_SIZE = 'h4000;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__cpu_fifo__rx__status__tready__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__status__tready__in_t tready;
     } csr__cpu_fifo__rx__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__status__in_t status;
     } csr__cpu_fifo__rx__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__cpu_fifo__tx__data_31_0__tdata__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__data_31_0__tdata__in_t tdata;
     } csr__cpu_fifo__tx__data_31_0__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__cpu_fifo__tx__data_63_32__tdata__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__data_63_32__tdata__in_t tdata;
     } csr__cpu_fifo__tx__data_63_32__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__cpu_fifo__tx__data_95_64__tdata__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__data_95_64__tdata__in_t tdata;
     } csr__cpu_fifo__tx__data_95_64__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__cpu_fifo__tx__data_127_96__tdata__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__data_127_96__tdata__in_t tdata;
     } csr__cpu_fifo__tx__data_127_96__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [2:0] next;
     } csr__cpu_fifo__tx__control__tuser_dst__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [2:0] next;
     } csr__cpu_fifo__tx__control__tuser_src__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__cpu_fifo__tx__control__tuser_bypass_stage__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__cpu_fifo__tx__control__tuser_bypass_all__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [5:0] next;
     } csr__cpu_fifo__tx__control__tid__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__cpu_fifo__tx__control__tlast__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] next;
     } csr__cpu_fifo__tx__control__tkeep__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__control__tuser_dst__in_t tuser_dst;
         csr__cpu_fifo__tx__control__tuser_src__in_t tuser_src;
         csr__cpu_fifo__tx__control__tuser_bypass_stage__in_t tuser_bypass_stage;
@@ -89,15 +89,15 @@ package csr_pkg;
         csr__cpu_fifo__tx__control__tkeep__in_t tkeep;
     } csr__cpu_fifo__tx__control__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__cpu_fifo__tx__status__tvalid__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__status__tvalid__in_t tvalid;
     } csr__cpu_fifo__tx__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__data_31_0__in_t data_31_0;
         csr__cpu_fifo__tx__data_63_32__in_t data_63_32;
         csr__cpu_fifo__tx__data_95_64__in_t data_95_64;
@@ -106,120 +106,120 @@ package csr_pkg;
         csr__cpu_fifo__tx__status__in_t status;
     } csr__cpu_fifo__tx__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__in_t rx;
         csr__cpu_fifo__tx__in_t tx;
     } csr__cpu_fifo__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] next;
     } csr__uart__rx__data__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__uart__rx__oflow__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__uart__rx__valid__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__rx__data__in_t data;
         csr__uart__rx__oflow__in_t oflow;
         csr__uart__rx__valid__in_t valid;
     } csr__uart__rx__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__uart__tx__busy__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__tx__busy__in_t busy;
     } csr__uart__tx__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__rx__in_t rx;
         csr__uart__tx__in_t tx;
     } csr__uart__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__gpio__key1__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__gpio__key2__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__gpio__key1__in_t key1;
         csr__gpio__key2__in_t key2;
     } csr__gpio__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [1:0] next;
     } csr__ethernet__status__speed__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__ethernet__status__speed__in_t speed;
     } csr__ethernet__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__ethernet__status__in_t status;
     } csr__ethernet__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__dpe__fcr__idle__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__fcr__idle__in_t idle;
     } csr__dpe__fcr__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__fcr__in_t fcr;
     } csr__dpe__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__cycle__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cycle__count__in_t count;
     } csr__cycle__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__ready__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__valid__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__rct_fail_a__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__apt_fail_a__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__rct_fail_b__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__apt_fail_b__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__trng__status__ovf__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [3:0] next;
     } csr__trng__status__impl__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__status__ready__in_t ready;
         csr__trng__status__valid__in_t valid;
         csr__trng__status__rct_fail_a__in_t rct_fail_a;
@@ -230,199 +230,199 @@ package csr_pkg;
         csr__trng__status__impl__in_t impl;
     } csr__trng__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__trng__data__data__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__data__data__in_t data;
     } csr__trng__data__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] next;
     } csr__trng__rct_max__a__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] next;
     } csr__trng__rct_max__b__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__rct_max__a__in_t a;
         csr__trng__rct_max__b__in_t b;
     } csr__trng__rct_max__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [10:0] next;
     } csr__trng__apt_max__a__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [10:0] next;
     } csr__trng__apt_max__b__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__apt_max__a__in_t a;
         csr__trng__apt_max__b__in_t b;
     } csr__trng__apt_max__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__status__in_t status;
         csr__trng__data__in_t data;
         csr__trng__rct_max__in_t rct_max;
         csr__trng__apt_max__in_t apt_max;
     } csr__trng__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__hw_cfg__sim__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [3:0] next;
     } csr__hw_cfg__uart_rx_awidth__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] next;
     } csr__hw_cfg__uart_tick_clks__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__hw_cfg__sim__in_t sim;
         csr__hw_cfg__uart_rx_awidth__in_t uart_rx_awidth;
         csr__hw_cfg__uart_tick_clks__in_t uart_tick_clks;
     } csr__hw_cfg__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [29:0] next;
     } csr__rtc__nsec__nsec__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__nsec__nsec__in_t nsec;
     } csr__rtc__nsec__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__rtc__sec_lo__sec__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__sec_lo__sec__in_t sec;
     } csr__rtc__sec_lo__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__rtc__sec_hi__sec__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__sec_hi__sec__in_t sec;
     } csr__rtc__sec_hi__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__nsec__in_t nsec;
         csr__rtc__sec_lo__in_t sec_lo;
         csr__rtc__sec_hi__in_t sec_hi;
     } csr__rtc__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] next;
     } csr__flash__status__data__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__flash__status__busy__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic next;
     } csr__flash__status__ready__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__status__data__in_t data;
         csr__flash__status__busy__in_t busy;
         csr__flash__status__ready__in_t ready;
     } csr__flash__status__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] next;
     } csr__flash__rx4__data__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__rx4__data__in_t data;
     } csr__flash__rx4__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__status__in_t status;
         csr__flash__rx4__in_t rx4;
     } csr__flash__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__l2__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__l2__count__in_t count;
     } csr__dpe_drops__l2__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__pending__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__pending__count__in_t count;
     } csr__dpe_drops__pending__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__src__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__src__count__in_t count;
     } csr__dpe_drops__src__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__own__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__own__count__in_t count;
     } csr__dpe_drops__own__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__ttl__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__ttl__count__in_t count;
     } csr__dpe_drops__ttl__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__tx_nosession__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__tx_nosession__count__in_t count;
     } csr__dpe_drops__tx_nosession__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__rx_nosession__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__rx_nosession__count__in_t count;
     } csr__dpe_drops__rx_nosession__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__csum__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__csum__count__in_t count;
     } csr__dpe_drops__csum__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic incr;
     } csr__dpe_drops__opts__count__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__opts__count__in_t count;
     } csr__dpe_drops__opts__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe_drops__l2__in_t l2;
         csr__dpe_drops__pending__in_t pending;
         csr__dpe_drops__src__in_t src;
@@ -434,29 +434,29 @@ package csr_pkg;
         csr__dpe_drops__opts__in_t opts;
     } csr__dpe_drops__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__routing_table__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__neighbor_table__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
     } csr__cryptokey_table__external__in_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__in_t cpu_fifo;
         csr__uart__in_t uart;
         csr__gpio__in_t gpio;
-        csr__ethernet__in_t ethernet[4];
+        csr__ethernet__in_t [0:3] ethernet;
         csr__dpe__in_t dpe;
         csr__cycle__in_t cycle;
         csr__trng__in_t trng;
@@ -469,63 +469,63 @@ package csr_pkg;
         csr__cryptokey_table__external__in_t cryptokey_table;
     } csr__in_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__cpu_fifo__rx__data_31_0__tdata__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__data_31_0__tdata__out_t tdata;
     } csr__cpu_fifo__rx__data_31_0__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__cpu_fifo__rx__data_63_32__tdata__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__data_63_32__tdata__out_t tdata;
     } csr__cpu_fifo__rx__data_63_32__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__cpu_fifo__rx__data_95_64__tdata__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__data_95_64__tdata__out_t tdata;
     } csr__cpu_fifo__rx__data_95_64__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__cpu_fifo__rx__data_127_96__tdata__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__data_127_96__tdata__out_t tdata;
     } csr__cpu_fifo__rx__data_127_96__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [2:0] value;
     } csr__cpu_fifo__rx__control__tuser_dst__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__cpu_fifo__rx__control__tuser_bypass_stage__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__cpu_fifo__rx__control__tuser_bypass_all__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [5:0] value;
     } csr__cpu_fifo__rx__control__tid__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__cpu_fifo__rx__control__tlast__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__cpu_fifo__rx__control__tkeep__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__control__tuser_dst__out_t tuser_dst;
         csr__cpu_fifo__rx__control__tuser_bypass_stage__out_t tuser_bypass_stage;
         csr__cpu_fifo__rx__control__tuser_bypass_all__out_t tuser_bypass_all;
@@ -534,15 +534,15 @@ package csr_pkg;
         csr__cpu_fifo__rx__control__tkeep__out_t tkeep;
     } csr__cpu_fifo__rx__control__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__cpu_fifo__rx__trigger__tvalid__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__trigger__tvalid__out_t tvalid;
     } csr__cpu_fifo__rx__trigger__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__data_31_0__out_t data_31_0;
         csr__cpu_fifo__rx__data_63_32__out_t data_63_32;
         csr__cpu_fifo__rx__data_95_64__out_t data_95_64;
@@ -551,230 +551,230 @@ package csr_pkg;
         csr__cpu_fifo__rx__trigger__out_t trigger;
     } csr__cpu_fifo__rx__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__cpu_fifo__tx__trigger__tready__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__trigger__tready__out_t tready;
     } csr__cpu_fifo__tx__trigger__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__tx__trigger__out_t trigger;
     } csr__cpu_fifo__tx__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__rx__out_t rx;
         csr__cpu_fifo__tx__out_t tx;
     } csr__cpu_fifo__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic swacc;
     } csr__uart__rx__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__rx__data__out_t data;
     } csr__uart__rx__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__uart__rx_trigger_read_2925067f__read_next_708aa0d6__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__rx_trigger_read_2925067f__read_next_708aa0d6__out_t read;
     } csr__uart__rx_trigger_read_2925067f__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] value;
         logic swmod;
     } csr__uart__tx__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__tx__data__out_t data;
     } csr__uart__tx__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__uart__tx_trigger_write_d2a2fe0e__write_next_c7fe028d__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__tx_trigger_write_d2a2fe0e__write_next_c7fe028d__out_t write;
     } csr__uart__tx_trigger_write_d2a2fe0e__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__uart__rx__out_t rx;
         csr__uart__rx_trigger_read_2925067f__out_t rx_trigger;
         csr__uart__tx__out_t tx;
         csr__uart__tx_trigger_write_d2a2fe0e__out_t tx_trigger;
     } csr__uart__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__gpio__led1__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__gpio__led2__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__gpio__led1__out_t led1;
         csr__gpio__led2__out_t led2;
     } csr__gpio__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__ethernet__mac_47_32__mac__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__ethernet__mac_47_32__mac__out_t mac;
     } csr__ethernet__mac_47_32__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__ethernet__mac_31_0__mac__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__ethernet__mac_31_0__mac__out_t mac;
     } csr__ethernet__mac_31_0__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__ethernet__mac_47_32__out_t mac_47_32;
         csr__ethernet__mac_31_0__out_t mac_31_0;
     } csr__ethernet__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__hw_id__PRODUCT__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__hw_id__VENDOR__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__hw_id__PRODUCT__out_t PRODUCT;
         csr__hw_id__VENDOR__out_t VENDOR;
     } csr__hw_id__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__hw_version__PATCH__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] value;
     } csr__hw_version__MINOR__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] value;
     } csr__hw_version__MAJOR__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__hw_version__PATCH__out_t PATCH;
         csr__hw_version__MINOR__out_t MINOR;
         csr__hw_version__MAJOR__out_t MAJOR;
     } csr__hw_version__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__dpe__fcr__pause__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__fcr__pause__out_t pause;
     } csr__dpe__fcr__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [15:0] value;
     } csr__dpe__wg_port__port__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__wg_port__port__out_t port;
     } csr__dpe__wg_port__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__dpe__wg_ip__ip__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__wg_ip__ip__out_t ip;
     } csr__dpe__wg_ip__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__dpe__fcr__out_t fcr;
         csr__dpe__wg_port__out_t wg_port;
         csr__dpe__wg_ip__out_t wg_ip;
     } csr__dpe__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__trng__ctrl__enable__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__trng__ctrl__raw__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [3:0] value;
     } csr__trng__ctrl__rate__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__ctrl__enable__out_t enable;
         csr__trng__ctrl__raw__out_t raw;
         csr__trng__ctrl__rate__out_t rate;
     } csr__trng__ctrl__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic swacc;
     } csr__trng__data__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__data__data__out_t data;
     } csr__trng__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__trng__ctrl__out_t ctrl;
         csr__trng__data__out_t data;
     } csr__trng__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic swacc;
     } csr__rtc__nsec__nsec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__nsec__nsec__out_t nsec;
     } csr__rtc__nsec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [29:0] value;
     } csr__rtc__set_nsec__nsec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__set_nsec__nsec__out_t nsec;
     } csr__rtc__set_nsec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__rtc__set_sec_lo__sec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__set_sec_lo__sec__out_t sec;
     } csr__rtc__set_sec_lo__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__rtc__set_sec_hi__sec__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__set_sec_hi__sec__out_t sec;
     } csr__rtc__set_sec_hi__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__rtc__ctrl__load__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__ctrl__load__out_t load;
     } csr__rtc__ctrl__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__rtc__nsec__out_t nsec;
         csr__rtc__set_nsec__out_t set_nsec;
         csr__rtc__set_sec_lo__out_t set_sec_lo;
@@ -782,51 +782,51 @@ package csr_pkg;
         csr__rtc__ctrl__out_t ctrl;
     } csr__rtc__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic value;
     } csr__flash__ctrl__cs__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__ctrl__cs__out_t cs;
     } csr__flash__ctrl__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [7:0] value;
         logic swmod;
     } csr__flash__tx__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__tx__data__out_t data;
     } csr__flash__tx__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
         logic swmod;
     } csr__flash__tx4__data__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__tx4__data__out_t data;
     } csr__flash__tx4__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__flash__ctrl__out_t ctrl;
         csr__flash__tx__out_t tx;
         csr__flash__tx4__out_t tx4;
     } csr__flash__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic [31:0] value;
     } csr__eth_ip__ip__ip__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__eth_ip__ip__ip__out_t ip;
     } csr__eth_ip__ip__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__eth_ip__ip__out_t ip;
     } csr__eth_ip__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic [10:0] addr;
         logic req_is_wr;
@@ -834,7 +834,7 @@ package csr_pkg;
         logic [31:0] wr_biten;
     } csr__routing_table__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic [9:0] addr;
         logic req_is_wr;
@@ -842,7 +842,7 @@ package csr_pkg;
         logic [31:0] wr_biten;
     } csr__neighbor_table__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         logic req;
         logic [12:0] addr;
         logic req_is_wr;
@@ -850,18 +850,18 @@ package csr_pkg;
         logic [31:0] wr_biten;
     } csr__cryptokey_table__external__out_t;
 
-    typedef struct {
+    typedef struct packed {
         csr__cpu_fifo__out_t cpu_fifo;
         csr__uart__out_t uart;
         csr__gpio__out_t gpio;
-        csr__ethernet__out_t ethernet[4];
+        csr__ethernet__out_t [0:3] ethernet;
         csr__hw_id__out_t hw_id;
         csr__hw_version__out_t hw_version;
         csr__dpe__out_t dpe;
         csr__trng__out_t trng;
         csr__rtc__out_t rtc;
         csr__flash__out_t flash;
-        csr__eth_ip__out_t eth_ip[4];
+        csr__eth_ip__out_t [0:3] eth_ip;
         csr__routing_table__external__out_t routing_table;
         csr__neighbor_table__external__out_t neighbor_table;
         csr__cryptokey_table__external__out_t cryptokey_table;
