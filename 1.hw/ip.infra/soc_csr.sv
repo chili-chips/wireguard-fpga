@@ -60,14 +60,12 @@ module soc_csr
   //assign bus.rdy = 1'b1;
   assign bus.rdy                 = s_cpuif_rd_ack | s_cpuif_wr_ack;
 
-  logic  csr_rst;  // the PeakRDL CSR resets on high
-  assign csr_rst         = ~bus.arst_n;
   logic  cpuif_req_is_wr;  // a write: any byte strobe
   assign cpuif_req_is_wr = |bus.we;
 
   csr csr_inst (
-      .clk (bus.clk),
-      .rst (csr_rst),
+      .clk    (bus.clk),
+      .arst_n (bus.arst_n),  // asynchronous (MakefileCSR --default-reset arst_n)
 
       .s_cpuif_req (bus.vld),
       .s_cpuif_req_is_wr (cpuif_req_is_wr),
