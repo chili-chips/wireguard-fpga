@@ -460,6 +460,24 @@ assign gmii[3].txd  = e4_txd;
       $assertcontrol(3);  // on
    end
 
+// Power-up, as the board's GSR does it: the resets get an edge after time 0.
+// With LOCKED low from time 0, the reset synchronizers' input (~locked) has
+// no edge, and their flops keep their random start values (SEED) until the
+// first PLL clock: sys_rst_n may start low and never fall. So the
+// synchronizers start out of reset, and their input rises at 1 ns: sys_rst
+// and eth_gtx_rst rise, sys_rst_n falls, before the first clock.
+   initial begin
+      force dut.u_clk_rst_gen.sys_sync_reset_inst.sync_reg = '0;
+      force dut.u_clk_rst_gen.eth_sync_reset_inst.sync_reg = '0;
+      force dut.u_clk_rst_gen.sys_pll_unlocked             = 1'b0;
+      force dut.u_clk_rst_gen.eth_pll_unlocked             = 1'b0;
+      #1ns;
+      release dut.u_clk_rst_gen.sys_sync_reset_inst.sync_reg;  // variables: stay 0 until assigned
+      release dut.u_clk_rst_gen.eth_sync_reset_inst.sync_reg;
+      release dut.u_clk_rst_gen.sys_pll_unlocked;
+      release dut.u_clk_rst_gen.eth_pll_unlocked;
+   end
+
 // Simulation: filling the routing_table
 /*
    logic dut_sys_clk;
