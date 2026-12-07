@@ -9,12 +9,14 @@ import wireguard_env  # noqa: F401
 
 from copy import deepcopy
 
-from pypeline import uint1_t, uint8_t, make_uint_t
+from pypeline import NamedTuple, Reg, hw_func, struct, uint1_t, uint8_t, make_uint_t
 from kept_data_bus import make_kept_data_bus_t
 from ndarray import make_ndarray_fragment_t
 from stream import make_stream_interface
 from axi.axis import make_keep_count, make_count_to_keep, make_axis_broadcast_interlock
 from stream.stream_perf_probe import make_probed_stream_fifo, make_probed_skid_buffer
+from stream import stream_perf_probe as perf_taps
+from ram import make_ram
 
 # ChaCha20 sizes in bytes, except the state word count.
 CHACHA20_STATE_NWORDS = 16
@@ -71,6 +73,26 @@ axis512_if_t = make_stream_interface(axis512_frag_t)
 poly1305_key_stream_if_t = make_stream_interface(poly1305_key_uint_t)
 poly1305_auth_tag_stream_if_t = make_stream_interface(poly1305_auth_tag_uint_t)
 uint1_stream_if_t = make_stream_interface(uint1_t)
+
+
+# Per-packet parameters (#32), taken with each packet's first input beat
+# (packet_params.py) and queued in packet order: ChaCha20 reads key and nonce
+# until the packet's last block is in its pipeline; the authentication
+# framing takes the AAD when the packet's ciphertext reaches it.
+@struct
+class chacha20_params_t(NamedTuple):
+    key: uint8_t[CHACHA20_KEY_SIZE]
+    nonce: uint8_t[CHACHA20_NONCE_SIZE]
+
+
+@struct
+class aad_params_t(NamedTuple):
+    aad: uint8_t[AAD_MAX_LEN]
+    aad_len: uint8_t
+
+
+chacha20_params_if_t = make_stream_interface(chacha20_params_t)
+aad_params_if_t = make_stream_interface(aad_params_t)
 
 # Reporting only: factories record allocations by direction/tap during elaboration.
 # perf_tb_common snapshots these after importing the selected dataflows.
@@ -228,6 +250,83 @@ def make_aead_fifo(data_t, depth, tap_name, direction, *, sizing=None):
     _fifo_metadata[direction + "/" + tap_name] = metadata
     return fifo
 
+
+
+def make_aead_lutram_fifo(data_t, depth, tap_name, direction, *, sizing=None):
+    """A shallow, wide stream FIFO in distributed RAM (LUTRAM).
+
+    make_aead_fifo's FIFO reads its memory with a clock (block RAM): for a
+    few wide entries that is whole RAMB36s, mostly empty. This one reads
+    combinationally (make_ram, read_latency=0), which only distributed RAM
+    can do: a 32-deep RAM32M holds 6 bits in 4 LUTs. The head is out at
+    once, with no output register; valid and ready come from the count
+    register. Same ports and probes as make_aead_fifo's FIFO.
+    """
+    if depth < 2 or depth & (depth - 1):
+        raise ValueError("LUTRAM FIFO depth must be a power of two, at least 2")
+    stream_if_t = make_stream_interface(data_t)
+    ram = make_ram(data_t, depth, ports=("w", "r"), read_latency=0)
+    addr_t = make_uint_t((depth - 1).bit_length())
+    count_t = make_uint_t(depth.bit_length())
+
+    @struct
+    class lutram_fifo_t(NamedTuple):
+        out_stream_if: stream_if_t.fwd_t
+        in_stream_if: stream_if_t.fb_t
+
+    @hw_func
+    def lutram_fifo(
+        in_stream_if: stream_if_t.fwd_t, out_stream_if: stream_if_t.fb_t
+    ) -> lutram_fifo_t:
+        o: lutram_fifo_t
+        wr_addr: Reg[addr_t]
+        rd_addr: Reg[addr_t]
+        count: Reg[count_t]  # entries in the FIFO, 0 to depth
+
+        not_full: uint1_t = count < depth
+        not_empty: uint1_t = count != 0
+        push: uint1_t = in_stream_if.stream.valid & not_full
+        pop: uint1_t = out_stream_if.ready & not_empty
+        m = ram(
+            ram.p0_in_t(addr=wr_addr, wr_data=in_stream_if.stream.data, wr_en=push, valid=1),
+            ram.p1_in_t(addr=rd_addr, valid=1),
+        )
+        o.in_stream_if.ready = not_full
+        o.out_stream_if.stream.data = m.p1.rd_data
+        o.out_stream_if.stream.valid = not_empty
+
+        # Simulation-only probes, as make_aead_fifo's.
+        perf_taps.stream_hs(tap_name + ".in", in_stream_if.stream.valid, not_full,
+                            in_stream_if.stream.data)
+        perf_taps.stream_hs(tap_name + ".out", not_empty, out_stream_if.ready, m.p1.rd_data)
+        perf_taps.occupancy(tap_name + ".occupancy", in_stream_if.stream.valid, not_full,
+                            not_empty, out_stream_if.ready, depth)
+
+        if push:
+            wr_addr += 1
+        if pop:
+            rd_addr += 1
+        if push & ~pop:
+            count += 1
+        elif pop & ~push:
+            count -= 1
+        return o
+
+    lutram_fifo.stream_if_t = stream_if_t
+    lutram_fifo.depth = depth
+    lutram_fifo.capacity_beats = depth
+    lutram_fifo.tap_name = tap_name
+    metadata = {
+        "requested_memory_depth_beats": depth,
+        "memory_depth_beats": depth,
+        "capacity_beats": depth,
+        "output_register_beats": 0,
+        "memory": "lutram",
+    }
+    if sizing is not None:
+        metadata["sizing"] = deepcopy(sizing)
+    _fifo_metadata[direction + "/" + tap_name] = metadata
+    return lutram_fifo
 
 def buffering_metadata():
     """Snapshot FIFO allocations and sizing inputs for performance reports/checks."""

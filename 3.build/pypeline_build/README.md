@@ -416,7 +416,7 @@ Testbench parameters (`-D NAME=VALUE`; none change the hardware):
 | `TB_SEED` | `8439` | Seed of the random lengths and payloads. |
 | `TB_PACKETS` | `0` | Packets per direction; `0` keeps the mode's count (12, 20 with stress, the plan's with closure). Decrypt adds one tampered packet. |
 | `TB_CLOSURE` | `0` | Replace the random lengths with the coverage-closing plan of [func_coverage_goals.py](src/chacha20poly1305/func_coverage_goals.py). |
-| `TB_PACKET_PARAMS` | `0` | Every packet has its own random key, nonce, AAD and AAD length. A direction sends the next packet when the last one has left the core. |
+| `TB_PACKET_PARAMS` | `0` | Every packet has its own random key, nonce, AAD and AAD length, on the ports from its first beat to its last. Packets follow back to back and overlap in the core ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32)): a packet that took another's parameters fails its check. |
 | `TB_WATCHDOG_CYCLES` | `2000` | Fail a direction that accepts no beat for this many cycles with packets pending. |
 | `TB_COVERAGE_JSON` | none | Write the run's raw coverage facts and turn the probe taps on; `measure.py --coverage` sets it. |
 
@@ -649,55 +649,71 @@ architecture and throughput tradeoffs, and
 ### Throughput in the SoC
 
 The core alone streams one 128-bit beat per clock: at 80 MHz, 4 Gb/s of
-1420-byte packets would need only about 30 MHz. In the SoC the DPE is slower,
-because each packet waits for its tag and the next one waits for it.
+1420-byte packets would need only about 30 MHz. The core takes key, nonce and
+AAD with each packet's first beat
+([#32](https://github.com/chili-chips/wireguard-fpga/issues/32),
+[packet_params.py](src/chacha20poly1305/packet_params.py)), so packets
+overlap in it: the DPE's encryptor and decryptor keep up to 4 each in the core
+(their `OVERLAP`), the next one fed while the last waits for its tag.
 
-Measured 2026-12-04 on the real `dpe_switch` (shared `--soc` core with the
+Measured 2026-12-06 on the real `dpe_switch` (shared `--soc` core with the
 [whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop) and
 ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
-output always ready, every output byte-exact. Every packet of a case but the
-mixed one took the same number of clocks. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
+output always ready, every output byte-exact. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
 CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
-| Case | Clocks/packet | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
-| --- | ---: | ---: | ---: |
-| Encrypt, 1420 B | 170 | 5.35 | 56 MHz |
-| Decrypt, 1420 B | 269 | 3.38 | 89 MHz |
-| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 4.93 | 61 MHz |
-| Encrypt, 20 B (smallest) | 75 | 0.17 | 446 MHz |
-| Decrypt, 20 B (smallest) | 74 | 0.17 | 440 MHz |
+| Case | Clocks/packet, one at a time | Clocks/packet, overlapping | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
+| --- | ---: | ---: | ---: | ---: |
+| Encrypt, 1420 B | 170 | 101 | 9.00 | 33 MHz |
+| Decrypt, 1420 B | 269 | 101 | 9.00 | 33 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 184.5 (average); 130.3 with `PASS_AHEAD` | 4.93; 6.97 | 61 MHz; 43 MHz |
+| Encrypt, 20 B (smallest) | 75 | 26 | 0.49 | 155 MHz |
+| Decrypt, 20 B (smallest) | 74 | 26 | 0.49 | 155 MHz |
 
-The 2026-12-02 core, with AUTO_FSM units for initialization and finalization,
-took 206, 305, 201.5, 119 and 126 clocks. With all 20 ChaCha20 rounds, the mixed
-case took 183.5: now a block of one direction can wait a clock for a second
-pass of the other. The others did not change.
+Measured with the parameter FIFOs as block RAM (2026-12-06, before the LUTRAM
+FIFOs, which took 2 clocks off at 1420 B): `OVERLAP` 3 gives the same as 4; 2
+gives 103 and 135.5 at 1420 B, 38 and 37.5 at
+20 B; 1 is one at a time (one clock more than before #32 for encrypt). The
+2026-12-02 core, with AUTO_FSM units for initialization and finalization, took
+206, 305, 201.5, 119 and 126 clocks one at a time.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
-frames, 5.95 Mpacket/s. So at 80 MHz, decrypt misses line rate by about 10%.
-Small packets reach about a fifth of line rate.
+frames, 5.95 Mpacket/s. So at 80 MHz, either direction alone carries 1420-byte
+packets at 2.4x line rate; small packets reach about half of it
+(3.08 Mpacket/s).
 
 Where the clocks go:
 
-- **Encrypt** (N beats + 81 at 1420 B, 73 at 20 B): the tag comes 72 clocks after
-  the last input beat (64 at 20 B, where no block waits for `r^7`; 108 at any
-  size before 2026-12-04). The next packet waits for it. 29 of them are the MAC's
-  finish; the rest is ChaCha20's pipeline, the wait for the MAC's key, and the
-  FIFOs.
-- **Decrypt** (2N + about 91 at 1420 B, 2N + 70 at 20 B): feed the packet (N),
-  wait for the tag check (about 74 clocks at 1420 B), then emit the plaintext (N). The next packet is fed only when
-  the last plaintext beat has left, so the three add up.
-- **Mixed:** the two directions overlap in the core, but an encrypt packet
-  passes the decryptor (bypass) and waits behind the decrypt ahead of it.
+- **1420 B, either direction:** the MAC. Its one pipeline takes an operation
+  per clock: the packet's 90 blocks (89 and the lengths) and the 11 of Start
+  and Finish, so 101 clocks a packet.
+- **20 B:** the MAC's Finish. One packet finishes at a time, and its seven
+  operations chain over 25 clocks
+  ([schedules](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
+- **Mixed:** by default as before. A frame that passes a block (bypass)
+  waits until the packets in its core are out, so frames leave in the order
+  they came: an encrypt packet waits in the decryptor behind the decrypt
+  ahead of it, and the other way round. 20 B alternating: 41 clocks a
+  frame (41 before). With `PASS_AHEAD` (`dpe_switch`, off by default) a
+  bypass frame may leave between two frames of the block's emit, ahead of
+  packets still in the core; frames of one flow (an IPv4 5-tuple) keep their
+  order: 1420 B alternating 130.3 clocks a frame, 20 B 13.9. What is left at
+  1420 B: the encryptor holds its output from a frame's first ciphertext
+  beat to its tag, which comes up to the MAC's Finish later.
+- **Counters:** the encryptor writes `send_cnt + 1` back when a packet starts,
+  so the CSR's `send_cnt` counts packets started, and a frame dropped later
+  for a bad IPv4 length has used a counter.
 
 What would change it, biggest first:
 
-1. **Packets that overlap** ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32)):
-   key and nonce latched per packet, so the next packet is fed during the
-   tag wait. Encrypt then tends to N clocks, decrypt to about N + the tag
-   check. The DPE wrappers follow on our side.
-2. **A shorter fixed tag latency** (about 72 clocks): it sets the small-packet
-   rate. The MAC's share is 29 now. What binds the rest (measured 2026-12-05):
+1. **Mixed traffic, 1420 B: let the encryptor send a frame only when it is
+   whole** (its tag in), so a passing frame never waits for a tag
+   (`PASS_AHEAD` on): a buffer of one frame (2 RAMB36), or a sign from the
+   core that the tag is in. Estimated about 95 clocks a frame.
+2. **A shorter fixed tag latency** (about 72 clocks): one at a time, it set the
+   small-packet rate; with overlap it only sets the latency. The MAC's share
+   is 29. What binds the rest (measured 2026-12-05):
    - Decrypt, and encrypt above a few blocks: the MAC's key. The key block
      leaves ChaCha20 23 clocks after the first beat, and `r^7` follows 25
      clocks later ([Start](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
@@ -706,12 +722,14 @@ What would change it, biggest first:
      the key block (the beats are packed first), and reaches the MAC 9 clocks
      after the key.
    - So computing the keystream ahead of the data gains at most 3 clocks
-     (encrypt, 20 B): the core sees key and nonce only 3 clocks (encrypt) or
-     1 clock (decrypt) before the first beat, one packet at a time. Shortening
-     the key's path (Start, the key block) is the lever.
-3. **The clock** is not the lever: decrypt would need 89 MHz, and
-   the routed SoC is built for 80 MHz
-   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)).
+     (encrypt, 20 B), one packet at a time. Shortening the key's path
+     (Start, the key block) is the lever.
+3. **Small packets: Finishes that overlap.** The MAC has two packet contexts
+   but one Finish at a time; a second Finish in the gaps of the first (its
+   operations wait 2 to 6 clocks for their operands) would take the 26 clocks
+   toward Start's and Finish's 11 operations plus the blocks.
+4. **The clock** is not the lever: either direction meets line rate at
+   33 MHz for 1420-byte packets.
 
 ## Building VHDL and Verilog
 

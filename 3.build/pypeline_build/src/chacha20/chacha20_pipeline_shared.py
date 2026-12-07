@@ -24,7 +24,6 @@ from pypeline import (
     Reg,
     Feedback,
     uint1_t,
-    uint8_t,
 )
 from stream import make_stream_interface
 
@@ -38,9 +37,8 @@ from chacha20 import (
 )
 
 from aead_types import (
-    CHACHA20_KEY_SIZE,
-    CHACHA20_NONCE_SIZE,
     aead_axis_if_t,
+    chacha20_params_if_t,
     axis512_frag_t,
     axis512_if_t,
     axis512_stream_null,
@@ -228,8 +226,7 @@ def chacha20_pipeline_shared():
 # same ChaCha20 FSM to the shared pipeline.
 @hw_func
 def chacha20_encrypt_shared_adapter(
-    key: uint8_t[CHACHA20_KEY_SIZE],
-    nonce: uint8_t[CHACHA20_NONCE_SIZE],
+    params_if: chacha20_params_if_t.fwd_t,
     axis_in_if: aead_axis_if_t.fwd_t,
     key_if: poly1305_key_stream_if_t.fb_t,
     axis_out_if: aead_axis_if_t.fb_t,
@@ -237,8 +234,7 @@ def chacha20_encrypt_shared_adapter(
     o: chacha20.chacha20_if_func.return_t
     from_pipe_fwd: axis512_if_t.stream_t = encrypt_pipeline_out_if.stream
     fsm_out = chacha20.chacha20_fsm(
-        key=key,
-        nonce=nonce,
+        params_if=params_if,
         axis_in_if=axis_in_if,
         key_if=key_if,
         axis_out_if=axis_out_if,
@@ -247,6 +243,7 @@ def chacha20_encrypt_shared_adapter(
         ),
         from_pipeline_if=axis512_if_t.fwd_t(from_pipe_fwd),
     )
+    o.params_if = fsm_out.params_if
     o.axis_in_if = fsm_out.axis_in_if
     o.key_if = fsm_out.key_if
     o.axis_out_if = fsm_out.axis_out_if
@@ -257,8 +254,7 @@ def chacha20_encrypt_shared_adapter(
 
 @hw_func
 def chacha20_decrypt_shared_adapter(
-    key: uint8_t[CHACHA20_KEY_SIZE],
-    nonce: uint8_t[CHACHA20_NONCE_SIZE],
+    params_if: chacha20_params_if_t.fwd_t,
     axis_in_if: aead_axis_if_t.fwd_t,
     key_if: poly1305_key_stream_if_t.fb_t,
     axis_out_if: aead_axis_if_t.fb_t,
@@ -266,8 +262,7 @@ def chacha20_decrypt_shared_adapter(
     o: chacha20.chacha20_if_func.return_t
     from_pipe_fwd: axis512_if_t.stream_t = decrypt_pipeline_out_if.stream
     fsm_out = chacha20.chacha20_fsm(
-        key=key,
-        nonce=nonce,
+        params_if=params_if,
         axis_in_if=axis_in_if,
         key_if=key_if,
         axis_out_if=axis_out_if,
@@ -276,6 +271,7 @@ def chacha20_decrypt_shared_adapter(
         ),
         from_pipeline_if=axis512_if_t.fwd_t(from_pipe_fwd),
     )
+    o.params_if = fsm_out.params_if
     o.axis_in_if = fsm_out.axis_in_if
     o.key_if = fsm_out.key_if
     o.axis_out_if = fsm_out.axis_out_if

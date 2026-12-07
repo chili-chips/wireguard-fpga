@@ -53,6 +53,7 @@ from aead_types import (
     aead_axis_if_t,
     axis512_frag_t,
     axis512_if_t,
+    chacha20_params_if_t,
     poly1305_key_stream_if_t,
     aead_stream_null,
     axis512_stream_null,
@@ -515,6 +516,7 @@ axis512_to_aead = make_dwidth_narrow(uint8_t, AEAD_BEAT_BYTES, _block_beats)
 @struct
 class chacha20_fsm_t(NamedTuple):
     # Input ports return ready; output ports return their streams.
+    params_if: chacha20_params_if_t.fb_t
     axis_in_if: aead_axis_if_t.fb_t
     key_if: poly1305_key_stream_if_t.fwd_t
     axis_out_if: aead_axis_if_t.fwd_t
@@ -524,9 +526,9 @@ class chacha20_fsm_t(NamedTuple):
 
 @hw_func
 def chacha20_fsm(
-    # Inputs
-    key: uint8_t[CHACHA20_KEY_SIZE],
-    nonce: uint8_t[CHACHA20_NONCE_SIZE],
+    # Inputs: the packets' key and nonce in packet order (#32), one entry per
+    # packet, taken when its last block is in the pipeline
+    params_if: chacha20_params_if_t.fwd_t,
     axis_in_if: aead_axis_if_t.fwd_t,
     key_if: poly1305_key_stream_if_t.fb_t,
     axis_out_if: aead_axis_if_t.fb_t,
@@ -534,6 +536,7 @@ def chacha20_fsm(
     from_pipeline_if: axis512_if_t.fwd_t,
 ) -> chacha20_fsm_t:
     o: chacha20_fsm_t
+    o.params_if.ready = 0
 
     # INPUT SIDE FSM
     # Puts poly1305_key_gen blocks=0,count=0 followed by plaintext into pipeline
@@ -548,9 +551,9 @@ def chacha20_fsm(
     o.axis_in_if.ready = 0
     # Default no input into pipeline
     o.to_pipeline_if.stream = chacha20_loop_body_stream_null()
-    # Attach packet parameters and the current block counter.
-    o.to_pipeline_if.stream.data.key = key
-    o.to_pipeline_if.stream.data.nonce = nonce
+    # Attach this packet's parameters and the current block counter.
+    o.to_pipeline_if.stream.data.key = params_if.stream.data.key
+    o.to_pipeline_if.stream.data.nonce = params_if.stream.data.nonce
     o.to_pipeline_if.stream.data.counter = block_count
     # Default not outputting poly key
     o.key_if.stream = poly1305_key_stream_null()
@@ -575,7 +578,8 @@ def chacha20_fsm(
     match input_side_state:
         case chacha20_state_t.POLY_KEY:
             # Wait for incoming plaintext
-            if axis_in_if.stream.valid | block_in_stream.valid:
+            # (the packet's key and nonce are queued with its first beat)
+            if (axis_in_if.stream.valid | block_in_stream.valid) & params_if.stream.valid:
                 # Do poly1305_key_gen, use counter 0 and generate a block
                 # Start by putting zero data and block_count=0 into chacha pipeline
                 for i in range(CHACHA20_BLOCK_SIZE):
@@ -597,6 +601,8 @@ def chacha20_fsm(
                 if o.to_pipeline_if.stream.data.axis_in.eod[0]:
                     block_count = 0
                     input_side_state = chacha20_state_t.POLY_KEY
+                    # the packet is in: its key and nonce are done with
+                    o.params_if.ready = 1
 
     # Output side FSM
     # Get poly1305_key_gen data or ciphertext out of pipeline
@@ -702,12 +708,11 @@ class chacha20_ports(NamedTuple):
 # The interface function generates feedback wiring for the pipeline result
 # and reverse ready signals.
 def chacha20_if_wiring(
-    key: uint8_t[CHACHA20_KEY_SIZE],
-    nonce: uint8_t[CHACHA20_NONCE_SIZE],
+    params_if: chacha20_params_if_t,
     axis_in_if: aead_axis_if_t,
 ) -> chacha20_ports:
     fsm_out = chacha20_fsm(
-        key=key, nonce=nonce, axis_in_if=axis_in_if, from_pipeline_if=pipe.stream_out_if
+        params_if=params_if, axis_in_if=axis_in_if, from_pipeline_if=pipe.stream_out_if
     )
     pipe = pipeline_func(stream_in_if=fsm_out.to_pipeline_if)
     return chacha20_ports(key_if=fsm_out.key_if, axis_out_if=fsm_out.axis_out_if)

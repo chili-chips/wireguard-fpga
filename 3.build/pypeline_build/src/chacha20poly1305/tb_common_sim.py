@@ -72,12 +72,13 @@ PACKET_PARAMS = param(
     "TB_PACKET_PARAMS",
     False,
     help="random testbenches: every packet has its own random key, nonce, AAD and AAD "
-    "length; a direction sends the next packet when the last one has left the core",
+    "length, on the ports while its beats go in; packets follow back to back, so "
+    "they overlap in the core (#32)",
 )
 
 
 class PacketParams:
-    """One direction's key, nonce and AAD inputs, held while its packet is in the core."""
+    """One direction's key, nonce and AAD inputs, those of the packet being sent."""
 
     def __init__(self):
         self.key, self.nonce, self.aad, self.aad_len = KEY, NONCE, AAD, AAD_LEN
@@ -88,9 +89,6 @@ class PacketParams:
             self.nonce = list(rng.randbytes(len(NONCE)))
             self.aad_len = rng.choice((0, AAD_MAX_LEN, rng.randint(1, AAD_MAX_LEN)))
             self.aad = list(rng.randbytes(self.aad_len)) + [0] * (AAD_MAX_LEN - self.aad_len)
-
-    def may_start(self, state):
-        return not PACKET_PARAMS or state["in_packet_idx"] == state["out_packet_idx"]
 
 
 def input_paused(direction, cycle):

@@ -67,16 +67,27 @@
 //   134%, #40). Both directions run at once; they share the core's throughput.
 //   A register slice (axis_register, skid) sits on each of the core's four
 //   streams, so no path runs from the block FSMs into the core's logic or
-//   back (#67): one cycle more each way. Key and nonce need none: each block
-//   holds them until its packet has left the core. The decrypt output's
-//   decrypt_m_verified (valid with every beat) rides its slice in tuser.
+//   back (#67): one cycle more each way. The core takes key and nonce with
+//   each packet's first beat (#32), so several packets of a direction can be
+//   in it at once (the blocks' OVERLAP). They follow that beat through the
+//   slice: a register per direction takes them as a first beat goes into
+//   the slice and holds them until the next first beat does. Every packet
+//   into the core has at least 2 beats (a block and a tag, or 2 blocks) and
+//   the slice holds 2, so a packet's first beat has left the slice before
+//   the next packet's goes in. The decrypt output's decrypt_m_verified
+//   (valid with every beat) rides its slice in tuser.
 //==========================================================================
 
 module dpe_switch
   import dpe_pkg::*;
   import net_pkg::*;
   import lkup_pkg::*;
-(
+#(
+    // the encryptor's and the decryptor's: 1, a bypass frame may leave
+    // before packets still in the core (frames of one flow keep their
+    // order); 0, it waits (dpe_wg_encryptor has the pros and cons)
+    parameter bit PASS_AHEAD = 1'b0
+) (
     axis_if.s_axis       inp,
     axis_if.m_axis       outp,
     output logic         idle,
@@ -211,7 +222,9 @@ module dpe_switch
       .outp    (disassembled)
   );
 
-  dpe_wg_decryptor u_decryptor (
+  dpe_wg_decryptor #(
+      .PASS_AHEAD (PASS_AHEAD)
+  ) u_decryptor (
       .inp            (disassembled),
       .outp           (decrypted),
       .idle           (dec_idle),
@@ -240,7 +253,9 @@ module dpe_switch
       .drop     (lkup_drop)
   );
 
-  dpe_wg_encryptor u_encryptor (
+  dpe_wg_encryptor #(
+      .PASS_AHEAD (PASS_AHEAD)
+  ) u_encryptor (
       .inp            (routed),
       .outp           (outp),
       .idle           (enc_idle),
@@ -295,12 +310,58 @@ module dpe_switch
   assign core_dec_out.tid = '0;
   assign dec_verified = ~from_decrypt.tuser.bypass_stage;
 
+  // key and nonce with the first beat, through the slice (see above)
+  logic [255:0] core_enc_key, core_dec_key;
+  logic [95:0] core_enc_nonce, core_dec_nonce;
+  logic enc_sop, dec_sop;  // the next beat into the slice is a packet's first
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      enc_sop <= 1'b1;
+      dec_sop <= 1'b1;
+    end
+    else begin
+      if (to_encrypt.tvalid && to_encrypt.tready) begin
+        enc_sop <= to_encrypt.tlast;
+      end
+      if (to_decrypt.tvalid && to_decrypt.tready) begin
+        dec_sop <= to_decrypt.tlast;
+      end
+    end
+  end
+  // data: no reset
+  always_ff @(posedge inp.clk) begin
+    if (to_encrypt.tvalid && to_encrypt.tready && enc_sop) begin
+      core_enc_key   <= enc_key;
+      core_enc_nonce <= enc_nonce;
+    end
+    if (to_decrypt.tvalid && to_decrypt.tready && dec_sop) begin
+      core_dec_key   <= dec_key;
+      core_dec_nonce <= dec_nonce;
+    end
+  end
+
+`ifdef SIM_ONLY
+  // what the slice argument above needs: no packet of one beat into the core
+  always_ff @(posedge inp.clk) begin
+    if (!inp.rst) begin
+      assert (!(to_encrypt.tvalid && to_encrypt.tready && enc_sop && to_encrypt.tlast))
+      else begin
+        $error("dpe_switch: a one-beat packet into the core (encrypt)");
+      end
+      assert (!(to_decrypt.tvalid && to_decrypt.tready && dec_sop && to_decrypt.tlast))
+      else begin
+        $error("dpe_switch: a one-beat packet into the core (decrypt)");
+      end
+    end
+  end
+`endif
+
   // the shared ChaCha20-Poly1305 core (AAD: none, today)
   chacha20poly1305_encrypt_decrypt_shared u_aead (
       .clk_80p0              (inp.clk),
       .rst                   (inp.rst),
-      .encrypt_key           (enc_key),
-      .encrypt_nonce         (enc_nonce),
+      .encrypt_key           (core_enc_key),
+      .encrypt_nonce         (core_enc_nonce),
       .encrypt_aad           (256'd0),
       .encrypt_aad_len       (8'd0),
       .encrypt_s_axis_tdata  (core_enc_in.tdata),
@@ -313,8 +374,8 @@ module dpe_switch
       .encrypt_m_axis_tlast  (core_enc_out.tlast),
       .encrypt_m_axis_tvalid (core_enc_out.tvalid),
       .encrypt_m_axis_tready (core_enc_out.tready),
-      .decrypt_key           (dec_key),
-      .decrypt_nonce         (dec_nonce),
+      .decrypt_key           (core_dec_key),
+      .decrypt_nonce         (core_dec_nonce),
       .decrypt_aad           (256'd0),
       .decrypt_aad_len       (8'd0),
       .decrypt_s_axis_tdata  (core_dec_in.tdata),

@@ -11,7 +11,8 @@ independent of the RTL.
       byte for byte, in order, its tuser (dst, bypass_all) and, where a
       case gives one, its tid from META
   sys_check.py perf PLAIN.pcap CASE N IN.pcap WANT.pcap   throughput input
-      (make perf): N frames of CASE (enc1420, dec1420, mix1420, enc20, ...)
+      (make perf): N frames of CASE (enc1420, dec1420, mix1420, enc20, ...;
+      alt and rpl: the core's per-packet key and nonce, see perf_frames)
   sys_check.py same OUT.pcap WANT.pcap   the output, byte for byte
 
 The tables and addresses are tb.sv's. Two peers (entries 1, 2; 4 and 5 their
@@ -643,45 +644,135 @@ def scenario(plain_path):
 
 
 def perf_frames(plain_path, case, n):
-    """Throughput (make perf): n frames of one case, [(in, out)]. CASE is
-    enc|dec|mix and the inner IPv4 length, e.g. dec1420; mix alternates
-    encrypt and decrypt. All to or from peer 1."""
+    """Throughput (make perf): n frames of one case, [(in, out)], out None
+    for a frame dropped. CASE is the kind and the inner IPv4 length, e.g.
+    dec1420; all to or from peer 1, but ena, dea and alt:
+      enc, dec  every frame encrypted, decrypted
+      mix       encrypt and decrypt alternating
+      ena, dea  the core's per-packet key and nonce (#32), with packets
+                overlapping in it: enc1 enc2 enc1 ... (dec1 dec2 ...), so
+                back-to-back packets have other keys, each its own counter;
+                the lengths cycle through the given one, 20, a third of it
+                and 64
+      alt       both directions interleaved, enc1 dec1 enc2 dec2 ..., the
+                lengths as ena's per direction (a bypass frame waits for the
+                packets in its block's core: no overlap in a direction)
+      rpl       decrypt, every frame twice (the same counter): the second
+                is a replay, in the core with the first, and dropped (#79)
+      byp       decrypt from peer 1 and plain frames routed to the LAN (one
+                flow, its IPv4 id counting), alternating: the plain frames
+                pass the decrypt packets in the core, each flow in order"""
     kind, size, n = case[:3], int(case[3:]), int(n)
     base = wg.packets(plain_path)[0][:34]  # Ethernet and IPv4 headers
 
-    def inner(src, dst):
-        f = bytearray(base + bytes((i * 7 + 3) & 0xff for i in range(size - 20)))
-        f[16:18] = size.to_bytes(2, 'big')
+    def inner(src, dst, length):
+        f = bytearray(base + bytes((i * 7 + 3) & 0xff for i in range(length - 20)))
+        f[16:18] = length.to_bytes(2, 'big')
         f = readdr(bytes(f), src, dst)
         return f + bytes(max(0, 60 - len(f)))  # Ethernet padding
 
-    cnt, rcnt, frames = PEERS[1]['send_cnt'], RCV_CNT, []
+    cnt = {p: PEERS[p]['send_cnt'] for p in (1, 2)}
+    rcnt = {p: RCV_CNT for p in (1, 2)}
+    frames = []
+
+    def dec(peer, length):
+        pkt = inner(NET[peer], LAN, length)
+        f = wg_in(pkt, from_peer(peer, ctr=rcnt[peer]))  # each its own counter
+        rcnt[peer] += 1
+        # outer Ethernet (to the LAN host's MAC), inner IPv4
+        frames.append((at_port(f), to_nbr(ttl_dec(f[:14] + wg.ip_packet(pkt)), ETH_3)))
+
+    def enc(peer, length):
+        pkt = inner(LAN, NET[peer], length)
+        frames.append((at_port(pkt), wg.wg_frame(ttl_dec(pkt), to_peer(peer, cnt[peer]))))
+        cnt[peer] += 1
+
     for k in range(n):
-        if kind == 'dec' or (kind == 'mix' and k % 2 == 1):
-            pkt = inner(NET[1], LAN)
-            f = wg_in(pkt, from_peer(1, ctr=rcnt))  # each its own counter: no replay
-            rcnt += 1
-            # outer Ethernet (to the LAN host's MAC), inner IPv4
-            frames.append((at_port(f), to_nbr(ttl_dec(f[:14] + wg.ip_packet(pkt)), ETH_3)))
+        lengths = (size, 20, max(20, size // 3), 64)
+        if kind in ('ena', 'dea'):
+            (enc if kind == 'ena' else dec)(1 + k % 2, lengths[k % 4])
+        elif kind == 'alt':
+            (enc if k % 2 == 0 else dec)(1 + (k // 2) % 2, lengths[(k // 2) % 4])
+        elif kind == 'byp' and k % 2 == 1:
+            f = bytearray(inner(ip(192, 168, 1, 77), LAN, 64))
+            f[18:20] = k.to_bytes(2, 'big')  # the IPv4 id: the frame's place in its flow
+            ipv4_fix(f)
+            frames.append((at_port(bytes(f)), to_nbr(ttl_dec(bytes(f)), ETH_3)))
+        elif kind == 'rpl' and k % 2 == 1:
+            frames.append((frames[-1][0], None))  # the frame before, once more
+        elif kind in ('dec', 'rpl', 'byp') or (kind == 'mix' and k % 2 == 1):
+            dec(1, size)
         else:
-            pkt = inner(LAN, NET[1])
-            frames.append((at_port(pkt), wg.wg_frame(ttl_dec(pkt), to_peer(1, cnt))))
-            cnt += 1
+            enc(1, size)
     return frames
+
+
+def flow(frame):
+    """A frame's flow: an IPv4 frame's 5-tuple (protocol, source and
+    destination address, and the 4 bytes after the header: the UDP or TCP
+    ports), else its Ethernet header. dpe_switch keeps the order of the
+    frames of one flow; frames of different flows may pass each other (a
+    bypass frame ahead of packets in the core, dpe_wg_encryptor PASS_AHEAD)."""
+    if frame[12:14] == b'\x08\x00' and len(frame) >= 34:
+        ihl = 4 * (frame[14] & 15)
+        return b'ip' + frame[23:24] + frame[26:34] + frame[14 + ihl:18 + ihl]
+    return b'eth' + frame[:14]
+
+
+def flow_order(want, got):
+    """Match each frame of got with the next unmatched frame of its flow in
+    want; they must be equal. Returns (the want index of each got frame,
+    None) or (None, what is wrong)."""
+    left = {}
+    for i, w in enumerate(want):
+        left.setdefault(flow(w), []).append(i)
+    order = []
+    for j, g in enumerate(got):
+        q = left.get(flow(g))
+        if not q:
+            return None, f'frame {j}: no frame of its flow left to come'
+        i = q.pop(0)
+        if want[i] != g:
+            w = want[i]
+            n = next((k for k in range(min(len(w), len(g))) if w[k] != g[k]), min(len(w), len(g)))
+            return None, (f'frame {j}: its flow\'s next is frame {i}; differs at byte {n} '
+                          f'(length {len(g)}, want {len(w)})')
+        order.append(i)
+    return order, None
+
+
+def overtaken(order):  # frames that came out after a frame that came in after them
+    late, first = 0, -1
+    for i in order:
+        late += i < first
+        first = max(first, i)
+    return late
 
 
 def main(mode, plain_path, *paths):
     if mode == 'perf':  # perf PLAIN.pcap CASE N IN.pcap WANT.pcap
         frames = perf_frames(plain_path, paths[0], paths[1])
         wg.write_pcap(paths[2], [f[0] for f in frames])
-        wg.write_pcap(paths[3], [f[1] for f in frames])
+        wg.write_pcap(paths[3], [f[1] for f in frames if f[1] is not None])
         return 0
-    if mode == 'same':  # same OUT.pcap WANT.pcap: byte for byte
+    if mode == 'same':  # same OUT.pcap WANT.pcap [flow|overtake]: byte for byte
+        # in order; flow: each flow in order; overtake: and some frame passed
+        # another flow's (dpe_switch PASS_AHEAD)
         got, want = wg.packets(plain_path), wg.packets(paths[0])
-        if got != want:
-            print(f'{len(got)} frames out, want {len(want)}: the output differs')
+        how = paths[1] if len(paths) > 1 else ''
+        order, err = flow_order(want, got)
+        if err or len(got) != len(want):
+            print(f'{len(got)} frames out, want {len(want)}: {err or "frames missing"}')
             return 1
-        print(f'{len(got)} frames, as they should be')
+        n = overtaken(order)
+        if how == 'overtake' and n == 0:
+            print(f'{len(got)} frames, each flow in order, but none passed another flow\'s')
+            return 1
+        if how not in ('flow', 'overtake') and n:
+            print(f'{len(got)} frames, each flow in order, but {n} out of order')
+            return 1
+        print(f'{len(got)} frames, as they should be, each flow in order; {n} passed by '
+              f'another flow\'s')
         return 0
     cases = scenario(plain_path)
     if mode == 'gen':
@@ -698,12 +789,22 @@ def main(mode, plain_path, *paths):
               f'{len(race)} of the race')
         return 1
     raced = len(got) - fixed  # entry 8's frames out before its clear
-    for i, (c, g, m) in enumerate(zip(want, got, meta)):
+    # each flow in order (frames of other flows may pass each other); the
+    # frames not out are the race's last ones
+    order, err = flow_order([c[1] for c in want], got)
+    if err:
+        print(err)
+        return 1
+    if overtaken(order):  # PASS_AHEAD 0: in order
+        print(f'{overtaken(order)} frames out of order')
+        return 1
+    out = set(order)
+    if any(i not in out and not (len(c) > 5 and c[5] == 'race') for i, c in enumerate(want)):
+        print('a frame not out, not of the race')
+        return 1
+    for i, (j, g, m) in enumerate(zip(order, got, meta)):
+        c = want[j]
         _, w, dst, ba = c[:4]
-        if g != w:
-            n = next((j for j in range(min(len(w), len(g))) if w[j] != g[j]), min(len(w), len(g)))
-            print(f'frame {i}: differs at byte {n} (length {len(g)}, want {len(w)})')
-            return 1
         if m[:2] != (dst, ba):
             print(f'frame {i}: dst {m[0]} bypass_all {m[1]}, want {dst} {ba}')
             return 1

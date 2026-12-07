@@ -33,6 +33,7 @@ from stream import stream_perf_probe as perf_taps
 import aead_types
 from aead_types import (
     AAD_MAX_LEN,
+    aad_params_if_t,
     axis128_if_t,
     axis128_stream_null,
     aead_axis_if_t,
@@ -55,35 +56,40 @@ PREP_AUTH_DATA_STATE_NAMES = tuple(prep_auth_data_state_t.__members__)
 
 @struct
 class prep_auth_data_fsm_t(NamedTuple):
+    aad_if: aad_params_if_t.fb_t  # taken with the packet
     axis_in_if: axis128_if_t.fb_t  # input port's reverse half
     axis_if: axis128_if_t.fwd_t  # output port's feedforward half
 
 
 @hw_func
 def prep_auth_data_fsm(
-    aad: uint8_t[AAD_MAX_LEN],
-    aad_len: uint8_t,
+    aad_if: aad_params_if_t.fwd_t,  # the packets' AAD in packet order (#32)
     axis_in_if: axis128_if_t.fwd_t,
     axis_if: axis128_if_t.fb_t,
 ) -> prep_auth_data_fsm_t:
     o: prep_auth_data_fsm_t
     state: Reg[prep_auth_data_state_t]
     aad_reg: Reg[uint8_t[AAD_MAX_LEN], NO_RESET]
+    aad_length: Reg[uint8_t]
     counter: Reg[uint16_t]
     # Sample the occupied state before transitions (simulation only).
     perf_taps.state("prep.fsm", state, PREP_AUTH_DATA_STATE_NAMES)
 
     # No input transfer or output by default.
+    o.aad_if.ready = 0
     o.axis_in_if.ready = 0
     o.axis_if.stream = axis128_stream_null()
 
     match state:
         case prep_auth_data_state_t.IDLE:
             # Wait for ciphertext, holding it until any AAD has been emitted.
-            if axis_in_if.stream.valid:
-                if aad_len > 0:
-                    aad_reg = aad
-                    counter = aad_len
+            # The packet's AAD is queued with its first beat: take it.
+            if axis_in_if.stream.valid & aad_if.stream.valid:
+                o.aad_if.ready = 1
+                aad_length = aad_if.stream.data.aad_len
+                if aad_if.stream.data.aad_len > 0:
+                    aad_reg = aad_if.stream.data.aad
+                    counter = aad_if.stream.data.aad_len
                     state = prep_auth_data_state_t.AAD_STATE
                 else:
                     state = prep_auth_data_state_t.CIPHERTEXT
@@ -126,7 +132,7 @@ def prep_auth_data_fsm(
             pos = 0
             # AAD length
             for i in range(8):
-                o.axis_if.stream.data.frag.data[pos] = aad_len >> (i * 8)
+                o.axis_if.stream.data.frag.data[pos] = aad_length >> (i * 8)
                 o.axis_if.stream.data.frag.keep[pos] = 1
                 pos += 1
             # Ciphertext length
@@ -176,14 +182,14 @@ class block_t(NamedTuple):
 
 @struct
 class result_t(NamedTuple):
+    aad_if: aad_params_if_t.fb_t
     axis_in_if: aead_axis_if_t.fb_t
     axis_if: aead_axis_if_t.fwd_t
 
 
 @hw_func
 def prep_auth_data_wide(
-    aad: uint8_t[AAD_MAX_LEN],
-    aad_len: uint8_t,
+    aad_if: aad_params_if_t.fwd_t,  # the packets' AAD in packet order (#32)
     axis_in_if: aead_axis_if_t.fwd_t,
     axis_if: aead_axis_if_t.fb_t,
 ) -> result_t:
@@ -196,6 +202,7 @@ def prep_auth_data_wide(
     count: Reg[count_t]
     o: result_t
     o.axis_if.stream = aead_stream_null()
+    o.aad_if.ready = 0
     o.axis_in_if.ready = 0
     # Probes sample the registers before this cycle's transitions (simulation
     # only, no hardware). A packet with an odd block count ends in a single
@@ -232,12 +239,16 @@ def prep_auth_data_wide(
     nbytes = aead_keep_count(axis_in_if.stream.data.frag)
     match state:
         case state_t.IDLE:
-            if axis_in_if.stream.valid:
-                sim_assert(aad_len <= AAD_MAX_LEN, "AAD exceeds supported size")
-                aad_reg = aad
-                aad_length = aad_len
+            # The packet's AAD is queued with its first beat: take it.
+            if axis_in_if.stream.valid & aad_if.stream.valid:
+                o.aad_if.ready = 1
+                sim_assert(
+                    aad_if.stream.data.aad_len <= AAD_MAX_LEN, "AAD exceeds supported size"
+                )
+                aad_reg = aad_if.stream.data.aad
+                aad_length = aad_if.stream.data.aad_len
                 ct_length = 0
-                if aad_len > 0:
+                if aad_if.stream.data.aad_len > 0:
                     state = state_t.AAD_STATE
                 else:
                     state = state_t.CIPHERTEXT

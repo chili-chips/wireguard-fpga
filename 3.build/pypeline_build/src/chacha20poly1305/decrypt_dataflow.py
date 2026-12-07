@@ -18,6 +18,7 @@ from interface import interface
 from interface_func import make_hw_func_from_interface_func
 
 import auth_tag
+import packet_params
 import prep_auth_data
 import verify_decrypt
 from poly1305_select import IMPLEMENTATION, make_poly1305_mac
@@ -25,6 +26,7 @@ from aead_types import (
     CHACHA20_KEY_SIZE,
     CHACHA20_NONCE_SIZE,
     AAD_MAX_LEN,
+    aad_params_if_t,
     aead_axis_if_t,
     aead_axis_frag_t,
     aead_2broadcast,
@@ -92,6 +94,7 @@ def make_decrypt_dataflow_core(
 
     if mac_func is None:
         mac_func = make_poly1305_mac("decrypt")
+    params_func = packet_params.make_packet_params("decrypt")
 
     # Hold plaintext until its packet's verdict arrives. Pipelined sizing covers
     # a maximum packet plus work admitted ahead of it, using the selected
@@ -164,14 +167,11 @@ def make_decrypt_dataflow_core(
         )
 
         def buffered_prep(
-            aad: uint8_t[AAD_MAX_LEN],
-            aad_len: uint8_t,
+            aad_if: aad_params_if_t,
             axis_in_if: aead_axis_if_t,
         ) -> buffered_prep_ports:
             queued = auth_fifo(in_stream_if=axis_in_if)
-            framed = framing_func(
-                aad=aad, aad_len=aad_len, axis_in_if=queued.out_stream_if
-            )
+            framed = framing_func(aad_if=aad_if, axis_in_if=queued.out_stream_if)
             return buffered_prep_ports(axis_if=framed.axis_if)
 
         prep_func = make_hw_func_from_interface_func(buffered_prep)
@@ -183,17 +183,21 @@ def make_decrypt_dataflow_core(
         aad: uint8_t[AAD_MAX_LEN],
         aad_len: uint8_t,
     ) -> decrypt_dataflow_core_ports:
+        # Take key, nonce and AAD with each packet's first beat (#32).
+        params = params_func(
+            key=key, nonce=nonce, aad=aad, aad_len=aad_len, axis_in_if=axis_in_if
+        )
         # Fork ciphertext to authentication and decryption; the tag stays separate.
-        strip = stripping_func(axis_in_if=axis_in_if)
+        strip = stripping_func(axis_in_if=params.axis_out_if)
         bcast = aead_2broadcast(axis_in_if=strip.axis_out_if)
 
         # ChaCha supplies plaintext and a separate per-packet Poly1305 key.
-        chacha = chacha_func(key=key, nonce=nonce, axis_in_if=bcast.axis_out_if[1])
+        chacha = chacha_func(
+            params_if=params.chacha_params_if, axis_in_if=bcast.axis_out_if[1]
+        )
 
         # Frame AAD, padded ciphertext, and lengths; buffering is selected above.
-        prep = prep_func(
-            aad=aad, aad_len=aad_len, axis_in_if=bcast.axis_out_if[0]
-        )
+        prep = prep_func(aad_if=params.aad_params_if, axis_in_if=bcast.axis_out_if[0])
         mac = mac_func(key_if=chacha.key_if, data_in_if=prep.axis_if)
 
         # Both tag streams preserve packet order; compare one pair per verdict.

@@ -2975,7 +2975,11 @@ def _phase_errors(phase, config):
     buffers = {}
     for name, buffer in config.get("buffering", {}).items():
         depth = buffer.get("memory_depth_beats", 0)
-        if depth < 2 or buffer.get("capacity_beats") != stream_fifo_capacity_beats(depth):
+        # A LUTRAM FIFO (aead_types.make_aead_lutram_fifo) has no output
+        # register: it holds its depth, a power of two
+        capacity = (depth if buffer.get("memory") == "lutram" and depth & (depth - 1) == 0
+                    else stream_fifo_capacity_beats(depth))
+        if depth < 2 or buffer.get("capacity_beats") != capacity:
             errors.append(name + ": FIFO capacity metadata disagree")
             continue
         buffers[name] = buffer["capacity_beats"]

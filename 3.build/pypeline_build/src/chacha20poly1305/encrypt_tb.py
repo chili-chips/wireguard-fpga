@@ -67,8 +67,7 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
         _runner.prepare_input()
         return _src.drive(_runner.meter.cycle == 0).stream  # cycle 0 resets the core
 
-    if (enc_state["in_packet_idx"] < common.NUM_RANDOM_PACKETS and _src.idle()
-            and _params.may_start(enc_state)):
+    if enc_state["in_packet_idx"] < common.NUM_RANDOM_PACKETS and _src.idle():
         # Generate one packet and its independent reference when the source is idle.
         idx = enc_state["in_packet_idx"]
         length = common.next_packet_length(enc_state["rng"], idx)

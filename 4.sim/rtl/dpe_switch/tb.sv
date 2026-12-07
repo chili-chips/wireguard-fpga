@@ -63,7 +63,9 @@
 //   PERF (make perf): the throughput. Every frame waits in a FIFO until the
 //   reader is done, then all go back to back, with no stalls (PASS_PCT
 //   100); the bench prints the clocks from one frame to the next, in and
-//   out.
+//   out. make overlap: perf runs of packets of other peers that overlap in
+//   the core, each direction and both interleaved (the core's per-packet
+//   key and nonce, #32), and of a replay in the core with its original.
 //==========================================================================
 
 module tb
@@ -72,7 +74,10 @@ module tb
   import lkup_pkg::*;
 #(
     parameter int PASS_PCT = 60,   // the throttles on both sides
-    parameter bit PERF     = 1'b0  // the throughput run (see above)
+    parameter bit PERF     = 1'b0,  // the throughput run (see above)
+    // dpe_switch's: a bypass frame may leave before packets in the core
+    // (perf only: the model gives counters in arrival order)
+    parameter bit PASS_AHEAD = 1'b0
 );
   logic clk, rst, rst_src;  // rst_src: the source waits for the tables
   logic pcapfinished, idle;
@@ -141,7 +146,9 @@ module tb
 
   switch_drop_t drop;  // the switch dropped a frame, and why
 
-  dpe_switch dut (
+  dpe_switch #(
+      .PASS_AHEAD (PASS_AHEAD)
+  ) dut (
       .inp    (to_dut),
       .outp   (from_dut),
       .idle   (idle),

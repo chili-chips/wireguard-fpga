@@ -123,6 +123,7 @@ else:
     cases = []
     if MODE == "prep":
         from prep_auth_data import prep_auth_data_wide
+        from aead_types import aad_params_t, aad_params_if_t
 
         for aad_len in (0, 1, 15, 16, 17, 31, 32):
             for n in lengths:
@@ -350,9 +351,13 @@ elif MODE == "prep":
         aad_wire = aad_value()
         aad_len_wire = aad_size()
         aad: uint8_t[32] = uint_to_array_le(aad_wire, 8)
+        # the current packet's AAD, always offered (prep takes it per packet)
         result = prep_auth_data_wide(
-            aad=aad,
-            aad_len=aad_len_wire,
+            aad_if=aad_params_if_t.fwd_t(
+                aad_params_if_t.stream_t(
+                    data=aad_params_t(aad=aad, aad_len=aad_len_wire), valid=1
+                )
+            ),
             axis_in_if=aead_axis_if_t.fwd_t(in_if.stream),
             axis_if=aead_axis_if_t.fb_t(out_if.ready),
         )

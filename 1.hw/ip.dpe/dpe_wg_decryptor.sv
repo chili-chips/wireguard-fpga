@@ -64,9 +64,10 @@
 //   - one whose plaintext IPv4 length is under 20, or over the plaintext;
 //   - a replay (WireGuard paper 5.4.6, #79): a counter at or over
 //     REJECT_AFTER_MESSAGES, one already seen, or one REPLAY_WIN (64) or
-//     more below the highest counter accepted. Checked in FEED_WG against
-//     the peer's window (wg_dec_peer_t: recv_cnt, recv_win), before the
-//     core: the frame is skipped, never fed;
+//     more below the highest counter accepted. Checked twice against the
+//     peer's window (wg_dec_peer_t: recv_cnt, recv_win): in FEED_WG, before
+//     the core (the frame is skipped, never fed), and before its plaintext
+//     goes out (dropped), see below;
 //   - one on an entry without a session: its valid bit clear (#105; the
 //     disassembler already drops data to an invalid entry, so this one
 //     was cleared since), or its decrypt key all zero (a backstop: a
@@ -76,16 +77,37 @@
 //     registered in PEER_RSP (no_key), from the same read as the key, as in
 //     the encryptor.
 //
-//   One packet at a time: the core's key and nonce stay put until the
-//   packet's plaintext has left. Inside a packet, two FSMs run side by side:
-//   - feed: frame beats into the core. The headers end 10 bytes into frame
-//     beat 3, so a core beat is 6 bytes of one frame beat and 10 of the
-//     next; the nonce counter comes from the WireGuard header (beat 3).
-//   - emit: the outer Ethernet header (14 bytes) with the plaintext's first
-//     2 bytes, then the plaintext shifted by 2, up to the IPv4 total length;
-//     the zero padding and anything after is dropped.
-//   Every beat moves on its own handshake, so stalls on either side change
-//   only the timing.
+//   Up to OVERLAP packets in the core at once: the core takes key and nonce
+//   with each packet's first beat (#32), so the next packet goes in while
+//   this one waits for its tag. Two FSMs, each on its own packet:
+//   - feed: the peer table read, then frame beats into the core. The
+//     headers end 10 bytes into frame beat 3, so a core beat is 6 bytes of
+//     one frame beat and 10 of the next; the nonce counter comes from the
+//     WireGuard header (beat 3). With the packet's last core beat, what
+//     emit needs (Ethernet header, counter, length) goes into a queue, in
+//     packet order.
+//   - emit: takes the oldest packet from the queue, checks its counter
+//     against the peer's window as it is now, then sends the outer Ethernet
+//     header (14 bytes) with the plaintext's first 2 bytes, then the
+//     plaintext shifted by 2, up to the IPv4 total length; the zero
+//     padding and anything after is dropped.
+//   A new packet starts its feed (the peer table read) only with fewer than
+//   OVERLAP packets in the core: fed, their plaintext not yet out. Every
+//   beat moves on its own handshake, so stalls on either side change only
+//   the timing.
+//
+//   A frame that passes (bypass: not WireGuard data of a known peer) goes
+//   out between two frames of emit, ahead of packets still in the core
+//   (PASS_AHEAD; else it waits until every packet before it is out). Emit
+//   has the output first: it starts a frame when the core releases the
+//   plaintext (all of it, after the tag check), and keeps the output to the
+//   frame's end. So the decrypted frames keep their order, and the passing
+//   ones theirs. An inner flow (an IPv4 5-tuple) comes in the tunnel or
+//   outside it, so its frames keep their order. The outer UDP flow of a
+//   peer carries data (decrypted here) and handshakes and keepalives (to
+//   the CPU, passing): those may pass data still in the core. WireGuard
+//   takes them in any order (counters and the replay window, timers), as
+//   UDP may reorder them anyway.
 //
 //   The peer table answers a synchronous read: peer_rsp is valid from the
 //   2nd clock after peer_req.idx. The replay window is updated only for a
@@ -94,22 +116,51 @@
 //   the highest, recv_cnt, shifts the window up to it (recv_win <<
 //   (c - recv_cnt) | 1; a shift of 64 or more clears it) and becomes
 //   recv_cnt; an older one sets bit recv_cnt - c. peer_req.update_recv
-//   then pulses, and the peer table writes the window back at once, before
-//   the next packet reads it. One packet at a time, so the check and the
-//   update of a peer never race. Timing: the check (two 64-bit subtracts,
-//   a window bit) is registered in FEED_WG and acted on in FEED_DATA; the
-//   window shift runs on registers a clock later, long before the first
-//   plaintext beat. No clock is added.
+//   then pulses, and the peer table writes the window back at once.
+//   Packets overlap, so FEED_WG may check a counter against a window that
+//   a packet still in the core will change: that check is only a filter
+//   (an older window never rejects a counter the newer one takes, so
+//   nothing good is lost), and it lets a duplicate of a packet in flight
+//   through. So emit reads the peer's window again before each packet's
+//   plaintext (EMIT_RD to EMIT_WIN; the write-backs go in packet order, each
+//   before the next read) and decides on that: the one check and the one
+//   update of a peer's window per packet, in packet order. emit has the
+//   peer table port first; feed's read waits a clock for it. Timing: each
+//   check (two 64-bit subtracts, a window bit) is registered; the window
+//   shift runs on registers a clock later.
 //
 //   The ChaCha20-Poly1305 core is outside, on the core_* ports: dpe_switch
 //   connects one core shared by both directions (decrypt_* side), the
 //   block bench (4.sim/rtl/dpe_wg_decryptor) a standalone decrypt core.
+//   core_key and core_nonce are the fed packet's, from its counter
+//   (FEED_WG) until the next packet's: valid with its first core beat, as
+//   the core takes them.
 //==========================================================================
 
 module dpe_wg_decryptor
   import dpe_pkg::*;
   import net_pkg::*;
-(
+#(
+    // packets in the core at once, at least 1. 1: one at a time (the next
+    // waits for the plaintext to leave): the least area, about 2x slower for
+    // full-size packets. More: up to the core's own rate, one queue entry
+    // (about 210 bits of LUTRAM) each; 3 reach it. At most 4: the core holds
+    // their plaintext until their tags are checked (see VERIFY_BEATS)
+    parameter int OVERLAP    = 4,
+    // A frame that passes (bypass) waits for the packets that came before
+    // it and are still in the core (0), or may leave before them (1).
+    // 0 (default): every frame leaves in the order it came; mixed traffic
+    //    (encrypt and decrypt packets alternating) goes one packet at a time
+    //    through each block: 185 clocks a frame at 1420 B, 41.5 at 20 B.
+    // 1: mixed traffic overlaps too: 130 and 14 clocks. Frames of one flow
+    //    (an IPv4 5-tuple) keep their order: they all take one path through
+    //    the block (see the header). Frames of other flows may pass each
+    //    other, so a packet to a peer can take its counter before one that
+    //    came earlier (a hairpin still being decrypted): legal, but the
+    //    system bench's model gives counters in arrival order, so only its
+    //    perf cases check 1 (make overlap: byp, mix)
+    parameter bit PASS_AHEAD = 1'b0
+) (
     axis_if.s_axis inp,
     axis_if.m_axis outp,
 
@@ -120,8 +171,9 @@ module dpe_wg_decryptor
     output wg_dec_req_t  peer_req,
     input  wg_dec_peer_t peer_rsp,
 
-    // the core (decrypt_*): key and nonce stay put while a packet is in it;
-    // the nonce is 4 zero bytes, then the counter (little-endian; byte 0 in [7:0])
+    // the core (decrypt_*): key and nonce of the packet being fed, valid with
+    // its first beat; the nonce is 4 zero bytes, then the counter
+    // (little-endian; byte 0 in [7:0])
     output logic [255:0] core_key,
     output logic [95:0] core_nonce,
     axis_if.m_axis to_decrypt,  // ciphertext, then the tag (decrypt_s_axis)
@@ -129,12 +181,29 @@ module dpe_wg_decryptor
     input logic core_verified  // decrypt_m_verified: from_decrypt's tag checked out
 );
 
+  // The core holds the plaintext of every packet in it until its tag is
+  // checked: its verify FIFO (VERIFY_BEATS, the --soc build's) must take
+  // OVERLAP packets of the most plaintext. If not, a full FIFO stops the
+  // shared ChaCha20 for both directions while the encryptor waits for its
+  // packets (a bypass frame waits for them), and the egress lookup for the
+  // encryptor: a deadlock with mixed traffic
+  localparam int VERIFY_BEATS = 512;
+  if ((OVERLAP < 1) ||
+      (OVERLAP * ((int'(AEAD_MAX_PT_BYTES) + BEAT_BYTES - 1) / BEAT_BYTES) > VERIFY_BEATS))
+  begin : g_bad_overlap
+    $error(
+        "dpe_wg_decryptor: OVERLAP = %0d, 1 to %0d (the core's verify FIFO)",
+        OVERLAP,
+        VERIFY_BEATS / ((int'(AEAD_MAX_PT_BYTES) + BEAT_BYTES - 1) / BEAT_BYTES)
+    );
+  end
+
   typedef enum logic [2:0] {
-    IDLE,      // wait for a frame; a bypass frame passes at once
+    IDLE,      // wait for a frame; a bypass frame passes once emit is done
     PASS,      // the rest of a bypass frame
-    PEER_REQ,  // peer_req.idx is out
+    PEER_REQ,  // peer_req.idx is out (unless emit has the port)
     PEER_RSP,  // peer_rsp is valid: take it
-    PACKET     // feed and emit run
+    FEED       // the frame's beats into the core
   } state_t;
 
   typedef enum logic [2:0] {
@@ -147,10 +216,13 @@ module dpe_wg_decryptor
   } feed_t;
 
   typedef enum logic [2:0] {
+    EMIT_IDLE,   // take the next packet from the queue
+    EMIT_RD,     // peer_req.idx is the packet's entry: its window
+    EMIT_CHK,    // peer_rsp is valid: take the window
+    EMIT_WIN,    // check the counter against it
     EMIT_FIRST,  // Ethernet header and plaintext bytes 0, 1; or drop it all
     EMIT_BODY,   // the plaintext, shifted by 2
-    EMIT_DROP,   // the rest of the core's beats: padding, or a bad packet
-    EMIT_DONE
+    EMIT_DROP    // the rest of the core's beats: padding, or a bad packet
   } emit_t;
 
   // a core beat: the frame beat before's last CARRY_BYTES bytes, then
@@ -170,42 +242,101 @@ module dpe_wg_decryptor
   // the replay window: a bit index, and a shift (REPLAY_WIN or more clears it)
   localparam int     WIN_BIT_W     = $clog2(REPLAY_WIN);                    // 6
   typedef logic [WIN_BIT_W:0] win_shift_t;
+  // the queue: an entry per packet in the core
+  localparam int QA_W = (OVERLAP > 1) ? $clog2(OVERLAP) : 1;
+  typedef logic [QA_W-1:0] q_addr_t;
+  typedef logic [$clog2(OVERLAP+1)-1:0] q_cnt_t;  // 0 to OVERLAP
 
-  // the registers: r, and r_next, what they hold in the next clock
+  // what emit needs of a packet
   typedef struct packed {
-    logic               no_sess;     // [954]   a frame dropped: no session (a pulse)
-    logic               no_key;      // [953]   no session: not valid, or no decrypt key
-    state_t             state;       // [952:950]
-    feed_t              feed;        // [949:947]
-    emit_t              emit;        // [946:944]
-    dpe_addr_t          tuser_dst;   // [943:941]
-    dpe_addr_t          tuser_src;   // [940:938]
-    dpe_peer_idx_t      peer_idx;    // [937:932] the entry: its window write-back
-    wg_dec_peer_t       peer_cfg;    // [931:541] the packet's peer, from the peer table
-    logic [1:0]         hdr_k;       // [540:539] header beats in so far
-    logic [ETH_W-1:0]   eth_hdr;     // [538:427] the outer Ethernet header
-    wg_counter_t        counter;     // [426:363] the packet's counter: the nonce
-    logic               fresh;       // [362]   the counter passed the replay check
-    logic               newer;       // [361]   it is over peer_cfg.recv_cnt
-    win_shift_t         win_shift;   // [360:354] by how much (newer: at most REPLAY_WIN)
-    wg_counter_t        next_cnt;    // [353:290] the window after this packet: recv_cnt
-    wg_replay_win_t     next_win;    // [289:226] and recv_win
-    logic               win_wb;      // [225]   write it back: the tag checked out
-    logic [CARRY_W-1:0] carry;       // [224:177] the frame beat before: its last bytes
-    len16_t             ip_len;      // [176:161] the plaintext IPv4 total length
-    len16_t             sent;        // [160:145] IPv4 bytes out so far
-    logic               core_done;   // [144]   the core's last beat is in
-    beat_t              held;        // [143:16] the plaintext beat before
+    dpe_addr_t        tuser_dst;   // [209:207]
+    dpe_addr_t        tuser_src;   // [206:204]
+    dpe_peer_idx_t    peer_idx;    // [203:198] the entry: its window
+    dpe_peer_idx_t    peer;        // [197:192] its peer tag: tid out
+    logic [ETH_W-1:0] eth_hdr;     // [191:80] the outer Ethernet header
+    wg_counter_t      counter;     // [79:16] the packet's counter: the nonce
+    len16_t           core_bytes;  // [15:0]  bytes fed to the core: ciphertext and tag
+  } pkt_t;
+
+  // feed's registers: r, and r_next, what they hold in the next clock
+  typedef struct packed {
+    logic               offered;     // [654]   a bypass beat is on muxed, not taken
+    logic               no_sess;     // [653]   a frame dropped: no session (a pulse)
+    logic               no_key;      // [652]   no session: not valid, or no decrypt key
+    state_t             state;       // [651:649]
+    feed_t              feed;        // [648:646]
+    dpe_addr_t          tuser_dst;   // [645:643]
+    dpe_addr_t          tuser_src;   // [642:640]
+    dpe_peer_idx_t      peer_idx;    // [639:634] the entry
+    wg_dec_peer_t       peer_cfg;    // [633:243] the packet's peer, from the peer table
+    logic [1:0]         hdr_k;       // [242:241] header beats in so far
+    logic [ETH_W-1:0]   eth_hdr;     // [240:129] the outer Ethernet header
+    wg_counter_t        counter;     // [128:65] the packet's counter: the nonce
+    logic               fresh;       // [64]    the counter passed feed's replay check
+    logic [CARRY_W-1:0] carry;       // [63:16] the frame beat before: its last bytes
     len16_t             core_bytes;  // [15:0]  bytes fed to the core: ciphertext and tag
   } regs_t;
   regs_t r, r_next;
+
+  // emit's registers
+  typedef struct packed {
+    emit_t          emit;       // [639:637]
+    pkt_t           pkt;        // [636:427] the packet being emitted
+    logic           fresh;      // [426]   its counter passed the replay check (EMIT_WIN)
+    logic           newer;      // [425]   it is over recv_cnt
+    win_shift_t     win_shift;  // [424:418] by how much (newer: at most REPLAY_WIN)
+    wg_counter_t    recv_cnt;   // [417:354] the peer's window, read in EMIT_RD
+    wg_replay_win_t recv_win;   // [353:290]
+    wg_counter_t    next_cnt;   // [289:226] the window after this packet: recv_cnt
+    wg_replay_win_t next_win;   // [225:162] and recv_win
+    logic           win_wb;     // [161]   write it back: the tag checked out
+    len16_t         ip_len;     // [160:145] the plaintext IPv4 total length
+    len16_t         sent;       // [144:129] IPv4 bytes out so far
+    logic           core_done;  // [128]   the core's last beat is in
+    beat_t          held;       // [127:0] the plaintext beat before
+  } emit_regs_t;
+  emit_regs_t e, e_next;
+
+  // the queue: one entry per packet fed and not yet emitting (LUTRAM, data:
+  // no reset)
+  pkt_t q[OVERLAP];
+  logic q_push, q_pop, done_pkt;  // a packet in; out to emit; its plaintext out
+  pkt_t q_in;
+
+  // the next queue address, wrapping at OVERLAP
+  function automatic q_addr_t q_next(q_addr_t a);
+    return (int'(a) == OVERLAP - 1) ? '0 : a + 1'b1;
+  endfunction
+
+  // the queue's pointers and counts
+  q_addr_t q_wr, q_rd;  // the entry the next packet takes; the oldest
+  q_cnt_t q_cnt;  // packets in the queue
+  q_cnt_t in_core;  // packets in the core: fed, their plaintext not out
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      q_wr    <= '0;
+      q_rd    <= '0;
+      q_cnt   <= '0;
+      in_core <= '0;
+    end
+    else begin
+      if (q_push) begin
+        q_wr <= q_next(q_wr);
+      end
+      if (q_pop) begin
+        q_rd <= q_next(q_rd);
+      end
+      q_cnt   <= q_cnt + q_cnt_t'(q_push) - q_cnt_t'(q_pop);
+      in_core <= in_core + q_cnt_t'(q_push) - q_cnt_t'(done_pkt);
+    end
+  end
 
   dpe_tuser_t tuser_out;
   assign tuser_out = '{
           bypass_all: 1'b0,
           bypass_stage: 1'b0,
-          src: r.tuser_src,
-          dst: r.tuser_dst
+          src: e.pkt.tuser_src,
+          dst: e.pkt.tuser_dst
       };
 
   // Internal signals
@@ -234,52 +365,116 @@ module dpe_wg_decryptor
   assign dec_out_hs = from_decrypt.tvalid & from_decrypt.tready;
   assign muxed_hs   = muxed.tvalid & muxed.tready;
 
+  // nothing in the core or the queue, emit idle: a bypass frame may pass
+  logic  emit_done;
+  assign emit_done = (in_core == '0);
+
+  // emit has the output: inside a frame, or starting one (the core releases
+  // the packet's plaintext)
+  logic  emit_out;
+  assign emit_out = (e.emit == EMIT_BODY) | ((e.emit == EMIT_FIRST) & from_decrypt.tvalid);
+
+  // a bypass frame may start now; it has the output (pass_now)
+  logic  pass_ok, pass_now;
+  // offered: a bypass beat is on muxed, not taken yet: it stays (AXI-Stream)
+  assign pass_ok = PASS_AHEAD ? (~emit_out | r.offered) : emit_done;
+  assign pass_now = (r.state == PASS) | ((r.state == IDLE) & piped.tvalid &
+      (piped.tuser.bypass_stage | piped.tuser.bypass_all) & pass_ok);
+
+  // emit has the peer table port: its read (EMIT_RD), its write-back
+  logic  emit_port;
+  assign emit_port = (e.emit == EMIT_RD) | e.win_wb;
+
   // the plaintext's IPv4 total length, in its first beat
   len16_t ip_len_first;
   assign ip_len_first = be16(from_decrypt.tdata, 2);
 
   len16_t rem;  // IPv4 bytes still to go out
-  assign rem = r.ip_len - r.sent;
+  assign rem = e.ip_len - e.sent;
 
   // this core beat is the last the core takes: AEAD_MAX_PT_BYTES of
   // plaintext and the tag in all, whatever the frame's IPv4 length says
   logic  core_full;
   assign core_full = (r.core_bytes == AEAD_MAX_PT_BYTES + len16_t'(POLY1305_TAG_LEN - BEAT_BYTES));
 
-  // The replay check, on the counter c in piped (FEED_WG), against the
-  // peer's highest counter accepted (H: recv_cnt) and its window (W:
-  // recv_win); c > H is the borrow of H - c. Accepted if c is under
-  // REJECT_AFTER_MESSAGES and over H, or H - c < REPLAY_WIN and bit H - c of
-  // W is 0; never on an entry without a session (no_key)
-  wg_counter_t wg_cnt, ahead, behind;
-  logic  wg_newer, wg_seen, in_win, wg_fresh;
-  assign wg_cnt             = le64(piped.tdata, WG_COUNTER_OFFSET);
-  assign {wg_newer, behind} = {1'b0, r.peer_cfg.recv_cnt} - {1'b0, wg_cnt};
-  assign ahead              = wg_cnt - r.peer_cfg.recv_cnt;
-  assign wg_seen            = r.peer_cfg.recv_win[behind[WIN_BIT_W-1:0]];
-  assign in_win             = (behind < wg_counter_t'(REPLAY_WIN)) & ~wg_seen;
-  assign wg_fresh           = (wg_cnt < REJECT_AFTER_MESSAGES) & (wg_newer | in_win) & ~r.no_key;
+  // The replay check of a counter c against a peer's highest counter
+  // accepted (H: recv_cnt) and its window (W: recv_win); c > H is the borrow
+  // of H - c. Accepted if c is under REJECT_AFTER_MESSAGES and over H, or
+  // H - c < REPLAY_WIN and bit H - c of W is 0
+  function automatic logic replay_fresh(wg_counter_t c, wg_counter_t h, wg_replay_win_t w);
+    wg_counter_t behind;
+    logic        newer;
+    {newer, behind} = {1'b0, h} - {1'b0, c};
+    return (c < REJECT_AFTER_MESSAGES)
+         & (newer | ((behind < wg_counter_t'(REPLAY_WIN)) & ~w[behind[WIN_BIT_W-1:0]]));
+  endfunction
 
-  // the window's shift: behind, or ahead up to REPLAY_WIN (clears it)
-  win_shift_t wg_shift, ahead_sat;
-  assign ahead_sat = (|ahead[63:WIN_BIT_W]) ? win_shift_t'(REPLAY_WIN) : win_shift_t'(ahead);
-  assign wg_shift  = wg_newer               ? ahead_sat                : win_shift_t'(behind);
+  // the window's shift for c: behind, or ahead up to REPLAY_WIN (clears
+  // it); newer: c > H, the shift is ahead
+  typedef struct packed {
+    logic       newer;  // [7]
+    win_shift_t shift;  // [6:0]
+  } win_move_t;
 
-  // the window after this packet, from the check's registers: used two
-  // clocks after FEED_WG at the earliest (the core's first plaintext beat
-  // comes after it has taken the tag)
+  function automatic win_move_t replay_move(wg_counter_t c, wg_counter_t h);
+    wg_counter_t ahead;
+    win_move_t   m;
+    ahead   = c - h;
+    m.newer = h < c;
+    if (m.newer) begin
+      m.shift = (|ahead[63:WIN_BIT_W]) ? win_shift_t'(REPLAY_WIN) : win_shift_t'(ahead);
+    end
+    else begin
+      m.shift = win_shift_t'(h - c);  // the window bit: under REPLAY_WIN if fresh
+    end
+    return m;
+  endfunction
+
+  // feed's check, on the counter in piped (FEED_WG), against the window
+  // read at PEER_RSP; never on an entry without a session (no_key)
+  wg_counter_t wg_cnt;
+  logic  wg_fresh;
+  assign wg_cnt   = le64(piped.tdata, WG_COUNTER_OFFSET);
+  assign wg_fresh = replay_fresh(wg_cnt, r.peer_cfg.recv_cnt, r.peer_cfg.recv_win) & ~r.no_key;
+
+  // emit's check, on the packet's counter against the window just read (EMIT_WIN)
+  logic      rd_fresh;
+  win_move_t rd_move;
+  assign rd_fresh = replay_fresh(e.pkt.counter, e.recv_cnt, e.recv_win);
+  assign rd_move  = replay_move(e.pkt.counter, e.recv_cnt);
+
+  // the window after this packet, from the check's registers: used from
+  // two clocks after EMIT_WIN (the first plaintext beat is a clock after it
+  // at the earliest, its write-back a clock after that)
   wg_replay_win_t win_up, win_set;
-  assign win_up  = (r.peer_cfg.recv_win << r.win_shift) | wg_replay_win_t'(1);  // c over H
-  assign win_set = r.peer_cfg.recv_win | (wg_replay_win_t'(1) << r.win_shift);  // H - c
+  assign win_up = (e.recv_win << e.win_shift) | wg_replay_win_t'(1);  // c over H
+  assign win_set = e.recv_win | (wg_replay_win_t'(1) << e.win_shift);  // H - c
+
+  // the queue entry of the packet being fed, pushed with its last core beat
+  assign q_in = '{
+          tuser_dst: r.tuser_dst,
+          tuser_src: r.tuser_src,
+          peer_idx: r.peer_idx,
+          peer: r.peer_cfg.peer,
+          eth_hdr: r.eth_hdr,
+          counter: r.counter,
+          core_bytes: r.core_bytes + len16_t'(BEAT_BYTES)
+      };
+
+  always_ff @(posedge inp.clk) begin
+    if (q_push) begin
+      q[q_wr] <= q_in;
+    end
+  end
 
   // FSM registers
   always_ff @(posedge inp.clk) begin
     if (inp.rst) begin
+      r.offered    <= 1'b0;
       r.no_sess    <= 1'b0;
       r.no_key     <= 1'b0;
       r.state      <= IDLE;
       r.feed       <= FEED_HDR;
-      r.emit       <= EMIT_FIRST;
       r.tuser_dst  <= DPE_ADDR_CPU;
       r.tuser_src  <= DPE_ADDR_CPU;
       r.peer_idx   <= '0;
@@ -288,26 +483,37 @@ module dpe_wg_decryptor
       r.eth_hdr    <= '0;
       r.counter    <= '0;
       r.fresh      <= 1'b0;
-      r.newer      <= 1'b0;
-      r.win_shift  <= '0;
-      r.next_cnt   <= '0;
-      r.next_win   <= '0;
-      r.win_wb     <= 1'b0;
       r.carry      <= '0;
-      r.ip_len     <= '0;
-      r.sent       <= '0;
-      r.core_done  <= 1'b0;
-      r.held       <= '0;
       r.core_bytes <= '0;
+      e.emit       <= EMIT_IDLE;
+      e.pkt        <= '0;
+      e.fresh      <= 1'b0;
+      e.newer      <= 1'b0;
+      e.win_shift  <= '0;
+      e.recv_cnt   <= '0;
+      e.recv_win   <= '0;
+      e.next_cnt   <= '0;
+      e.next_win   <= '0;
+      e.win_wb     <= 1'b0;
+      e.ip_len     <= '0;
+      e.sent       <= '0;
+      e.core_done  <= 1'b0;
+      e.held       <= '0;
     end
     else begin
       r <= r_next;
+      e <= e_next;
     end
   end
 
   // The FSMs: next state and the handshake signals
   always_comb begin
     r_next              = r;
+    r_next.offered      = 1'b0;
+    e_next              = e;
+    q_push              = 1'b0;
+    q_pop               = 1'b0;
+    done_pkt            = 1'b0;
 
     piped.tready        = 1'b0;
 
@@ -325,29 +531,34 @@ module dpe_wg_decryptor
     muxed.tkeep         = '1;
     muxed.tlast         = 1'b0;
     muxed.tuser         = tuser_out;
-    muxed.tid           = r.peer_cfg.peer;  // the peer tag (the AllowedIPs check)
+    muxed.tid           = e.pkt.peer;  // the peer tag (the AllowedIPs check)
 
-    r_next.win_wb       = 1'b0;  // a pulse
+    e_next.win_wb       = 1'b0;  // a pulse
     r_next.no_sess      = 1'b0;  // a pulse
-    r_next.next_cnt     = r.newer ? r.counter : r.peer_cfg.recv_cnt;
-    r_next.next_win     = r.newer ? win_up : win_set;
+    e_next.next_cnt     = e.newer ? e.pkt.counter : e.recv_cnt;
+    e_next.next_win     = e.newer ? win_up : win_set;
 
+    // feed: the peer table read, then the frame into the core
     unique case (r.state)
       IDLE: begin
         if (piped.tvalid) begin
           if (piped.tuser.bypass_stage || piped.tuser.bypass_all) begin
-            muxed.tvalid = 1'b1;
-            muxed.tdata  = piped.tdata;
-            muxed.tkeep  = piped.tkeep;
-            muxed.tlast  = piped.tlast;
-            muxed.tuser  = piped.tuser;
-            muxed.tid    = piped.tid;
-            piped.tready = muxed.tready;
-            if (piped_hs && !piped.tlast) begin
-              r_next.state = PASS;
+            // between two of emit's frames, or after every packet before it
+            if (pass_ok) begin
+              r_next.offered = ~piped_hs;
+              muxed.tvalid   = 1'b1;
+              muxed.tdata    = piped.tdata;
+              muxed.tkeep    = piped.tkeep;
+              muxed.tlast    = piped.tlast;
+              muxed.tuser    = piped.tuser;
+              muxed.tid      = piped.tid;
+              piped.tready   = muxed.tready;
+              if (piped_hs && !piped.tlast) begin
+                r_next.state = PASS;
+              end
             end
           end
-          else begin
+          else if (int'(in_core) < OVERLAP) begin
             // the frame stays in piped until feed takes it
             r_next.tuser_dst = piped.tuser.dst;
             r_next.tuser_src = piped.tuser.src;
@@ -370,19 +581,22 @@ module dpe_wg_decryptor
         end
       end
 
-      PEER_REQ: r_next.state = PEER_RSP;
+      // the read goes out in a clock emit leaves the port free
+      PEER_REQ: begin
+        if (!emit_port) begin
+          r_next.state = PEER_RSP;
+        end
+      end
 
       PEER_RSP: begin
         r_next.peer_cfg = peer_rsp;
         r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key;
         r_next.feed     = FEED_HDR;
-        r_next.emit     = EMIT_FIRST;
         r_next.hdr_k    = '0;
-        r_next.state    = PACKET;
+        r_next.state    = FEED;
       end
 
-      PACKET: begin
-        // feed: frame beats into the core
+      FEED: begin
         unique case (r.feed)
           FEED_HDR: begin
             piped.tready = 1'b1;
@@ -394,14 +608,12 @@ module dpe_wg_decryptor
               if (piped.tlast) begin
                 // too short: nothing for the core, nothing out
                 r_next.feed = FEED_DONE;
-                r_next.emit = EMIT_DONE;
               end
               else if ((r.hdr_k == 2'(IP_LEN_BEAT)) & (be16(
                       piped.tdata, IPV4_TOTAL_LEN_OFFSET % BEAT_BYTES
                   ) > IP_LEN_MAX)) begin
                 // more than the core takes: skip it, nothing out
                 r_next.feed = FEED_SKIP;
-                r_next.emit = EMIT_DONE;
               end
               else if (r.hdr_k == 2'(WG_HDR_BEATS - 1)) begin
                 r_next.feed = FEED_WG;
@@ -414,17 +626,9 @@ module dpe_wg_decryptor
             if (piped_hs) begin
               r_next.counter    = wg_cnt;
               r_next.fresh      = wg_fresh;
-              r_next.newer      = wg_newer;
-              r_next.win_shift  = wg_shift;
               r_next.carry      = piped.tdata[DPE_DATA_W-1-:CARRY_W];
               r_next.core_bytes = '0;
-              if (piped.tlast) begin
-                r_next.feed = FEED_DONE;
-                r_next.emit = EMIT_DONE;
-              end
-              else begin
-                r_next.feed = FEED_DATA;
-              end
+              r_next.feed       = piped.tlast ? FEED_DONE : FEED_DATA;
             end
           end
 
@@ -434,7 +638,6 @@ module dpe_wg_decryptor
               piped.tready = 1'b1;
               if (piped_hs) begin
                 r_next.feed    = piped.tlast ? FEED_DONE : FEED_SKIP;
-                r_next.emit    = EMIT_DONE;
                 r_next.no_sess = r.no_key;
               end
             end
@@ -445,7 +648,6 @@ module dpe_wg_decryptor
               piped.tready = 1'b1;
               if (piped_hs) begin
                 r_next.feed = FEED_DONE;
-                r_next.emit = EMIT_DONE;
               end
             end
             else begin
@@ -456,6 +658,9 @@ module dpe_wg_decryptor
               to_decrypt.tlast  = (piped.tlast & ~piped.tkeep[WG_HDR_TAIL_BYTES]) | core_full;
               piped.tready      = to_decrypt.tready;
               if (dec_in_hs) begin
+                // the last core beat: the packet is in the core, emit's
+                // entry into the queue
+                q_push            = to_decrypt.tlast;
                 r_next.carry      = piped.tdata[DPE_DATA_W-1-:CARRY_W];
                 r_next.core_bytes = r.core_bytes + len16_t'(BEAT_BYTES);
                 if (core_full) begin
@@ -473,6 +678,7 @@ module dpe_wg_decryptor
             to_decrypt.tdata  = beat_t'(r.carry);
             to_decrypt.tlast  = 1'b1;
             if (dec_in_hs) begin
+              q_push            = 1'b1;
               r_next.core_bytes = r.core_bytes + len16_t'(BEAT_BYTES);
               r_next.feed       = FEED_DONE;
             end
@@ -485,94 +691,145 @@ module dpe_wg_decryptor
             end
           end
 
-          default: ;  // FEED_DONE
+          default: r_next.state = IDLE;  // FEED_DONE
         endcase
-
-        // emit: the plaintext, once the core has checked its tag
-        unique case (r.emit)
-          EMIT_FIRST: begin
-            // the tag checked out: mark the counter seen (whatever the
-            // plaintext holds, as WireGuard does)
-            if (dec_out_hs && verified) begin
-              r_next.win_wb = 1'b1;
-            end
-            // the feed is done by now: the core keeps the plaintext until the tag
-            if (!verified || ip_len_first < len16_t'(IPV4_HDR_LEN) ||
-                ip_len_first > r.core_bytes - len16_t'(POLY1305_TAG_LEN)) begin
-              from_decrypt.tready = 1'b1;
-              if (dec_out_hs) begin
-                r_next.emit = from_decrypt.tlast ? EMIT_DONE : EMIT_DROP;
-              end
-            end
-            else begin
-              muxed.tvalid        = from_decrypt.tvalid;
-              muxed.tdata         = {from_decrypt.tdata[PT_HEAD_W-1:0], r.eth_hdr};
-              from_decrypt.tready = muxed.tready;
-              if (dec_out_hs) begin
-                r_next.held      = from_decrypt.tdata;
-                r_next.ip_len    = ip_len_first;
-                r_next.sent      = len16_t'(PT_HEAD_BYTES);
-                r_next.core_done = from_decrypt.tlast;
-                r_next.emit      = EMIT_BODY;
-              end
-            end
-          end
-
-          EMIT_BODY: begin
-            if (rem <= len16_t'(BEAT_BYTES - PT_HEAD_BYTES) || r.core_done) begin
-              // the rest is in held (or the core has no more: cut there)
-              muxed.tvalid = 1'b1;
-              muxed.tdata  = beat_t'(r.held[DPE_DATA_W-1:PT_HEAD_W]);
-              muxed.tkeep  = keep_first(rem) & keep_first(len16_t'(BEAT_BYTES - PT_HEAD_BYTES));
-              muxed.tlast  = 1'b1;
-              if (muxed_hs) begin
-                r_next.emit = r.core_done ? EMIT_DONE : EMIT_DROP;
-              end
-            end
-            else begin
-              muxed.tvalid = from_decrypt.tvalid;
-              muxed.tdata = {from_decrypt.tdata[PT_HEAD_W-1:0], r.held[DPE_DATA_W-1:PT_HEAD_W]};
-              muxed.tkeep = keep_first(rem);
-              muxed.tlast = rem <= len16_t'(BEAT_BYTES);
-              from_decrypt.tready = muxed.tready;
-              if (dec_out_hs) begin
-                r_next.held      = from_decrypt.tdata;
-                r_next.sent      = r.sent + len16_t'(BEAT_BYTES);
-                r_next.core_done = from_decrypt.tlast;
-                if (muxed.tlast) begin
-                  r_next.emit = from_decrypt.tlast ? EMIT_DONE : EMIT_DROP;
-                end
-              end
-            end
-          end
-
-          EMIT_DROP: begin
-            from_decrypt.tready = 1'b1;
-            if (dec_out_hs && from_decrypt.tlast) begin
-              r_next.emit = EMIT_DONE;
-            end
-          end
-
-          default: ;  // EMIT_DONE
-        endcase
-
-        if (r.feed == FEED_DONE && r.emit == EMIT_DONE) begin
-          r_next.state = IDLE;
-        end
       end
 
       default: r_next.state = IDLE;
     endcase
+
+    // emit: the oldest packet's plaintext, once the core has checked its tag
+    unique case (e.emit)
+      EMIT_IDLE: begin
+        if (q_cnt != '0) begin
+          q_pop       = 1'b1;
+          e_next.pkt  = q[q_rd];
+          e_next.emit = EMIT_RD;
+        end
+      end
+
+      EMIT_RD: e_next.emit = EMIT_CHK;
+
+      // the window as it is now: every packet before this one has written
+      // its own back
+      EMIT_CHK: begin
+        e_next.recv_cnt = peer_rsp.recv_cnt;
+        e_next.recv_win = peer_rsp.recv_win;
+        e_next.emit     = EMIT_WIN;
+      end
+
+      EMIT_WIN: begin
+        e_next.fresh     = rd_fresh;
+        e_next.newer     = rd_move.newer;
+        e_next.win_shift = rd_move.shift;
+        e_next.emit      = EMIT_FIRST;
+      end
+
+      EMIT_FIRST: begin
+        // PASS_AHEAD: not while a bypass frame goes out (it starts only
+        // when the core has no plaintext for emit)
+        if (!PASS_AHEAD || !pass_now) begin
+          // the tag checked out, the counter is new: mark it seen (whatever
+          // the plaintext holds, as WireGuard does)
+          if (dec_out_hs && verified && e.fresh) begin
+            e_next.win_wb = 1'b1;
+          end
+          // the feed of this packet is done: the core keeps the plaintext until the tag
+          if (!verified || !e.fresh || ip_len_first < len16_t'(IPV4_HDR_LEN) ||
+              ip_len_first > e.pkt.core_bytes - len16_t'(POLY1305_TAG_LEN)) begin
+            from_decrypt.tready = 1'b1;
+            if (dec_out_hs) begin
+              done_pkt    = from_decrypt.tlast;
+              e_next.emit = from_decrypt.tlast ? EMIT_IDLE : EMIT_DROP;
+            end
+          end
+          else begin
+            muxed.tvalid        = from_decrypt.tvalid;
+            muxed.tdata         = {from_decrypt.tdata[PT_HEAD_W-1:0], e.pkt.eth_hdr};
+            from_decrypt.tready = muxed.tready;
+            if (dec_out_hs) begin
+              e_next.held      = from_decrypt.tdata;
+              e_next.ip_len    = ip_len_first;
+              e_next.sent      = len16_t'(PT_HEAD_BYTES);
+              e_next.core_done = from_decrypt.tlast;
+              e_next.emit      = EMIT_BODY;
+            end
+          end
+        end
+      end
+
+      EMIT_BODY: begin
+        if (rem <= len16_t'(BEAT_BYTES - PT_HEAD_BYTES) || e.core_done) begin
+          // the rest is in held (or the core has no more: cut there)
+          muxed.tvalid = 1'b1;
+          muxed.tdata  = beat_t'(e.held[DPE_DATA_W-1:PT_HEAD_W]);
+          muxed.tkeep  = keep_first(rem) & keep_first(len16_t'(BEAT_BYTES - PT_HEAD_BYTES));
+          muxed.tlast  = 1'b1;
+          if (muxed_hs) begin
+            done_pkt    = e.core_done;
+            e_next.emit = e.core_done ? EMIT_IDLE : EMIT_DROP;
+          end
+        end
+        else begin
+          muxed.tvalid        = from_decrypt.tvalid;
+          muxed.tdata         = {from_decrypt.tdata[PT_HEAD_W-1:0], e.held[DPE_DATA_W-1:PT_HEAD_W]};
+          muxed.tkeep         = keep_first(rem);
+          muxed.tlast         = rem <= len16_t'(BEAT_BYTES);
+          from_decrypt.tready = muxed.tready;
+          if (dec_out_hs) begin
+            e_next.held      = from_decrypt.tdata;
+            e_next.sent      = e.sent + len16_t'(BEAT_BYTES);
+            e_next.core_done = from_decrypt.tlast;
+            if (muxed.tlast) begin
+              done_pkt    = from_decrypt.tlast;
+              e_next.emit = from_decrypt.tlast ? EMIT_IDLE : EMIT_DROP;
+            end
+          end
+        end
+      end
+
+      EMIT_DROP: begin
+        from_decrypt.tready = 1'b1;
+        if (dec_out_hs && from_decrypt.tlast) begin
+          done_pkt    = 1'b1;
+          e_next.emit = EMIT_IDLE;
+        end
+      end
+
+      default: e_next.emit = EMIT_IDLE;
+    endcase
   end
 
-  assign idle           = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid;
+  assign idle = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid & emit_done;
   assign drop_nosession = r.no_sess;
-  // the window write-back (the packet's peer stays in r.peer_idx until IDLE)
-  assign peer_req       = '{r.peer_idx, r.next_cnt, r.next_win, r.win_wb};  // wg_dec_req_t
+  // the peer table port: emit's read and write-back first, else feed's read
+  assign peer_req = '{
+          idx: emit_port ? e.pkt.peer_idx : r.peer_idx,
+          new_recv_cnt: e.next_cnt,
+          new_recv_win: e.next_win,
+          update_recv: e.win_wb
+      };
 
-  // the core's key and nonce (the core: outside, on to_decrypt/from_decrypt)
-  assign core_key       = r.peer_cfg.key;
-  assign core_nonce     = {r.counter, 32'd0};
+  // the core's key and nonce: the packet being fed (the core: outside, on
+  // to_decrypt/from_decrypt)
+  assign core_key = r.peer_cfg.key;
+  assign core_nonce = {r.counter, 32'd0};
+
+`ifdef SIM_ONLY
+  // the queue never overflows: a packet starts only with room in the core
+  always_ff @(posedge inp.clk) begin
+    if (!inp.rst) begin
+      assert (!(q_push && int'(q_cnt) == OVERLAP))
+      else begin
+        $error("dpe_wg_decryptor: queue overflow");
+      end
+      assert (int'(in_core) <= OVERLAP)
+      else begin
+        $error("dpe_wg_decryptor: %0d packets in the core", in_core);
+      end
+    end
+  end
+`endif
 
   // Input pipeline
   dpe_if_pipeline #(

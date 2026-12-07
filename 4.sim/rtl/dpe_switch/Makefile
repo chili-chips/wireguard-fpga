@@ -19,22 +19,49 @@ $(OUT)/sys_in.pcap: sys_check.py ../wg_check.py $(PLAIN)
 	python3 sys_check.py gen $(PLAIN) $@
 
 # Throughput: N frames of CASE back to back, no stalls (tb.sv PERF); prints
-# the clocks per frame, in and out, and checks the output byte for byte.
-#   make perf CASE=dec1420      CASE: enc|dec|mix and the inner IPv4 bytes
+# the clocks per frame, in and out, and checks the output byte for byte, in
+# order (PASS_AHEAD 1: each flow in order, sys_check.py flow; SAME=overtake:
+# and some frame passed another flow's). PERF_PCT: the throttles (stalls).
+#   make perf CASE=mix100 PASS_AHEAD=1 PERF_PCT=60
+#   make perf CASE=dec1420      CASE: enc|dec|mix|ena|dea|alt|rpl|byp, inner IPv4 bytes
+#   PASS_AHEAD=1                dpe_switch's: bypass frames may pass packets in the core
 # It leaves a PERF build in $(OUT)/; make sim builds the normal bench again.
 CASE ?= enc1420
 N    ?= 24
+PASS_AHEAD ?= 0
+SAME ?= $(if $(filter 1,$(PASS_AHEAD)),flow,)
+PERF_PCT ?= 100
 .PHONY: perf
 perf: unpack
 	@mkdir -p $(OUT)
 	python3 sys_check.py perf $(PLAIN) $(CASE) $(N) $(OUT)/perf_in.pcap $(OUT)/perf_want.pcap
-	$(MAKE) compile VFLAGS="$(VFLAGS) -GPASS_PCT=100 -GPERF=1"
+	$(MAKE) compile VFLAGS="$(VFLAGS) -GPASS_PCT=$(PERF_PCT) -GPERF=1 -GPASS_AHEAD=$(PASS_AHEAD)"
 	cp $(OUT)/perf_in.pcap $(OUT)/sys_in.pcap
 	cd $(OUT) && $(MAKE) -j$(NPROC) -f V$(TB_NAME).mk V$(TB_NAME) && ./V$(TB_NAME) | tee sim.log
 	@rm -f $(OUT)/sys_in.pcap  # make sim makes its own again
 	@grep -q "RESULT: FAIL" $(OUT)/sim.log && exit 1; \
-	python3 sys_check.py same $(OUT)/sys_out.pcap $(OUT)/perf_want.pcap
+	python3 sys_check.py same $(OUT)/sys_out.pcap $(OUT)/perf_want.pcap $(SAME)
 	@grep "^PERF" $(OUT)/sim.log
+
+# The core takes key and nonce with each packet's first beat (#32): packets
+# of other peers back to back and overlapping in the core, each direction
+# (ena, dea), both directions interleaved (alt), and a replay in the core
+# together with its original (rpl, #79). Then bypass frames passing packets
+# in the core, each flow in order (byp, mix; PASS_AHEAD), also with stalls
+# on both sides. Each a perf run, checked byte for byte.
+.PHONY: overlap
+overlap:
+	$(MAKE) perf CASE=ena1420
+	$(MAKE) perf CASE=dea1420
+	$(MAKE) perf CASE=ena100
+	$(MAKE) perf CASE=dea100
+	$(MAKE) perf CASE=alt300
+	$(MAKE) perf CASE=rpl200
+	$(MAKE) perf CASE=byp1420 PASS_AHEAD=1 SAME=overtake
+	$(MAKE) perf CASE=mix20 PASS_AHEAD=1 SAME=overtake
+	$(MAKE) perf CASE=mix1420 PASS_AHEAD=1 SAME=overtake
+	$(MAKE) perf CASE=byp100 PASS_AHEAD=1 PERF_PCT=60
+	$(MAKE) perf CASE=mix100 PASS_AHEAD=1 PERF_PCT=60
 
 CHECK = @grep -q "RESULT: FAIL" $(OUT)/sim.log && exit 1; \
 	python3 sys_check.py check $(PLAIN) $(OUT)/sys_out.pcap $(OUT)/sys_meta.txt $(OUT)/sys_drops.txt \

@@ -268,8 +268,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   `tkeep[15:0]`, byte 0 in `[7:0]`); whole 16-byte blocks, the IPv4 packet
   zero-padded, `tkeep` all ones; `key` byte 0 in `[7:0]`; nonce
   `{counter, 32'd0}` (4 zero bytes, then the little-endian counter); no AAD.
-  Key and nonce stay put while a packet is in the core: one packet at a time
-  for now, so the core's throughput is not yet the limit.
+  Key and nonce are valid with each packet's first beat; up to 4 packets of
+  a direction overlap in the core (#32, below).
 - **80 MHz timing in the SoC: met**
   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67), 2026-12-02).
   The 128-bit Poly1305 body is hand-pipelined now
@@ -278,22 +278,18 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   The initialization and finalization AUTO_FSMs were next, with 0.1 to 0.2 ns to
   spare. They are gone since 2026-12-04
   ([one pipeline](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
-- **Open for you: latch key, nonce, AAD and `aad_len` per packet in the core**
-  ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32), 2026-11-23).
-  Take them at each packet's first beat (`tvalid && tready`) and carry them
-  with the packet through the FIFOs. Then we stop holding them (one place,
-  no duplication) and packets can overlap. **Measured 2026-12-04**
-  ([Throughput in the SoC](README.md#throughput-in-the-soc)): one at a time,
-  a 1420-byte packet takes 170 clocks to encrypt and 269 to decrypt; line
-  rate on 4x 1GbE allows 243 at 80 MHz, so decrypt reaches only 3.38 Gb/s.
-  The gap is the fixed tag latency (about 72 clocks after the last beat)
-  that the next packet waits out; in decrypt, the plaintext
-  emit adds to it. With #32, encrypt tends to N clocks and decrypt to about
-  N + the tag check. The shared core needs it anyway. Keep AAD in the unit
-  test (a different key, nonce, AAD and length per packet, overlapping, both
-  directions) although our DPE sends `aad_len = 0`: `prep_auth_data_fsm`
-  (`_wide` at 256 bits) takes AAD when a packet leaves the auth FIFO, and a
-  handshake offload would need AAD.
+- **Done: key, nonce, AAD and `aad_len` per packet in the core**
+  ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32), 2026-12-06).
+  [packet_params.py](src/chacha20poly1305/packet_params.py) queues them with
+  each packet's first beat, one FIFO for ChaCha20 (key, nonce) and one for
+  the authentication framing (AAD, length; `prep_auth_data_fsm` now keeps
+  `aad_len` in a register for the lengths block). The unit test:
+  `TB_PACKET_PARAMS=1`, a different key, nonce, AAD and length per packet,
+  packets back to back and overlapping, both directions (128 and 256 bits;
+  the old core fails it from the first packet). The DPE wrappers keep up to 4
+  packets in the core: 1420 B 101 clocks a packet either way (was 170 and
+  269), 20 B 26 (was 75 and 74);
+  [Throughput in the SoC](README.md#throughput-in-the-soc).
 - **Done: a shorter fixed tag latency** (#40, lever 3). 108 clocks after the
   last beat became about 72; a minimum packet takes 74 to 75 clocks in the SoC
   (119 to 126 before), about a fifth of 4x 1GbE line rate. The 128-bit MAC runs
@@ -396,6 +392,23 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   | ChaCha20 block pipeline, in the SoC | 9,145 → 7,985 | 5,547 → 4,392 | 176 adds → 140 | 0 → 36 |
   | The core, in the SoC | 23,216 → 22,056 | 12,971 → 11,816 | | 128 → 164 |
   | The SoC | 46,757 (35%) → 45,631 (34%) | 31,792 → 30,637 | 2,461 → 2,173 | 129 → 165 |
+
+  Rebuilt 2026-12-06 with the per-packet parameters (#32; shared 13 min, the
+  standalone netlists 14 and 13 min), the DPE wrappers overlapping up to 4
+  packets. The parameter FIFOs are distributed RAM
+  (`aead_types.make_aead_lutram_fifo`: `make_ram` with a combinational read);
+  as `make_aead_fifo`'s FIFOs (a registered read) Vivado had put them in 12
+  RAMB36. The routed SoC (Vivado 2026.2), every constraint met, 80 MHz clock
+  +0.317 ns (was +0.470):
+
+  | | LUT | FF | RAMB36 + RAMB18 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | The parameter FIFOs, both directions | 1,454 (824 as RAM) | 32 | 0 | 0 |
+  | The core, in the SoC | 22,056 → 23,927 | 11,816 → 12,409 | 16 + 5 | 164 |
+  | The SoC | 45,631 (34%) → 47,702 (36%) | 30,637 → 32,527 | 74 + 7 | 165 |
+
+  The rest is the DPE wrappers' queues and `dpe_switch`'s key and nonce at
+  the slices (642 FF).
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then
@@ -475,15 +488,29 @@ wrapper reads the verdict at the packet's first output beat.
 - `key` 256 bits, byte 0 in `[7:0]`. `nonce` 96 bits: `{counter, 32'd0}`
   (4 zero bytes, then the little-endian 64-bit WireGuard counter). `aad`
   256 bits and `aad_len` 8 bits, today always 0.
+- The core takes them with each packet's first `s_axis` beat (#32,
+  [packet_params.py](src/chacha20poly1305/packet_params.py)): valid with that
+  beat's `tvalid`, held until its handshake (as its `tdata`), free from the
+  next clock. Two FIFOs per direction (4 packets each) keep them in packet
+  order: ChaCha20 reads key and nonce until the packet's last block is in its
+  pipeline, the authentication framing takes AAD and `aad_len` when the
+  packet's ciphertext reaches it. Every packet carries at least one
+  ciphertext byte: the core gives nothing for a decrypt packet of the tag
+  alone, and its parameters would stay queued, so every later packet would
+  take the one before's (the DPE never sends one).
 - Encryptor: the peer table answers at `PEER_RSP`, before the packet's first
-  beat; key and `send_cnt` stay put until the tag's last byte has left, then
-  `send_cnt + 1` is written back.
+  beat, and `send_cnt + 1` is written back in the next clock, so the next
+  packet of the peer has its own counter. So `send_cnt` counts packets
+  started, not sent, and a frame the encryptor then drops for a bad IPv4
+  length has used a counter (accepted 2026-12-06: counters need only be
+  unique and rising). Key and counter stay on the core's ports until the
+  next packet's `PEER_RSP`.
 - Decryptor: the key comes from the peer table, the counter from the
-  WireGuard header (`FEED_WG`), both before the first ciphertext beat. They
-  stay put until the packet's plaintext has left.
-- So today one packet is in each core at a time. The target (#32): the core
-  takes key, nonce, AAD and `aad_len` with each packet's first `s_axis`
-  beat (`tvalid && tready`), and they may change on the next clock.
+  WireGuard header (`FEED_WG`), both before the first ciphertext beat; they
+  stay until the next packet's.
+- So several packets of a direction can be in the core at once (the
+  wrappers' `OVERLAP`, default 4). In `dpe_switch` the key and nonce follow
+  the first beat through the register slice in front of the core.
 
 **Rates.** 4x 1GbE needs at most 4 Gb/s per direction, both directions at
 once, so about 0.4 beats per clock each way at 80 MHz, and up to about

@@ -97,8 +97,7 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
         _runner.prepare_input()
         return _src.drive(_runner.meter.cycle == 0).stream  # cycle 0 resets the core
 
-    if (dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle()
-            and _params.may_start(dec_state)):
+    if dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle():
         idx = dec_state["in_packet_idx"]
         pkt = _generate_packet(dec_state["rng"], idx)
         dec_state["gen_log"].append((len(pkt["plaintext"]), pkt["expected_verified"]))
