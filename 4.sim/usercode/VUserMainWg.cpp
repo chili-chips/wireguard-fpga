@@ -1612,6 +1612,57 @@ static void test(void) {
               "prefix again, 10.0.0.0/8 before route 30 (10.30.0.0/16: entries 31 to 62 named); "
               "route 30 freed with that /8 typed in");
     }
+
+    // ---- 2o-auto: config routes without an index (#118): the CPU picks a
+    // free entry in order. With routes 0 (10.0.0.0/24), 1 (the LAN) and 63
+    // (the default route): 10.40.0.0/16 (Enter) at 32, 10.40.1.0/24 (auto)
+    // before it at 9, 10.0.0.0/8 after both and route 0 at 54, 10.40.1.7/32
+    // before the /24 at 2; 10.0.0.128/25 inside route 0 has no place before
+    // it: refused, entry 0 named; an index not 0-63 and auto with Valid 0
+    // refused. Then the four freed by index ----
+    {
+        const char *add[4][8] = {
+            {"", "10.40.0.0", "255.255.0.0", "0", "0", "2", "0.0.0.0", ""},
+            {"auto", "10.40.1.0", "255.255.255.0", "0", "0", "2", "0.0.0.0", ""},
+            {"", "10.0.0.0", "255.0.0.0", "0", "0", "2", "0.0.0.0", ""},
+            {"", "10.40.1.7", "255.255.255.255", "0", "0", "2", "0.0.0.0", ""}};
+        const char *in0[]  = {"", "10.0.0.128", "255.255.255.128", "0", "0", "2", "0.0.0.0", ""};
+        const char *free0[] = {"", "10.1.0.0", "255.255.0.0", "", "", "", "", "0"};
+        const char *at[4]  = {"Entry 32 picked", "Entry 9 picked", "Entry 54 picked", "Entry 2 picked"};
+        bool        ok     = true;
+        std::string o;
+        for (int r = 0; r < 4; r++) {
+            cli("config routes");
+            for (const char *l : add[r]) o = cli(l);
+            ok = ok && has(o, at[r]) && has(o, "Routing table entry updated.");
+        }
+        std::string sr = cli("show routes");
+        cli("config routes");
+        for (const char *l : in0) o = cli(l);
+        bool full = has(o, "no free entry is in order for 10.0.0.128/25") &&
+                    has(o, "before entry 0 (10.0.0.0/24), which holds it");
+        cli("config routes");
+        std::string ob = cli("64");
+        cli("config routes");
+        for (const char *l : free0) o = cli(l);
+        bool refused = has(ob, "the entry index is 0 to 63, or auto") && has(o, "give its index");
+        const char *fr[] = {"2", "9", "32", "54"};
+        for (const char *e : fr) {
+            const char *f[] = {e, "", "", "", "", "", "", "0"};
+            cli("config routes");
+            for (const char *l : f) o = cli(l);
+            ok = ok && has(o, "Routing table entry updated.");
+        }
+        std::string sr2 = cli("show routes");
+        check("2o-auto",
+              ok && full && refused && has(sr, "(2) IP: 10.40.1.7,") && has(sr, "(9) IP: 10.40.1.0,") &&
+                  has(sr, "(32) IP: 10.40.0.0,") && has(sr, "(54) IP: 10.0.0.0,") &&
+                  !has(sr2, "(2) IP:") && !has(sr2, "(9) IP:") && !has(sr2, "(32) IP:") &&
+                  !has(sr2, "(54) IP:") && has(sr2, "(63) IP: 0.0.0.0,"),
+              "config routes without an index: 10.40.0.0/16 at 32, 10.40.1.0/24 at 9, 10.0.0.0/8 at "
+              "54, 10.40.1.7/32 at 2 (in show routes); 10.0.0.128/25 refused (before entry 0, "
+              "no free entry); index 64 and auto with Valid 0 refused; the four freed");
+    }
 }
 
 // ----------------------------------------------------------------------------------------

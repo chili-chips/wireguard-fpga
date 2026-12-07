@@ -167,6 +167,26 @@ int net_route_place(const net_prefix_t* rt, uint64_t valid, int n, int e, uint32
    return r;
 }
 
+int net_route_auto(const net_prefix_t* rt, uint64_t valid, int n, uint32_t ip, uint32_t mask,
+                   net_place_t* p) {
+   p->at = -1;
+   // no entry left out (e = -1): lo .. hi is the in-order range
+   if (net_route_place(rt, valid, n, -1, ip, mask, p) == NET_RT_DUP) return NET_RT_DUP;
+   int run = 0, at = 0;  // the longest free run in lo .. hi: its length, start
+   for (int i = p->lo; i <= p->hi; i++) {
+      int j = i;
+      while (j <= p->hi && !((valid >> j) & 1)) j++;
+      if (j - i > run) {
+         run = j - i;
+         at  = i;
+      }
+      i = j;  // j is taken (or past hi)
+   }
+   if (!run) return NET_RT_FULL;
+   p->at = at + (run - 1) * (32 - net_mask_len(mask)) / 32;
+   return NET_RT_OK;
+}
+
 /**********************************************************************
  * The neighbor table (#82): learn, ask, age
  **********************************************************************/

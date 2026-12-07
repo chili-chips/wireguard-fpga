@@ -1020,10 +1020,29 @@ static void send_prefix(uint32_t ip, uint32_t mask) {
    uart_send_dec((uint32_t)net_mask_len(mask));
 }
 
+// the entries from lo to hi
+static void send_range(int lo, int hi) {
+   uart_send_dec((uint32_t)lo);
+   if (hi > lo) {
+      uart_send(" to ");
+      uart_send_dec((uint32_t)hi);
+   }
+}
+
+// entry r and its route, as "entry 5 (10.0.0.0/24)"
+static void send_entry(const net_prefix_t *t, int r) {
+   uart_send("entry ");
+   uart_send_dec((uint32_t)r);
+   uart_send(" (");
+   send_prefix(t[r].ip, t[r].mask);
+   uart_send_char(')');
+}
+
 // Route ip/mask at entry e in order with the valid ones (#118:
-// net_route_place), else false and why. Its own frame, after the prompts:
-// the table copy is not on the stack while ask() runs the main loop
-static bool __attribute__((noinline)) rt_in_order(int e, uint32_t ip, uint32_t mask) {
+// net_route_place); e < 0: auto-place, the CPU picks a free entry in order
+// (net_route_auto). The entry, else -1 and why. Its own frame, after the
+// prompts: the table copy is not on the stack while ask() runs the main loop
+static int __attribute__((noinline)) rt_place(int e, uint32_t ip, uint32_t mask) {
    net_prefix_t t[64];
    net_place_t  p;
    uint64_t     valid = 0;
@@ -1035,48 +1054,77 @@ static bool __attribute__((noinline)) rt_in_order(int e, uint32_t ip, uint32_t m
    if (!net_mask_ok(mask)) {
       uart_send("Routing table entry not updated: the subnet mask must be contiguous "
                 "(as 255.255.255.0).\r\n");
-      return false;
+      return -1;
    }
-   int o = net_route_place(t, valid, 64, e, ip, mask, &p);
-   if (o == NET_RT_OK) return true;
-   uart_send("Routing table entry not updated: entry ");
-   uart_send_dec((uint32_t)p.with);
+   int o = e < 0 ? net_route_auto(t, valid, 64, ip, mask, &p)
+                 : net_route_place(t, valid, 64, e, ip, mask, &p);
+   if (o == NET_RT_OK) return e < 0 ? p.at : e;
+   uart_send("Routing table entry not updated: ");
    if (o == NET_RT_DUP) {
-      uart_send(" has the same address and mask (change that entry).\r\n");
-      return false;
+      uart_send("entry ");
+      send_dec_s((uint32_t)p.with, " has the same address and mask (change that entry).\r\n");
+      return -1;
    }
-   uart_send(" (");
-   send_prefix(t[p.with].ip, t[p.with].mask);
+   if (o == NET_RT_FULL) {  // auto: what bounds the range, and that it is taken
+      uart_send("no free entry is in order for ");
+      send_prefix(ip, mask);
+      uart_send(".\r\n");
+      if (p.lo > 0) {
+         uart_send("  It comes after ");
+         send_entry(t, p.lo - 1);
+         uart_send(", inside it.\r\n");
+      }
+      if (p.hi < 63) {
+         uart_send("  It comes before ");
+         send_entry(t, p.hi + 1);
+         uart_send(", which holds it.\r\n");
+      }
+      if (p.lo <= p.hi) {
+         uart_send("  Entries ");
+         send_range(p.lo, p.hi);
+         uart_send(", in between, are all taken: free or move a route there first (show routes).\r\n");
+      } else {
+         uart_send("  No entry is in order: free or move a route around it first (show routes).\r\n");
+      }
+      return -1;
+   }
+   send_entry(t, p.with);
    if (o == NET_RT_AFTER) {
-      uart_send(") comes first and holds this route, which would never match.\r\n");
+      uart_send(" comes first and holds this route, which would never match.\r\n");
    } else {
-      uart_send(") comes after and is inside this route: entry ");
+      uart_send(" comes after and is inside this route: entry ");
       send_dec_s((uint32_t)p.with, " would never match.\r\n");
    }
    uart_send("  The first matching entry wins: more specific routes first, a default route last.\r\n");
    if (p.lo <= p.hi) {
       uart_send("  In order: entry ");
-      uart_send_dec((uint32_t)p.lo);
-      if (p.hi > p.lo) {
-         uart_send(" to ");
-         uart_send_dec((uint32_t)p.hi);
-      }
-      uart_send(" (with the table as it is).\r\n");
+      send_range(p.lo, p.hi);
+      uart_send(" (with the table as it is; or no index: the CPU picks one).\r\n");
    } else {
       uart_send("  No entry is in order: free or move a route around it first (show routes).\r\n");
    }
-   return false;
+   return -1;
 }
 
 // The prompts run with the DPE running; it pauses only for the writes
 void config_routes(void) {
    char     buf[UART_RXBUF_SIZE];
-   uint32_t e = 0, v[RT_WORDS];
+   uint32_t u, v[RT_WORDS];
+   int      e = -1;  // -1: auto-place (#118), the CPU picks the entry after the prompts
 
    uart_send("Enter new routing table entry:\r\n");
-   ask("  Entry index (0-63) [0]: ", buf);
-   str_parse_uint32(buf, &e, 0, 63);
-   rt_read((int)e, v);
+   ask("  Entry index (0-63, or auto) [auto]: ", buf);
+   if (str_parse_uint32(buf, &u, 0, 63)) {
+      e = (int)u;
+   } else if (!is_empty(buf) && bare_strcmp(buf, "auto\n") != 0) {
+      uart_send("Routing table entry not updated: the entry index is 0 to 63, or auto.\r\n");
+      return;
+   }
+   if (e >= 0) {
+      rt_read(e, v);
+   } else {
+      v[3] = 0;  // auto: a new route, as a free entry
+   }
    // a free entry: its defaults are 0, not what the table's memory still holds
    if (!(v[3] & CSR__ROUTING_TABLE__ENTRY__DST__VALID_bm)) {
       for (int k = 0; k < RT_WORDS; k++) v[k] = 0;
@@ -1085,7 +1133,7 @@ void config_routes(void) {
 
    // a WireGuard peer (wg show) with Encrypt 1: the route follows its
    // sessions (#85), peer_idx = its current entry; else peer_idx as entered
-   int rp = wg_route_peer((int)e);
+   int rp = e >= 0 ? wg_route_peer(e) : 0;
    if (rp) v[2] = (v[2] & ~(uint32_t)CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX_bm) | (uint32_t)rp;
    edit_fields(rt_fields, N_FIELDS(rt_fields), v, buf);
    uint32_t peer_idx = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
@@ -1103,15 +1151,27 @@ void config_routes(void) {
                 "  Give it an address first (config network).\r\n");
       return;
    }
+   if (e < 0 && !valid) {  // nothing to free
+      uart_send("Routing table entry not updated: to free an entry, give its index.\r\n");
+      return;
+   }
    // the first match must be the longest prefix (#118); freeing is always allowed
-   if (valid && !rt_in_order((int)e, v[0], v[1])) return;
+   bool picked = e < 0;
+   if (valid) {
+      e = rt_place(e, v[0], v[1]);
+      if (e < 0) return;
+   }
 
-   if (!rt_write((int)e, v, (encrypt && wg_peer((int)peer_idx)) ? (int)peer_idx : 0)) return;
+   if (!rt_write(e, v, (encrypt && wg_peer((int)peer_idx)) ? (int)peer_idx : 0)) return;
    cfg_changed(0);
+   if (picked) {
+      uart_send("Entry ");
+      send_dec_s((uint32_t)e, " picked (in order).\r\n");
+   }
 
    uart_send("Routing table entry updated.\r\n");
 
-   show_routes_entry((int)e);
+   show_routes_entry(e);
 }
 
 // ---- the saved configuration's routes (config.h) ----

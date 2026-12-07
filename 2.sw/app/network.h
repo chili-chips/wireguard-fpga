@@ -91,10 +91,12 @@ typedef struct {
 #define NET_RT_DUP    1  // entry `with` has the same prefix and mask
 #define NET_RT_AFTER  2  // entry `with`, before it, holds it: it would never match
 #define NET_RT_BEFORE 3  // it holds entry `with`, after it: that one would never match
+#define NET_RT_FULL   4  // net_route_auto: no free entry in lo .. hi (or lo > hi)
 typedef struct {
    int with;    // the entry it conflicts with
    int lo, hi;  // the entries where it would be in order (lo > hi: none), with
                 // entry e left out: a hint, the write there is checked again
+   int at;      // net_route_auto: the entry picked (-1: none)
 } net_place_t;
 // route ip/mask at entry e of an n-entry table rt, against its valid
 // entries (bit i of valid; entry e itself not compared): NET_RT_*; where it
@@ -103,6 +105,17 @@ typedef struct {
 // contiguous first (net_mask_ok). Pure: no CSR access
 int      net_route_place     (const net_prefix_t* rt, uint64_t valid, int n, int e,
                               uint32_t ip, uint32_t mask, net_place_t* place);
+// Auto-place (#118, config routes without an index): a free entry for a
+// new route ip/mask, in order with the valid ones, in place->at; entries
+// never move. The longest run of free entries in the in-order range
+// lo .. hi (the first of equal ones), and in it the place of the prefix
+// length: a /32 at the run's start, a /0 at its end, a /16 half-way, so
+// room stays before it for more specific routes and after it for less
+// specific ones. NET_RT_OK; NET_RT_DUP (place->with); NET_RT_FULL: lo .. hi
+// all taken, or none (lo > hi: entry lo - 1, which it holds, is not before
+// entry hi + 1, which holds it). Pure: no CSR access
+int      net_route_auto      (const net_prefix_t* rt, uint64_t valid, int n, uint32_t ip,
+                              uint32_t mask, net_place_t* place);
 // a mask of contiguous ones from bit 31 (0.0.0.0 too)
 int      net_mask_ok         (uint32_t mask);
 // the prefix length of a contiguous mask (0 to 32)

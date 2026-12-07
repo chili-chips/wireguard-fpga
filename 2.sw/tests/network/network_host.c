@@ -204,6 +204,78 @@ static int pending(uint32_t ip) {
 // entry e of the table: set e / 2, way e % 2
 #define E(set, way) ((set) * NET_NBR_WAYS + (way))
 
+// ---- auto-place (#118): helpers ----
+// every valid pair in order: each entry checked at its own index
+static int rt_table_in_order(const net_prefix_t *t, uint64_t v) {
+    net_place_t p;
+    for (int i = 0; i < 64; i++) {
+        if (((v >> i) & 1) && net_route_place(t, v, 64, i, t[i].ip, t[i].mask, &p) != NET_RT_OK) return 0;
+    }
+    return 1;
+}
+
+// auto-place ip/mask into t/v: the entry, or -1 (refused: then lo .. hi all taken)
+static int rt_auto(net_prefix_t *t, uint64_t *v, uint32_t ip, uint32_t mask) {
+    net_place_t p;
+    int         o = net_route_auto(t, *v, 64, ip, mask, &p);
+    if (o != NET_RT_OK) return -1 - o;
+    if ((*v >> p.at) & 1) return -100;  // never a taken entry
+    t[p.at].ip   = ip;
+    t[p.at].mask = mask;
+    *v |= 1ull << p.at;
+    return p.at;
+}
+
+static uint32_t lcg_state;
+static uint32_t lcg(void) {  // the same sequence on every libc
+    lcg_state = lcg_state * 1664525u + 1013904223u;
+    return lcg_state >> 8;
+}
+static uint32_t pmask(int len) { return len ? 0xFFFFFFFFu << (32 - len) : 0; }
+
+// fill: n routes of r[] in a random order (seed), auto-placed; in order
+// after each, no entry moved (*moved), every refusal FULL with no free
+// entry in order (*bad); the routes placed
+static int rt_fill(const net_prefix_t *r, int n, uint32_t seed, int *moved, int *bad) {
+    net_prefix_t t[64], ord[64];
+    uint64_t     v = 0;
+    int          placed = 0;
+    memset(t, 0, sizeof(t));
+    memcpy(ord, r, (size_t)n * sizeof(*r));
+    lcg_state = seed;
+    for (int i = n - 1; i > 0; i--) {
+        int          j = (int)(lcg() % (uint32_t)(i + 1));
+        net_prefix_t x = ord[i];
+        ord[i]         = ord[j];
+        ord[j]         = x;
+    }
+    *moved = *bad = 0;
+    for (int i = 0; i < n; i++) {
+        net_prefix_t before[64];
+        uint64_t     vb = v;
+        net_place_t  p;
+        memcpy(before, t, sizeof(t));
+        int e = rt_auto(t, &v, ord[i].ip, ord[i].mask);
+        if (e >= 0) {
+            placed++;
+        } else if (e != -1 - NET_RT_FULL) {
+            (*bad)++;
+        } else {  // refused: no free entry is in order (each tried as a typed index)
+            for (int k = 0; k < 64; k++) {
+                if (!((v >> k) & 1) && net_route_place(t, v, 64, k, ord[i].ip, ord[i].mask, &p) == NET_RT_OK)
+                    (*bad)++;
+            }
+        }
+        for (int k = 0; k < 64; k++) {  // the entries there before: as they were
+            if (((vb >> k) & 1) &&
+                (!((v >> k) & 1) || t[k].ip != before[k].ip || t[k].mask != before[k].mask))
+                (*moved)++;
+        }
+        if (!rt_table_in_order(t, v)) (*bad)++;
+    }
+    return placed;
+}
+
 int main(void) {
     const uint8_t A[6] = {0x02, 0, 0, 0, 0, 0x0A}, A2[6] = {0x02, 0, 0, 0, 0, 0xA2};
     const uint8_t B[6] = {0x02, 0, 0, 0, 0, 0x0B}, G[6] = {0x02, 0, 0, 0, 0, 0x01};
@@ -857,6 +929,146 @@ int main(void) {
               net_route_place(t, 1ull << 3, 64, 4, 0x0A090000u, M24, &p) == NET_RT_AFTER && p.with == 3);
         check("routes: prefix lengths", net_mask_len(0) == 0 && net_mask_len(M8) == 8 &&
                                             net_mask_len(M24) == 24 && net_mask_len(0xFFFFFFFFu) == 32);
+    }
+
+    // ---- config routes without an index: auto-place (#118) ----
+    {
+        const uint32_t M8 = 0xFF000000u, M16 = 0xFFFF0000u, M24 = 0xFFFFFF00u;
+        net_prefix_t   t[64];
+        net_place_t    p;
+        uint64_t       v = 0;
+        memset(t, 0, sizeof(t));
+        // an empty table: the place of the prefix length in 0 .. 63
+        check("auto: empty table: a /32 at 0, a /24 at 15, a /16 at 31, a /8 at 47, a /0 at 63",
+              net_route_auto(t, 0, 64, 0x0A000001u, 0xFFFFFFFFu, &p) == NET_RT_OK && p.at == 0 &&
+                  net_route_auto(t, 0, 64, 0x0A000000u, M24, &p) == NET_RT_OK && p.at == 15 &&
+                  net_route_auto(t, 0, 64, 0x0A000000u, M16, &p) == NET_RT_OK && p.at == 31 &&
+                  net_route_auto(t, 0, 64, 0x0A000000u, M8, &p) == NET_RT_OK && p.at == 47 &&
+                  net_route_auto(t, 0, 64, 0, 0, &p) == NET_RT_OK && p.at == 63);
+        // nested, the widest first: /16, default, /24, /8 (the README's example)
+        int a = rt_auto(t, &v, 0x0A000000u, M16), b = rt_auto(t, &v, 0, 0);
+        int c = rt_auto(t, &v, 0x0A000100u, M24), d = rt_auto(t, &v, 0x0A000000u, M8);
+        check("auto: 10.0.0.0/16, 0.0.0.0/0, 10.0.1.0/24, 10.0.0.0/8: entries 31, 63, 7, 54, in order",
+              a == 31 && b == 63 && c == 7 && d == 54 && rt_table_in_order(t, v));
+        int h = rt_auto(t, &v, 0x0A000105u, 0xFFFFFFFFu), x = rt_auto(t, &v, 0x0A000000u, 0xFFF00000u);
+        check("auto: then a /32 inside the /24 (before 7: 0), a /12 between the /16 and the /8 "
+              "(32 .. 53: 45)",
+              h == 0 && x == 45 && rt_table_in_order(t, v));
+        check("auto: the same prefix again: a duplicate, that entry named, nothing picked",
+              net_route_auto(t, v, 64, 0x0A0001FFu, M24, &p) == NET_RT_DUP && p.with == 7 && p.at == -1);
+        // nested, the most specific first: /32, /24, /16, /8, default
+        memset(t, 0, sizeof(t));
+        v = 0;
+        int n0 = rt_auto(t, &v, 0x0A000105u, 0xFFFFFFFFu), n1 = rt_auto(t, &v, 0x0A000100u, M24);
+        int n2 = rt_auto(t, &v, 0x0A000000u, M16), n3 = rt_auto(t, &v, 0x0A000000u, M8);
+        int n4 = rt_auto(t, &v, 0, 0);
+        check("auto: /32, /24, /16, /8, default in that order: 0, 16, 40, 57, 63, in order",
+              n0 == 0 && n1 == 16 && n2 == 40 && n3 == 57 && n4 == 63 && rt_table_in_order(t, v));
+        // a default route: last; one after a route at 63 has no place
+        memset(t, 0, sizeof(t));
+        t[63].ip   = 0xC0A80000u;  // 192.168.0.0/16 typed in at 63
+        t[63].mask = M16;
+        check("auto: a default route with entry 63 taken by a /16: no free entry, after it (lo 64)",
+              net_route_auto(t, 1ull << 63, 64, 0, 0, &p) == NET_RT_FULL && p.at == -1 && p.lo == 64 &&
+                  p.hi == 63);
+        // a full range: the /16 at 10, 0 .. 9 taken by disjoint routes; a /24 inside it
+        memset(t, 0, sizeof(t));
+        v = 0;
+        for (int i = 0; i < 10; i++) {
+            t[i].ip   = 0xAC100000u + ((uint32_t)i << 8);  // 172.16.i.0/24
+            t[i].mask = M24;
+            v |= 1ull << i;
+        }
+        t[10].ip   = 0x0A000000u;
+        t[10].mask = M16;
+        v |= 1ull << 10;
+        check("auto: a /24 inside the /16 at 10, entries 0 .. 9 taken: refused, range 0 .. 9",
+              net_route_auto(t, v, 64, 0x0A000300u, M24, &p) == NET_RT_FULL && p.lo == 0 && p.hi == 9 &&
+                  p.at == -1);
+        check("auto: ... a route outside it: the longest free run (11 .. 63)",
+              net_route_auto(t, v, 64, 0xC0A80000u, M16, &p) == NET_RT_OK && p.at == 11 + 52 * 16 / 32);
+        // no range: a /20 between a /24 at 5 and the /16 next to it at 6
+        memset(t, 0, sizeof(t));
+        t[5].ip   = 0x0A000100u;
+        t[5].mask = M24;
+        t[6].ip   = 0x0A000000u;
+        t[6].mask = M16;
+        check("auto: a /20 between a /24 at 5 and the /16 at 6: refused, after 5, before 6 (lo 6, hi 5)",
+              net_route_auto(t, (1ull << 5) | (1ull << 6), 64, 0x0A000000u, 0xFFFFF000u, &p) == NET_RT_FULL &&
+                  p.lo == 6 && p.hi == 5);
+        // 64 routes in random orders: in order after each, nothing moved,
+        // each refusal a range all taken. A tree: a default route, 3 /8,
+        // 12 /16 (4 in each), 48 /24 (4 in each)
+        net_prefix_t r[64];
+        int          n = 0, moved = 0, bad = 0, all = 0, sum = 0, mv, bd;
+        r[n].ip     = 0;
+        r[n++].mask = 0;
+        for (uint32_t i = 0; i < 3; i++) {
+            r[n].ip     = (10u + i) << 24;
+            r[n++].mask = M8;
+            for (uint32_t j = 0; j < 4; j++) {
+                r[n].ip     = ((10u + i) << 24) | (j << 16);
+                r[n++].mask = M16;
+                for (uint32_t k = 0; k < 4; k++) {
+                    r[n].ip     = ((10u + i) << 24) | (j << 16) | (k << 8);
+                    r[n++].mask = M24;
+                }
+            }
+        }
+        for (uint32_t s = 1; s <= 200; s++) {
+            int k = rt_fill(r, 64, s, &mv, &bd);
+            moved += mv;
+            bad += bd;
+            sum += k;
+        }
+        check("auto: a 64-route tree, 200 random orders: always in order, no entry moved, refusals only "
+              "when no free entry is in order, 58 placed on average at least",
+              n == 64 && moved == 0 && bad == 0 && sum >= 200 * 58);
+        printf("  auto: 64-route tree, 200 random orders: %.1f placed on average\n", sum / 200.0);
+        // 32 of those routes (a table half full): every one placed
+        sum = 0;
+        for (uint32_t s = 1; s <= 200; s++) {
+            net_prefix_t h32[64];
+            lcg_state = s * 7919u;
+            memcpy(h32, r, sizeof(r));
+            for (int i = 63; i > 0; i--) {  // 32 of the 64, any
+                int          j = (int)(lcg() % (uint32_t)(i + 1));
+                net_prefix_t y = h32[i];
+                h32[i]         = h32[j];
+                h32[j]         = y;
+            }
+            int k = rt_fill(h32, 32, s, &mv, &bd);
+            moved += mv;
+            bad += bd;
+            all += k == 32;
+        }
+        printf("  auto: 32 of its routes, 200 random orders: all placed in %d\n", all);
+        check("auto: 32 of its routes, 200 random orders: in order, nothing moved, all placed in 95%",
+              moved == 0 && bad == 0 && all >= 190);
+        // 64 random prefixes (/8 .. /32 in 10/8) and a default route
+        sum = 0;
+        for (uint32_t s = 1; s <= 200; s++) {
+            lcg_state = s * 104729u;
+            n         = 0;
+            r[n].ip     = 0;
+            r[n++].mask = 0;
+            while (n < 64) {
+                int      len = 8 + (int)(lcg() % 25u);
+                uint32_t ip  = ((10u << 24) | (lcg() & 0xFFFFFFu)) & pmask(len);
+                int      dup = 0;
+                for (int i = 0; i < n; i++) dup |= r[i].ip == ip && r[i].mask == pmask(len);
+                if (dup) continue;
+                r[n].ip     = ip;
+                r[n++].mask = pmask(len);
+            }
+            sum += rt_fill(r, 64, s, &mv, &bd);
+            moved += mv;
+            bad += bd;
+        }
+        printf("  auto: 64 random prefixes, 200 random orders: %.1f placed on average\n", sum / 200.0);
+        check("auto: 64 random prefixes and a default route, 200 orders: in order, nothing moved, "
+              "58 placed on average at least",
+              moved == 0 && bad == 0 && sum >= 200 * 58);
     }
 
     fprintf(stderr, "%s %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);

@@ -212,7 +212,7 @@ Now we return to the configuration of the left WireGuard-FPGA node. First, we wi
 ```
 (wireguard-fpga)# config routes
 Enter new routing table entry:
-  Entry index (0-63) [0]: 0
+  Entry index (0-63, or auto) [auto]: 0
   Destination IP address [0.0.0.0]: 192.168.20.0
   Subnet mask [0.0.0.0]: 255.255.255.0
   Peer index (0-63) [0]: 1
@@ -224,7 +224,7 @@ Routing table entry updated.
   (0) IP: 192.168.20.0, Mask: 255.255.255.0, Peer index: 1, Encrypt: 1, Destination interface: 1 [.1...], Gateway: 0.0.0.0, Valid: 1
 (wireguard-fpga)# config routes
 Enter new routing table entry:
-  Entry index (0-63) [0]: 1
+  Entry index (0-63, or auto) [auto]: 1
   Destination IP address [0.0.0.0]: 192.168.10.0
   Subnet mask [0.0.0.0]: 255.255.255.0
   Peer index (0-63) [0]: 0
@@ -285,7 +285,7 @@ Now we will complete the configuration of the right node. First, we will configu
 ```
 (wireguard-fpga)# config routes
 Enter new routing table entry:
-  Entry index (0-63) [0]: 0
+  Entry index (0-63, or auto) [auto]: 0
   Destination IP address [0.0.0.0]: 192.168.10.0
   Subnet mask [0.0.0.0]: 255.255.255.0
   Peer index (0-63) [0]: 1
@@ -297,7 +297,7 @@ Routing table entry updated.
   (0) IP: 192.168.10.0, Mask: 255.255.255.0, Peer index: 1, Encrypt: 1, Destination interface: 1 [.1...], Gateway: 0.0.0.0, Valid: 1
 (wireguard-fpga)# config routes
 Enter new routing table entry:
-  Entry index (0-63) [0]: 1
+  Entry index (0-63, or auto) [auto]: 1
   Destination IP address [0.0.0.0]: 192.168.20.0
   Subnet mask [0.0.0.0]: 255.255.255.0
   Peer index (0-63) [0]: 0
