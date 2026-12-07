@@ -48,6 +48,12 @@ verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/ip\.cpu/imem\.sv:[0-9]+:[0-9]+: Bits of 
 # - error-response logic, only read with --err-if-bad-addr / --err-if-bad-rw,
 #   which MakefileCSR does not use
 verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Signal is not used: '(decoded_err|is_valid_addr|is_valid_rw)'$
+# The CSR structs are packed (csr_build/pack-structs.pl): each block takes a
+# whole CSR struct (from_csr, lkup_egress' nb_cfg) and reads only its own
+# fields, and csr.sv decodes strobes of registers it never reads back;
+# Verilator reports the other bits
+verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/[^ ]+\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(from_csr|nb_cfg)'\[[0-9:,]+\]$
+verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_reg_strb'\[[0-9:,]+\]$
 verilator ^%Warning-MULTIDRIVEN: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Variable written to in always_(comb|ff) also written by other process .*: '(field_combo|field_storage)'$
 verilator ^%Warning-GENUNNAMED: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Unnamed generate block 'genblk[0-9]+'
 verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_addr'

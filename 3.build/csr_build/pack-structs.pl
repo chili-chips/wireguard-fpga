@@ -9,10 +9,10 @@
 #   PeakRDL makes them unpacked by choice, with no option (PeakRDL-regblock
 #   #62, #160); packed, every simulator and synthesis tool takes them (Icarus
 #   has no unpacked ones). A register array in a struct, name[N], becomes the
-#   packed array [0:N-1] name: name[i] is the same element, and the bits lie
-#   in the same order (element 0 the most significant, as when the unpacked
-#   one is flattened). The logic is the same; the csr module is checked equal
-#   to the unpacked one with Yosys.
+#   packed array [N-1:0] name: name[i] is the same element, element 0 at the
+#   least significant end (as byte 0 of a little-endian word). Only the order
+#   of the elements in the struct's bits changes, which the design never
+#   reads as a whole; the logic is the same, checked with Yosys.
 #
 #   usage: perl pack-structs.pl csr.sv csr_pkg.sv
 #
@@ -32,14 +32,14 @@ while (<>) {
     }
     elsif ($depth > 0 && /^\s*\}/) {
         # the end of a nested struct, with an array: } name[N];
-        s/\}\s*(\w+)\s*\[(\d+)\]\s*;/"} [0:" . ($2 - 1) . "] $1;"/e;
+        s/\}\s*(\w+)\s*\[(\d+)\]\s*;/"} [" . ($2 - 1) . ":0] $1;"/e;
         $depth--;
     }
     elsif ($depth > 0) {
         # a member array: type name[N]; the new dimension goes first, after
-        # the base type (logic [7:0] x[2] -> logic [0:1][7:0] x)
+        # the base type (logic [7:0] x[2] -> logic [1:0][7:0] x)
         s{^(\s*)([\w:]+)(.*?)\s+(\w+)\s*\[(\d+)\]\s*;}
-         {"$1$2 [0:" . ($5 - 1) . "]$3 $4;"}e;
+         {"$1$2 [" . ($5 - 1) . ":0]$3 $4;"}e;
     }
     print;
 }

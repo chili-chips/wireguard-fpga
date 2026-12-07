@@ -99,7 +99,7 @@ module csr (
             logic status;
             logic mac_47_32;
             logic mac_31_0;
-        } [0:3] ethernet;
+        } [3:0] ethernet;
         logic hw_id;
         logic hw_version;
         struct packed {
@@ -134,7 +134,7 @@ module csr (
         } flash;
         struct packed {
             logic ip;
-        } [0:3] eth_ip;
+        } [3:0] eth_ip;
         struct packed {
             logic l2;
             logic pending;
@@ -378,7 +378,7 @@ module csr (
                     logic load_next;
                 } mac;
             } mac_31_0;
-        } [0:3] ethernet;
+        } [3:0] ethernet;
         struct packed {
             struct packed {
                 struct packed {
@@ -476,7 +476,7 @@ module csr (
                     logic load_next;
                 } ip;
             } ip;
-        } [0:3] eth_ip;
+        } [3:0] eth_ip;
         struct packed {
             struct packed {
                 struct packed {
@@ -647,7 +647,7 @@ module csr (
                     logic [31:0] value;
                 } mac;
             } mac_31_0;
-        } [0:3] ethernet;
+        } [3:0] ethernet;
         struct packed {
             struct packed {
                 struct packed {
@@ -728,7 +728,7 @@ module csr (
                     logic [31:0] value;
                 } ip;
             } ip;
-        } [0:3] eth_ip;
+        } [3:0] eth_ip;
         struct packed {
             struct packed {
                 struct packed {
