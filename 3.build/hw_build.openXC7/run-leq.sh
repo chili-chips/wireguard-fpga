@@ -77,7 +77,7 @@ GOLD=$(cd "$1" && pwd); GATE=$(cd "$2" && pwd); MAP=${3:-}
 # fails or is stopped, they stay and their paths are printed
 LEQ_PASSED=0; W=""; GOLD_COPY=""
 leq_leave() {
-  if [ $LEQ_PASSED = 1 ]; then rm -rf "$W" "$GOLD_COPY"
+  if [ $LEQ_PASSED = 1 ]; then rm -rf ${W:+"$W"} ${GOLD_COPY:+"$GOLD_COPY"}
   elif [ -n "$W$GOLD_COPY" ]; then echo "run-leq: work directory kept: $W${GOLD_COPY:+ (gold copy: $GOLD_COPY)}"; fi
 }
 trap leq_leave EXIT
