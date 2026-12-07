@@ -104,7 +104,9 @@
 #
 # Sources are copied into a work directory (LINT_WORK, default mktemp -d) and
 # every tool gets relative paths. Logs stay there: <phase>.log is the tool
-# output, <phase>.findings the findings left after the waivers.
+# output, <phase>.findings the findings left after the waivers. A mktemp
+# directory is removed when the run passes, and kept, its path printed, when
+# the run fails or is stopped; a LINT_WORK one is always kept.
 #
 # Accepted findings are waived in two ways, each one reviewed:
 #   - inline, on an unused output of an instance:  .PIN (/*LINT:OK*/)
@@ -156,13 +158,22 @@ esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
 PHASES=${*:-tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
-W=${LINT_WORK:-$(mktemp -d)}
-mkdir -p "$W"
-W=$(cd "$W" && pwd)
 PHASE_NAMES="tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
 for ph in $PHASES; do  # every name first, before minutes of Vivado
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
+W=${LINT_WORK:-$(mktemp -d)}
+# a mktemp work directory goes when the run passes; when it fails or is
+# stopped, the work directory stays and its path is printed
+LINT_PASSED=0
+lint_leave() {
+  if [ $LINT_PASSED = 0 ]; then echo "run-lint: work directory kept: $W"
+  elif [ -z "${LINT_WORK:-}" ]; then rm -rf "$W"; fi
+}
+trap lint_leave EXIT
+trap 'echo; echo "run-lint: stopped"; exit 130' INT TERM
+mkdir -p "$W"
+W=$(cd "$W" && pwd)
 
 # ---- work copy ----------------------------------------------------------------
 # a reused LINT_WORK keeps no stale sources, stubs, generated VHDL or netlists
@@ -220,7 +231,8 @@ found() {  # $1 phase; one finding per line on stdin (not a pipe: RESULT must st
          print }' lint_ok.txt $1.all > $1.inline
   grep -E -v -f <(waivers $1) $1.inline > $1.findings
   local n=$(wc -l < $1.findings) t=$(wc -l < $1.all) i=$(wc -l < $1.inline)
-  RESULT[$1]="$n finding(s), $((t - n)) waived ($((t - i)) inline), see $W/$1.findings"
+  RESULT[$1]="$n finding(s), $((t - n)) waived ($((t - i)) inline)"
+  [ "$n" -eq 0 ] || RESULT[$1]+=", see $W/$1.findings"
   echo "-- $1: $n finding(s), $((t - n)) waived ($((t - i)) inline)"
 }
 
@@ -707,12 +719,13 @@ for ph in $PHASES; do
   echo "== $ph"; run_${ph//-/_}  # names checked at start-up
 done
 
-echo; echo "== summary  ($VIEW view, $W)"
+echo; echo "== summary  ($VIEW view${LINT_WORK:+, $W})"
 FAIL=0
 for ph in $PHASES; do
   printf '  %-14s %s\n' "$ph" "${RESULT[$ph]}"
   case ${RESULT[$ph]} in skipped*|"0 finding"*) ;; *) FAIL=1 ;; esac
 done
+[ $FAIL = 1 ] || LINT_PASSED=1
 exit $FAIL
 
 # -----------------------------------------------------------------------------
