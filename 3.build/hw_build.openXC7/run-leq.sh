@@ -31,9 +31,13 @@
 # Both versions use the same generated CSR (3.build/csr_build/generated-files)
 # and the same imem.INIT.vh (3.build/sw_build) for the IMEM contents.
 #
-# The Xilinx primitives (PLLE2_BASE, BUFG, IBUFGDS, ODDR, ...) are black boxes
-# turned into ports (expose -evert): their inputs are compared, their outputs
-# are shared free inputs. equiv_induct starts from any state, so logic that is
+# The Xilinx primitives (PLLE2_BASE, BUFG, IBUFGDS, ODDR, ...) are black boxes.
+# equiv_make pairs each with its namesake in the other version: their
+# inputs are compared, their outputs are shared free inputs, which
+# equiv_induct -ignore-unknown-cells leaves out of its model (yosys#6620).
+# hierarchy -check makes any other module with no definition an error: a
+# file missing from a list would otherwise pass as an unknown cell, ignored
+# on both sides. equiv_induct starts from any state, so logic that is
 # only constant after reset shows up as unproven and needs a look by hand.
 #
 # Memories stay memory cells (memory -nomap): the FIFOs hold over 1M bits,
@@ -54,8 +58,9 @@
 #         own and an unchanged FIFO never needs SAT. Needs the same modules
 #         (the same hierarchy) in gold and gate; a change that moves logic
 #         between modules needs flat, with a [sed script]
-#   auto  flat; when that ends on a memory ("No SAT model ... $mem"), which
-#         happens for any change upstream of a FIFO, hier decides
+#   auto  flat; when that fails in a design with memories (the notice
+#         "No SAT model ... $mem"), as any change upstream of a FIFO
+#         makes it, hier decides
 #
 # GOLD_SOURCES=<sources.sh> lists the gold tree with an older sources.sh, for a
 # change that moves or renames files (default: this one, for both), e.g.
@@ -132,12 +137,11 @@ files() {  # $1 = 1.hw dir, $2 = gold|gate; the design, and what $TOP adds to it
     [ "$TOP" = top ] || x="$(block_rtl "$TOP" "$1")"
     echo bb.sv $(design_rtl "$1" "$BLD" | grep -v /pypeline_build/soc/ | tr '\n' ' ') $x )
 }
-BB=$(for p in $PRIMS; do printf 't:%s ' $p; done)
 
 prove() {  # the LEQ of one top ($TOP), in its own directory
 mkdir -p "$W/$TOP"; cd "$W/$TOP"; cp "$W/bb.sv" .
 READ="read_slang --allow-toplevel-iface-ports -D SYNTHESIS -D SYN_YOSYS_BUG --top $TOP -I $BLD/sw_build"
-PREP="hierarchy -top $TOP; proc; flatten; memory -nomap; memory_map t:\$mem_v2 r:SIZE<=64 %i; async2sync"
+PREP="hierarchy -check -top $TOP; proc; flatten; memory -nomap; memory_map t:\$mem_v2 r:SIZE<=64 %i; async2sync"
 
 REN=""
 if [ -n "$MAP" ]; then   # rename gold objects to their gate names (skip names the gold already has)
@@ -162,10 +166,10 @@ flat() {
 $READ $(files $GOLD gold)
 $PREP
 $REN
-expose -evert $BB; opt_clean; rename $TOP gold; design -stash gold
+opt_clean; rename $TOP gold; design -stash gold
 $READ $(files $GATE gate)
 $PREP
-expose -evert $BB; opt_clean; rename $TOP gate; design -stash gate
+opt_clean; rename $TOP gate; design -stash gate
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
 equiv_make gold gate eq
@@ -173,7 +177,7 @@ hierarchy -top eq
 $EXTRA
 equiv_struct
 equiv_simple -seq 3
-equiv_induct -seq 3 * t:\$mem_v2 %d
+equiv_induct -ignore-unknown-cells -seq 3
 equiv_status
 EOF
   rc=0
@@ -188,7 +192,7 @@ EOF
 
 hier() {
   local HREAD="${READ/read_slang /read_slang --keep-hierarchy }"
-  local HPREP="hierarchy -top $TOP; proc; memory -nomap; memory_map t:\$mem_v2 r:SIZE<=64 %i; async2sync; opt_clean"
+  local HPREP="hierarchy -check -top $TOP; proc; memory -nomap; memory_map t:\$mem_v2 r:SIZE<=64 %i; async2sync; opt_clean"
   local EVERT='expose -evert c:* t:$* %d; opt_clean'
   local m mods
   for v in gold gate; do  # the modules, by their instance path names
@@ -214,7 +218,7 @@ hier() {
       echo "hierarchy -top eq"
       echo "equiv_struct"
       echo "equiv_simple -seq 3"
-      echo "equiv_induct -seq 3 * t:\$mem_v2 %d"
+      echo "equiv_induct -ignore-unknown-cells -seq 3"
       echo "equiv_status"
     done
   } > hier.ys
@@ -242,7 +246,7 @@ case $MODE in
       MODE=flat
       ok=1
     elif grep -q "No SAT model available for cell .*\$mem" eq.log; then
-      echo "flat: stopped on a memory (a change upstream of a FIFO): module by module"
+      echo "flat: failed, the design has memories: module by module"
       MODE=hier
       hier && ok=1 || ok=0
     else

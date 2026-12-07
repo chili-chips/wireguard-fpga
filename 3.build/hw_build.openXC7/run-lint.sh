@@ -514,11 +514,18 @@ run_iob() {
 #   -sdc            top.xdc, the reference for rule sdc: every clock of the
 #                   design declared, every declared clock on a real object, and
 #                   every crossing between two clocks declared asynchronous
-# The rules are those on clocks and resets, and sdc. Not rstmix: opt_dff makes a
-# synchronous reset pin of any select that picks a constant, of either level.
-# Widths, unused signals, latches and loops are the business of the verilator
-# and yosys phases
-CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath sdc"
+# The rules are those on clocks and resets, sdc, and xctrl (767f0429 or newer):
+# its kind unreset_self (a register with no reset whose own value decides what
+# it captures: X for ever) is a finding; unreset_control (a register with no
+# reset that steers others) is dropped by run-lint-checkrtl.py, as data and
+# address flops need no reset here and the reset phase checks the control ones.
+# Then rstglitch once more with -all, in a run of its own (-all also widens
+# cdc, rdc and cdcbus): kind gated, any logic on an asynchronous reset, as
+# Vivado's LUTAR-1. No -testmode: the design has no scan test pin.
+# Not rstmix: opt_dff makes a synchronous reset pin of any select that picks a
+# constant, of either level. Widths, unused signals, latches and loops are the
+# business of the verilator and yosys phases
+CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath sdc xctrl"
 run_checkrtl() {
   have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
   [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
@@ -549,11 +556,15 @@ run_checkrtl() {
       proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
       checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
       -sdc 1.hw/constraints/top.xdc \
-      -max-violations 0 -json checkrtl.json" >/dev/null 2>&1
+      -max-violations 0 -json checkrtl.json; \
+      checkrtl -rule rstglitch -all -clock-buffers BUFG,IBUFGDS -cdc-attr none \
+      -max-violations 0 -json checkrtl.rstglitch.json" >/dev/null 2>&1
   rc=$?
-  [ $rc -eq 0 ] && grep -q '^==== end of checkrtl report' checkrtl.log && [ -s checkrtl.json ] ||
+  [ $rc -eq 0 ] && [ "$(grep -c '^==== end of checkrtl report' checkrtl.log)" -eq 2 ] &&
+    [ -s checkrtl.json ] && [ -s checkrtl.rstglitch.json ] ||
     { failed checkrtl "exit $rc, no report"; return; }
-  "$PYTHON" "$HERE/run-lint-checkrtl.py" checkrtl.json checkrtl.net.json > checkrtl.out 2>> checkrtl.log ||
+  "$PYTHON" "$HERE/run-lint-checkrtl.py" checkrtl.json checkrtl.net.json checkrtl.rstglitch.json \
+    > checkrtl.out 2>> checkrtl.log ||
     { failed checkrtl "report check failed"; return; }
   found checkrtl < <(sed -E -e 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' \
     -e 's#^[^ :]*/hw_build\.openXC7/(checkrtl_models/)#\1#' checkrtl.out | sort -u)

@@ -24,7 +24,7 @@ on:
 env:
   VERILATOR_REV: v5.054-550-g7d00ea0d   # git describe; built from its hash
   VERILATOR_SHA: 7d00ea0d
-  CHECKRTL_SHA: 9f11c9b4                # chipsalliance/uhdm2rtlil, 2026-12-06
+  CHECKRTL_SHA: 767f0429                # chipsalliance/uhdm2rtlil, 2026-12-07
   OSS_CAD_SUITE_VERSION: '2026-11-26'
 
 jobs:
@@ -80,6 +80,8 @@ jobs:
           # build makes it); the plugin also reads checkrtl_models/ next to the .so
           cmake -DSRC="$PWD/models" -DOUT="$RUNNER_TEMP/checkrtl-obj/models_builtin.inc" -P models_embed.cmake
           cp -r models "$HOME/checkrtl/checkrtl_models"
+          # the Yosys it is built for (yosys_built_for.inc): it refuses to run in another one
+          cmake -DYOSYS="$(command -v yosys)" -DOUT="$RUNNER_TEMP/checkrtl-obj/yosys_built_for.inc" -P version_guard.cmake
           # not yosys-config --build: it compiles the 33 files one after the other
           ls *.cc checks/*.cc | CXXFLAGS="$(yosys-config --cxxflags) -O2 -I$RUNNER_TEMP/checkrtl-obj" xargs -P "$(nproc)" -I{} \
             sh -c 'g++ $CXXFLAGS -c "$1" -o "$RUNNER_TEMP/checkrtl-obj/$(basename "$1" .cc).o"' _ {}
