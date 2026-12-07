@@ -240,7 +240,7 @@ module dpe_switch
   );
 
   lkup_egress #(
-      .ENTRY_COUNT (64)
+      .ENTRY_COUNT (RT_ENTRIES)
   ) u_egress (
       .inp      (decrypted),
       .outp     (routed),

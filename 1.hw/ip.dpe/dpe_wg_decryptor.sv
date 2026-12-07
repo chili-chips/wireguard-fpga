@@ -146,7 +146,7 @@ module dpe_wg_decryptor
     // full-size packets. More: up to the core's own rate, one queue entry
     // (about 210 bits of LUTRAM) each; 3 reach it. At most 4: the core holds
     // their plaintext until their tags are checked (see VERIFY_BEATS)
-    parameter int OVERLAP    = 4,
+    parameter int OVERLAP    = DPE_OVERLAP,
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and

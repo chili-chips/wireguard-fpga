@@ -62,6 +62,13 @@ package dpe_pkg;
   // 0: every frame leaves in the order it came.
   localparam bit DPE_PASS_AHEAD = 1'b1;
 
+  // Build option, the same two blocks: packets in the crypto core at once, per
+  // direction. 1: one at a time, the least area, about 2x slower for full-size
+  // packets. 4 (default): the core's own rate at 1420 B, one LUT-RAM queue
+  // entry each (about 320 bits in the encryptor, 210 in the decryptor). At most
+  // 4: the decryptor checks it (the core's verify FIFO, VERIFY_BEATS).
+  localparam int DPE_OVERLAP    = 4;
+
   typedef logic [7:0] byte_t;
   typedef logic [DPE_DATA_W-1:0] dpe_data_t;  // a beat
   typedef logic [DPE_KEEP_W-1:0] dpe_keep_t;

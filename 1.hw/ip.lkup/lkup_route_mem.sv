@@ -63,7 +63,7 @@ module lkup_route_mem
   import net_pkg::*;
   import lkup_pkg::*;
 #(
-    parameter int         ENTRY_COUNT = 64,
+    parameter int         ENTRY_COUNT = RT_ENTRIES,
     parameter int         ROUTE_IDX_W = $clog2(ENTRY_COUNT),
     parameter route_act_t DEFAULT     = ROUTE_DEFAULT         // no entry matches
 ) (

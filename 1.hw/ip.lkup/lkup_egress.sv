@@ -139,7 +139,7 @@ module lkup_egress
   import net_pkg::*;
   import lkup_pkg::*;
 #(
-    parameter int ENTRY_COUNT     = 64,
+    parameter int ENTRY_COUNT     = RT_ENTRIES,
     // the rate of TTL-expired frames to the CPU (lkup_pkg; a bench sets less)
     parameter int TTL_TOKEN_CLKS  = TTL_RATE_CLKS,
     parameter int TTL_BURST       = TTL_RATE_BURST,

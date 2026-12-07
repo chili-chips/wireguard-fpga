@@ -67,6 +67,10 @@ package lkup_pkg;
   // CSR block is set e[5:1], way e[0]
   typedef csr__neighbor_table__external__out_t nb_cfg_t;
   typedef csr__neighbor_table__external__in_t nb_sta_t;
+  // the routing table (csr.rdl routing_table.entry[0..63]): first match wins
+  // (lkup_route_mem); the firmware keeps it in longest-prefix order (#118)
+  localparam int RT_ENTRIES = 64;
+
   localparam int NB_ENTRIES = 64;
   localparam int NB_ENTRY_W = $clog2(NB_ENTRIES);     // 6: addr[9:4]
   localparam int NB_WAYS    = 2;

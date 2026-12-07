@@ -42,7 +42,7 @@ The top-level module `lkup_egress` instantiates `lkup_route_mem` and coordinates
 - Drops: a clock's pulse on `drop` (`lkup_pkg::drop_t`) for each frame dropped, by reason: `l2` (ingress), `pending` (a pending next hop), `src` (the source check, or decrypted not IPv4; a pinned CPU frame whose route is not to its peer), `own` (decrypted, to us: not an echo request, or over its bucket), `ttl` (TTL 0 or 1: decrypted, or no token), `csum` (a bad header checksum or total length, routed on), `opts` (IHL 9 to 15 from a port); `dpe_switch` adds the encryptor's and the decryptor's no-session drops (`switch_drop_t`), `dpe` turns them into the `csr.dpe_drops` counters.
 
 ### Lookup Table Format:
-The lookup table contains ENTRY_COUNT entries (default: 64), each a `route_t` (`lkup_pkg`):
+The lookup table contains ENTRY_COUNT entries (default: `RT_ENTRIES` in `lkup_pkg`, 64), each a `route_t` (`lkup_pkg`):
 - Valid: 1 bit (in the `dst` register, bit 8; clear after reset)
 - Prefix: 32 bits
 - Mask: 32 bits

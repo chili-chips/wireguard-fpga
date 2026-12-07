@@ -112,7 +112,7 @@ module dpe_wg_encryptor
     // waits for the tag): the least area, about 2x slower for full-size
     // packets. More: up to the core's own rate, one queue entry (about 320
     // bits of LUTRAM) each
-    parameter int OVERLAP    = 4,
+    parameter int OVERLAP    = DPE_OVERLAP,
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
