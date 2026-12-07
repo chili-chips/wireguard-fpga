@@ -949,14 +949,15 @@ later. A packet is a list of operations on it:
 
 - **Start:** four operations make `r^2`, `r^4` and `r^7` from the key.
 - **Blocks:** one operation each, `A_j = A_j*r^7 + c_i`.
-- **Finish:** seven operations add up the seven lanes; then `+ s` gives the tag.
+- **Finish:** seven operations add up the seven lanes (three for a packet of
+  at most three blocks); then `+ s` gives the tag.
 
 ```mermaid
 flowchart TB
-    key["Packet key"] -->|r, s| ctx["Two packet contexts: state, r, s, next lane"]
-    blocks["16-byte authentication blocks"] --> pick["One operation per clock: Start, then Finish, then a block"]
+    key["Packet key"] -->|r, s| ctx["Four packet contexts: state, r, s, next lane, Start and Finish counts"]
+    blocks["16-byte authentication blocks"] --> pick["One operation per clock: a Start, then a Finish (oldest packet first), then a block"]
     ctx --> pick
-    pick -->|addresses| mem["Operand memory: 2 x 16 words, 1 write and 3 read ports"]
+    pick -->|addresses| mem["Operand memory: 4 x 16 words, 1 write and 3 read ports"]
     pick -->|operation| line["Operation line: one entry per stage"]
     mem -->|a, b| body["Body: a*b + c mod p, 7 clocks"]
     mem -->|c, 2 clocks later| body
@@ -964,15 +965,15 @@ flowchart TB
     body -->|forward to a| body
     body -->|result| mem
     line -->|where the result goes| mem
-    body -->|z| tag["Tag register: z + s mod 2^128"]
+    body -->|z| tag["Tag queue, 2 slots: z + s mod 2^128"]
     tag --> out["Authentication tag output"]
 ```
 
 Accumulators, powers and partial sums are words of one memory, 16 per context:
 the seven lanes, `r^2`, `r^3`, `r^4`, `r^7` and four partial sums. The memory
 is the PypelineC library's `make_ram` (one write port, three combinational
-read ports), which Vivado maps to distributed RAM: 264 LUTs in place of 22
-130-bit registers and their read multiplexers. `r` and `s` have registers of
+read ports), which Vivado maps to distributed RAM in place of 130-bit
+registers and their read multiplexers. `r` and `s` have registers of
 their own.
 
 `operation_stage` reads the operands, runs the body and writes the result back.
@@ -990,8 +991,10 @@ still in the pipeline.
 
 #### Start and Finish on the body pipeline
 
-Clocks count from the first clock after the key (Start) or after the last block
-(Finish). A result can be operand `a` of an operation 7 clocks later, `c` of one
+Each packet context has its own Start count, from the first clock after the
+key, and its own Finish count, from the first clock after the last block once
+its `r^4` is requested. The tables give the earliest count of each operation.
+A result can be operand `a` of an operation 7 clocks later, `c` of one
 6 clocks later (`c` joins two clocks after `a` and `b`), and `b` of one 9 clocks
 later (`b` has no forwarding).
 
@@ -1012,18 +1015,34 @@ clock. The tag is valid 29 clocks after the last block.
 - **No wait for `r^7`.** The first seven blocks start their lanes with an
   accumulator of 0, so they go while Start runs. Only block 8 needs `r^7`.
 - **Short packets.** A packet of fewer than seven blocks leaves its oldest lanes
-  unwritten. They are the highest powers and count as zero; nothing else changes.
-- **One operation per clock.** Start has priority and never waits, so its
-  counts are exact. A Finish operation that meets one of Start's waits a clock;
-  waiting longer is always right, because operands stay in the memory. Blocks
-  take the clocks that are left, all but 11 per packet.
-- **Two packets.** Keys, blocks and Finish take the two contexts in turn. One
-  packet can finish while the next one starts and streams. There is one Start
-  and one Finish at a time.
-- **Backpressure.** The pipeline never stalls. `z` is only requested when the
-  tag register is free, so a tag that is not taken holds up the next packet's
-  `z`, and then the keys. The context is free again when its tag is in the
-  register.
+  unwritten. They are the highest powers and count as zero. With at most three
+  blocks, `a0` to `a3` are all zero, so `x0`, `x1` and `y0` are zero and
+  `z = y1`: Finish is `x2`, `x3` and `y1` (counts 4, 6, 12), and `y1` is the
+  tag, valid 22 clocks after Finish begins (28 for a longer packet): 23 and
+  29 clocks after the last block when Finish begins the clock after it. A
+  20-byte WireGuard packet is two blocks and the lengths block.
+- **Finish waits for `r^4`.** It reads `r^2` and `r^4`, so a Finish begins once
+  its packet's `r^4` is requested, at the earliest 11 clocks after the key.
+  `r^2` and `r^4` are then ready when Finish reads them (`b` at 9 clocks).
+- **One operation per clock, sequences that slip.** Each clock takes one
+  operation: a Start's first, then a Finish's, then a block; among Starts or
+  Finishes, the oldest packet's. An operation that does not get its clock
+  holds its sequence's count, so every later operation of that sequence moves
+  with it: waiting longer is always right, because operands stay in the
+  memory, and the distances within a sequence only grow. Blocks take the
+  clocks that are left, all but 11 per packet (7 for a short one).
+- **Four packets** ([#119](https://github.com/chili-chips/wireguard-fpga/issues/119)).
+  Keys, blocks and tags take the four contexts in turn. The Starts and
+  Finishes of up to four packets interleave on the pipeline, as the lanes do:
+  a packet can stream while the ones before it finish, and the one after it
+  starts. Contexts use separate words of the memory, so their operations
+  never depend on each other.
+- **Backpressure.** The pipeline never stalls. Tags go into a queue of two,
+  and a tag operation (`z`, or `y1`) is only requested in packet order and
+  when the queue has a slot for its result, counting those still in the
+  pipeline. So a tag that is not taken holds up the next packets' tag
+  operations, and then the keys. A context is free again when its tag is in
+  the queue.
 
 #### Feedback stages
 

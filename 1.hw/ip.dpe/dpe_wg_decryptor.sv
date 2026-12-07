@@ -144,8 +144,9 @@ module dpe_wg_decryptor
     // packets in the core at once, at least 1. 1: one at a time (the next
     // waits for the plaintext to leave): the least area, about 2x slower for
     // full-size packets. More: up to the core's own rate, one queue entry
-    // (about 210 bits of LUTRAM) each; 3 reach it. At most 4: the core holds
-    // their plaintext until their tags are checked (see VERIFY_BEATS)
+    // (about 210 bits of LUTRAM) each; 3 reach it at 1420 B, 8 at 20 B. At
+    // most 8: the core holds their plaintext until their tags are checked
+    // (see VERIFY_BEATS)
     parameter int OVERLAP    = DPE_OVERLAP,
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
@@ -189,8 +190,9 @@ module dpe_wg_decryptor
   // OVERLAP packets of the most plaintext. If not, a full FIFO stops the
   // shared ChaCha20 for both directions while the encryptor waits for its
   // packets (a bypass frame waits for them), and the egress lookup for the
-  // encryptor: a deadlock with mixed traffic
-  localparam int VERIFY_BEATS = 512;
+  // encryptor: a deadlock with mixed traffic. 1024: 8 such packets, the
+  // core's VERIFY_HELD_PACKETS (3.build/pypeline_build/src/aead_types.py)
+  localparam int VERIFY_BEATS = 1024;
   if ((OVERLAP < 1) ||
       (OVERLAP * ((int'(AEAD_MAX_PT_BYTES) + BEAT_BYTES - 1) / BEAT_BYTES) > VERIFY_BEATS))
   begin : g_bad_overlap

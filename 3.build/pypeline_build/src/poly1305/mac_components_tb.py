@@ -352,7 +352,7 @@ elif MODE == "mac":
     ]
     # (blocks, key, alone, key gap, data gaps, tag stall). A packet that is not
     # alone gets its key and blocks as soon as the MAC takes them, while the
-    # previous packets are still in it, so both contexts are in use.
+    # previous packets are still in it, so all contexts are in use.
     LENGTHS = range(1, 21)  # every lane takes the last block, with and without a full wrap
     cases = [(n, key, 1, 0, 0, 0) for n in LENGTHS for key in edge_keys]
     cases += [(n, rng.randbytes(32), 1, 0, 1, n) for n in LENGTHS]
@@ -391,11 +391,20 @@ elif MODE == "mac":
     KEYS = [int.from_bytes(key, "little") for key in KEYS]
     MAX_CYCLES = sum(3 * n + stall + key_gap + 100
                      for n, _, _, key_gap, _, stall in cases)
-    # Last block to tag. A Finish operation that meets one of Start's waits a clock:
-    # three at most, for a short packet alone (Start's first is over by then).
-    TAG_LATENCY = mac.total_body_latency + design.FINISH_CYCLES + design.TAG_REGISTER_CYCLES
+    # A packet alone: its Finish begins the clock after its last block, but not
+    # before r^4 is requested (FINISH_AFTER_KEY clocks after the key). Its tag
+    # follows TAG_LATENCY clocks after that (SHORT_TAG_LATENCY for a packet of
+    # at most SHORT_BLOCKS blocks). A Finish operation that meets one of
+    # Start's waits a clock: three at most.
+    FINISH_AFTER_KEY = design.START_R4 + 2
+    TAG_LATENCY = mac.total_body_latency + design.FINISH_CYCLES + design.TAG_REGISTER_CYCLES - 1
+    SHORT_TAG_LATENCY = (mac.total_body_latency + design.SHORT_FINISH_CYCLES
+                         + design.TAG_REGISTER_CYCLES - 1)
+    # Packets between key and tag: one per context and one per tag slot.
+    IN_FLIGHT = design.PACKET_CONTEXTS + design.TAG_SLOTS
     print(f"Poly1305 mac TB: {DIRECTION}, L={LANES}, {NUM_CASES} packets, "
-          f"tag {TAG_LATENCY} clocks after the last block")
+          f"tag {TAG_LATENCY + 1} clocks after the last block ({SHORT_TAG_LATENCY + 1} "
+          f"up to {design.SHORT_BLOCKS} blocks), {design.PACKET_CONTEXTS} contexts")
 
     @hw_func
     def run_testbench() -> uint128_t:
@@ -427,6 +436,8 @@ elif MODE == "mac":
         key_while_stalled: Reg[uint1_t]
         blocks_while_finishing: Reg[uint1_t]
         blocks_before_stride: Reg[uint1_t]
+        three_finishing: Reg[uint1_t]  # a last block while two packets finish
+        contexts_full: Reg[uint1_t]    # a key while three packets wait for their tags
 
         key_index: uint32_t = key_packet % NUM_CASES
         index: uint32_t = packet % NUM_CASES
@@ -464,15 +475,22 @@ elif MODE == "mac":
             if held_valid:
                 sim_assert(o.auth_tag_if.stream.data == held_tag, "tag changed while stalled")
             elif alone[tag_index]:
-                sim_assert((cycle >= last_block + TAG_LATENCY)
-                           & (cycle <= last_block + TAG_LATENCY + 3),
-                           f"tag {cycle - last_block} clocks after the last block")
+                begin: uint32_t = last_block + 1
+                if begin < key_cycle + FINISH_AFTER_KEY:
+                    begin = key_cycle + FINISH_AFTER_KEY
+                latency: uint32_t = TAG_LATENCY
+                if counts[tag_index] <= design.SHORT_BLOCKS:
+                    latency = SHORT_TAG_LATENCY
+                sim_assert((cycle >= begin + latency) & (cycle <= begin + latency + 3),
+                           f"tag {cycle - begin} clocks after its Finish began")
         sim_assert(tag_valid | ~held_valid, "tag withdrawn while stalled")
 
         if key_stream.valid & o.key_if.ready:
-            sim_assert(key_packet < tag_packet + 3, "more packets than two contexts and a tag")
+            sim_assert(key_packet < tag_packet + IN_FLIGHT, "more packets than contexts and tag slots")
             if tag_valid & ~tag_ready:
                 key_while_stalled = 1
+            if key_packet >= tag_packet + design.PACKET_CONTEXTS - 1:
+                contexts_full = 1
             key_cycle = cycle
             key_packet += 1
             key_wait = 0
@@ -484,6 +502,8 @@ elif MODE == "mac":
                 blocks_while_finishing = 1
                 if data_stream.data.eod[0] & ~tag_valid:
                     two_finishing = 1
+                    if packet >= tag_packet + 2:
+                        three_finishing = 1
             if cycle < key_cycle + design.START_CYCLES:
                 blocks_before_stride = 1
                 if packet == key_packet - 1:
@@ -508,7 +528,8 @@ elif MODE == "mac":
                 tag_packet += 1
                 if tag_index == NUM_CASES - 1:
                     sim_assert(two_finishing & key_while_stalled & blocks_while_finishing
-                               & blocks_before_stride, "an overlap was not exercised")
+                               & blocks_before_stride & three_finishing & contexts_full,
+                               "an overlap was not exercised")
                     sim_finish()
         sim_assert(cycle < MAX_CYCLES, "standalone MAC timed out")
         cycle += 1

@@ -38,6 +38,11 @@ AXIS128_BEAT_BYTES = 16
 # Supported plaintext payload limit, independent of verification FIFO rounding.
 AEAD_MAX_PLAINTEXT_BYTES = 2032
 
+# Maximum-size packets whose plaintext the decrypt verify FIFO holds at once,
+# waiting for their verdicts. The SoC's decryptor keeps up to this many packets
+# in the core (DPE_OVERLAP, #119) and checks it against the FIFO's depth.
+VERIFY_HELD_PACKETS = 8
+
 # Packed scalar types, derived from the corresponding byte sizes.
 key_uint_t = make_uint_t(8 * CHACHA20_KEY_SIZE)
 nonce_uint_t = make_uint_t(8 * CHACHA20_NONCE_SIZE)
@@ -224,14 +229,20 @@ def decrypt_verify_fifo_sizing(chacha_func, mac_func, *, verify_handoff_cycles):
     terms["narrowing_storage"] = sizing["chacha20_block_beats"] + 1
     terms["verification_handoffs"] = verify_handoff_cycles
     terms["release_handoff"] = 1  # wait-to-verdict -> output-plaintext
+    budget = _fifo_budget(terms)
+    # Or VERIFY_HELD_PACKETS maximum packets, if that is more.
+    held_beats = VERIFY_HELD_PACKETS * terms["held_maximum_packet"]
+    if held_beats > budget["required_beats"]:
+        budget = _fifo_budget({"held_packets": held_beats})
     sizing.update(
-        method="plaintext-verdict-credit-bound-v1",
+        method="plaintext-verdict-credit-bound-v2",
         buffer="decrypt/verify_fifo",
         authentication_sizing_method=sizing["method"],
         max_plaintext_bytes=AEAD_MAX_PLAINTEXT_BYTES,
         axis_beat_bytes=AEAD_BEAT_BYTES,
         verify_handoff_cycles=verify_handoff_cycles,
-        **_fifo_budget(terms),
+        held_packets=VERIFY_HELD_PACKETS,
+        **budget,
     )
     return sizing
 

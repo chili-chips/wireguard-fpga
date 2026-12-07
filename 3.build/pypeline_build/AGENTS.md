@@ -268,8 +268,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   `tkeep[15:0]`, byte 0 in `[7:0]`); whole 16-byte blocks, the IPv4 packet
   zero-padded, `tkeep` all ones; `key` byte 0 in `[7:0]`; nonce
   `{counter, 32'd0}` (4 zero bytes, then the little-endian counter); no AAD.
-  Key and nonce are valid with each packet's first beat; up to 4 packets of
-  a direction overlap in the core (#32, below).
+  Key and nonce are valid with each packet's first beat; up to 8 packets of
+  a direction overlap in the core (#32, #119, below).
 - **80 MHz timing in the SoC: met**
   ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67), 2026-12-02).
   The 128-bit Poly1305 body is hand-pipelined now
@@ -409,6 +409,20 @@ too: pull before you edit `1.hw/` or `4.sim/`.
 
   The rest is the DPE wrappers' queues and `dpe_switch`'s key and nonce at
   the slices (642 FF).
+  Rebuilt 2026-12-07 with the MAC's Finishes overlapping
+  ([#119](https://github.com/chili-chips/wireguard-fpga/issues/119): four
+  packet contexts, a two-tag queue, a 3-operation Finish for short packets),
+  the verify FIFO for 8 maximum-size packets and `DPE_OVERLAP` 8 (shared 16
+  min, the standalone netlists 13 min each). 20 B: 26 clocks a packet to 11
+  (encrypt) and 12.3 (decrypt); 1420 B unchanged
+  ([Throughput in the SoC](README.md#throughput-in-the-soc)). The routed SoC
+  (Vivado 2026.2), every constraint met, 80 MHz clock +0.316 ns (was +0.317;
+  the MAC's worst path +1.117 ns):
+
+  | | LUT | FF | RAMB36 + RAMB18 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | The core, in the SoC | 23,927 → 26,342 | 12,409 → 13,927 | 16 + 5 → 18 + 5 | 164 |
+  | The SoC | 47,702 (36%) → 50,191 (38%) | 32,527 → 34,056 | 74 + 7 → 76 + 7 | 165 |
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then
@@ -509,8 +523,11 @@ wrapper reads the verdict at the packet's first output beat.
   WireGuard header (`FEED_WG`), both before the first ciphertext beat; they
   stay until the next packet's.
 - So several packets of a direction can be in the core at once (the
-  wrappers' `OVERLAP`, default 4). In `dpe_switch` the key and nonce follow
-  the first beat through the register slice in front of the core.
+  wrappers' `OVERLAP`, default 8, `DPE_OVERLAP` in `dpe_pkg`; the decrypt
+  verify FIFO holds the plaintext of 8 maximum-size packets,
+  `VERIFY_HELD_PACKETS` in [aead_types.py](src/aead_types.py)). In
+  `dpe_switch` the key and nonce follow the first beat through the register
+  slice in front of the core.
 
 **Rates.** 4x 1GbE needs at most 4 Gb/s per direction, both directions at
 once, so about 0.4 beats per clock each way at 80 MHz, and up to about

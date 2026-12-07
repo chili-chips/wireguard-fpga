@@ -8,14 +8,15 @@
 
 The body pipeline takes one operation per clock. The packet's blocks, the
 powers of r (Start) and the sum of the lanes (Finish) are all operations on
-it, with their operands and results in one small memory. See
+it, with their operands and results in one small memory. The Starts and
+Finishes of up to PACKET_CONTEXTS packets interleave on it. See
 poly1305_design.md#128-bit-controller-and-feedback for the schedule.
 """
 import wireguard_env  # noqa: F401
 
 from enum import auto
 from pypeline import (
-    NamedTuple, Reg, NO_RESET, Feedback, struct, enum, hw_func,
+    NamedTuple, Reg, NO_RESET, Feedback, struct, enum, hw_func, make_uint_t,
     uint1_t, uint4_t, uint5_t, uint8_t, uint_to_array_le, array_to_uint_le, sim_assert,
 )
 from ram import make_ram
@@ -72,7 +73,18 @@ def body_pipeline(a: uint130_t, b: uint130_t, c: uint130_t) -> uint130_t:
     return result
 
 
-PACKET_CONTEXTS = 2
+# Packets in the MAC at once, each in a context of its own: from its key until
+# its tag is in the tag queue. Their Starts and Finishes interleave on the one
+# pipeline (#119). A power of two: the context indices wrap.
+CONTEXT_BITS = 2
+PACKET_CONTEXTS = 1 << CONTEXT_BITS
+context_index_t = make_uint_t(CONTEXT_BITS)
+address_t = make_uint_t(CONTEXT_BITS + 4)
+# Tags computed and not yet taken, counting those still in the pipeline.
+TAG_SLOT_BITS = 1
+TAG_SLOTS = 1 << TAG_SLOT_BITS
+tag_slot_t = make_uint_t(TAG_SLOT_BITS)
+tag_slot_count_t = make_uint_t(TAG_SLOT_BITS + 1)
 
 # The operand memory: 16 words per packet context.
 #   0..6    accumulator of each lane
@@ -83,17 +95,23 @@ X0, X1, X2, X3 = 12, 13, 14, 15
 operands_ram = make_ram(uint130_t, 16 * PACKET_CONTEXTS, ports=("w", "r", "r", "r"),
                         read_latency=0)
 
-# Both schedules give the clock each operation is requested. Its result can be
-# operand a of an operation requested LANES clocks later, c of one LANES - 1
-# later, and b (read from the memory only) of one LANES + 2 later.
+# Both schedules give the earliest clock of each operation, counted while the
+# sequence runs. An operation that does not get the pipeline holds its count,
+# so all later ones of its sequence move with it: waiting is always right.
+# A result can be operand a of an operation requested LANES clocks later, c of
+# one LANES - 1 later, and b (read from the memory only) of one LANES + 2 later.
 #
 # Start, from the clock after the key: r^2 = r*r, r^3 = r^2*r, r^4 = r^2*r^2,
-# r^7 = r^4*r^3. START_LAST is the last clock without r^7.
+# r^7 = r^4*r^3. START_LAST is the last count without r^7.
 START_R2, START_R3, START_R4, START_R7, START_LAST = 0, 7, 9, 16, 24
-# Finish, from the clock after the last block, for the lanes a0 (oldest) .. a6:
+# Finish, from the clock after the last block (and after r^4 is requested),
+# for the lanes a0 (oldest) .. a6:
 #   x0 = a0*r + a1   x1 = a2*r + a3   x2 = a4*r + a5   x3 = a6*r
 #   y0 = x0*r^2 + x1   y1 = x2*r^2 + x3   z = y0*r^4 + y1
+# A packet of at most SHORT_BLOCKS blocks has a0..a3 zero, so x0, x1 and y0
+# are zero and z = y1: its Finish is x2, x3 and y1, and y1 is the tag.
 FINISH_X, FINISH_Y0, FINISH_Y1, FINISH_Z = (0, 2, 4, 6), 8, 12, 18
+SHORT_BLOCKS = LANES - 4
 
 # Clocks for FIFO sizing and reports.
 START_CYCLES = 1 + START_LAST + 1       # key taken -> block LANES+1 can be taken
@@ -102,6 +120,7 @@ OPERAND_CYCLES = 2                      # block taken -> request and operand reg
 DONE = OPERAND_CYCLES + LANES - 1       # the request register -> the output register
 WRITE_BACK_CYCLES = 1                   # result -> operand memory
 FINISH_CYCLES = FINISH_Z + 1            # last block's result -> z
+SHORT_FINISH_CYCLES = FINISH_Y1 + 1     # the same, at most SHORT_BLOCKS blocks
 TAG_REGISTER_CYCLES = 1                 # z + s
 
 # Histogram labels remain compatible with saved probe records.
@@ -124,6 +143,9 @@ class context_t(NamedTuple):
     state: context_state_t
     next_lane: uint3_t  # the next block's; after the last block, the oldest
     full: uint1_t       # LANES blocks seen: every lane is written
+    start_active: uint1_t
+    start_count: uint5_t   # Start's; stays past START_LAST once Start is done
+    finish_count: uint5_t  # Finish's; stops past FINISH_Z
 
 
 # Where operands a and c come from.
@@ -145,14 +167,14 @@ class c_source_t:
 class op_t(NamedTuple):
     """One body operation: memory[dest] = a*b + c mod p."""
     valid: uint1_t
-    is_tag: uint1_t  # z: the result also goes to the tag register
-    dest: uint5_t
+    is_tag: uint1_t  # z: the result also goes to the tag queue
+    dest: address_t
     a_source: a_source_t
-    a_addr: uint5_t
+    a_addr: address_t
     b_is_r: uint1_t
-    b_addr: uint5_t
+    b_addr: address_t
     c_source: c_source_t
-    c_addr: uint5_t
+    c_addr: address_t
 
 
 @struct
@@ -246,9 +268,9 @@ class mac_result_t(NamedTuple):
 
 
 @hw_func
-def address(context: uint1_t, word: uint4_t) -> uint5_t:
-    high: uint5_t = context
-    result: uint5_t = (high << 4) | word
+def address(context: context_index_t, word: uint4_t) -> address_t:
+    high: address_t = context
+    result: address_t = (high << 4) | word
     return result
 
 
@@ -262,7 +284,7 @@ def add_lanes(lane: uint3_t, offset: uint3_t) -> uint4_t:
 
 
 @hw_func
-def start_op(context: uint1_t, count: uint5_t) -> op_t:
+def start_op(context: context_index_t, count: uint5_t) -> op_t:
     """Start's operation at this count; valid only at its four counts."""
     op: op_t
     op.valid = 1
@@ -291,13 +313,16 @@ def start_op(context: uint1_t, count: uint5_t) -> op_t:
 
 
 @hw_func
-def finish_op(context: uint1_t, count: uint5_t, next_lane: uint3_t, full: uint1_t) -> op_t:
+def finish_op(context: context_index_t, count: uint5_t, next_lane: uint3_t, full: uint1_t) -> op_t:
     """Finish's operation at this count; valid only at its seven counts.
 
     next_lane is the oldest lane a0; a_j is j lanes on. A packet of fewer than
     LANES blocks (not full) has written lanes 0..next_lane-1 only: the others
-    are its oldest, with the highest weights, and count as zero.
+    are its oldest, with the highest weights, and count as zero. With at most
+    SHORT_BLOCKS blocks, a0..a3 are all zero: only x2, x3 and y1 go, and y1
+    is the tag.
     """
+    short: uint1_t = ~full & (next_lane <= SHORT_BLOCKS)
     op: op_t
     op.valid = 1
     op.is_tag = 0
@@ -308,19 +333,23 @@ def finish_op(context: uint1_t, count: uint5_t, next_lane: uint3_t, full: uint1_
     op.a_addr = address(context, X0)
     op.c_addr = address(context, X1)
     op.dest = address(context, X0)
-    if count == FINISH_Y1:
+    if count == FINISH_Y0:
+        op.valid = ~short
+    elif count == FINISH_Y1:
         op.a_addr = address(context, X2)
         op.c_addr = address(context, X3)
         op.dest = address(context, X1)
+        op.is_tag = short
     elif count == FINISH_Z:
+        op.valid = ~short
         op.b_addr = address(context, R4)
         op.is_tag = 1
-    elif count != FINISH_Y0:
+    else:
         pair: uint3_t = 0
-        op.valid = count == FINISH_X[0]
+        op.valid = (count == FINISH_X[0]) & ~short
         for k in range(1, 4):
             if count == FINISH_X[k]:
-                op.valid = 1
+                op.valid = (k >= 2) | ~short
                 pair = k
         a_lane: uint4_t = add_lanes(next_lane, 2 * pair)
         c_lane: uint4_t = add_lanes(next_lane, 2 * pair + 1)
@@ -333,6 +362,27 @@ def finish_op(context: uint1_t, count: uint5_t, next_lane: uint3_t, full: uint1_
         if (~full & (c_lane >= next_lane)) | (pair == 3):
             op.c_source = c_source_t.C_ZERO
     return op
+
+
+@struct
+class pick_t(NamedTuple):
+    """The oldest context that wants the pipeline, if any."""
+    any: uint1_t
+    context: context_index_t
+
+
+@hw_func
+def pick_oldest(wants: uint1_t[PACKET_CONTEXTS], oldest: context_index_t) -> pick_t:
+    """Contexts are taken in turn, so age order starts at the oldest packet's."""
+    pick: pick_t
+    pick.any = 0
+    pick.context = 0
+    for j in range(PACKET_CONTEXTS - 1, -1, -1):
+        k: context_index_t = oldest + j
+        if wants[k]:
+            pick.any = 1
+            pick.context = k
+    return pick
 
 
 def make_poly1305_mac_pipelined(direction, share_compute=False):
@@ -349,44 +399,65 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
         contexts: Reg[context_t[PACKET_CONTEXTS]]
         r: Reg[uint130_t[PACKET_CONTEXTS], NO_RESET]
         s: Reg[uint128_t[PACKET_CONTEXTS], NO_RESET]
-        # The context each step works on: packets take them in turn.
-        key_context: Reg[uint1_t]
-        issue_context: Reg[uint1_t]
-        finish_context: Reg[uint1_t]
-        tag_context: Reg[uint1_t]
-        start_active: Reg[uint1_t]
-        start_count: Reg[uint5_t]
-        finish_count: Reg[uint5_t]
-        tag_reserved: Reg[uint1_t]  # from z's operation until the tag is taken
-        tag_valid: Reg[uint1_t]
-        tag: Reg[uint128_t, NO_RESET]
+        # Packets take the contexts in turn, and leave them in the same order.
+        key_context: Reg[context_index_t]    # the next key's
+        issue_context: Reg[context_index_t]  # the next block's
+        z_context: Reg[context_index_t]      # the next tag operation's
+        tag_context: Reg[context_index_t]    # the next tag's: the oldest packet
+        # The tag queue. tag_slots counts its tags and the tag operations in
+        # the pipeline: a tag operation goes only when it has a slot.
+        tags: Reg[uint128_t[TAG_SLOTS], NO_RESET]
+        tag_read: Reg[tag_slot_t]
+        tag_write: Reg[tag_slot_t]
+        tag_count: Reg[tag_slot_count_t]
+        tag_slots: Reg[tag_slot_count_t]
 
-        # One operation per clock: Start's first, then Finish's, then a block.
-        # Start never waits, so its counts are exact. A Finish operation that
-        # has to wait holds the count; waiting longer is always right.
-        start_context: uint1_t = ~key_context
-        start = start_op(start_context, start_count)
-        starting: uint1_t = start_active & start.valid
-        finish = finish_op(finish_context, finish_count, contexts[finish_context].next_lane,
-                           contexts[finish_context].full)
-        finish_active: uint1_t = contexts[finish_context].state == context_state_t.DRAIN
-        finishing: uint1_t = (finish_active & finish.valid & ~starting
-                              & ~(finish.is_tag & tag_reserved))
+        # One operation per clock: a Start's first, then a Finish's, then a
+        # block; among Starts or Finishes, the oldest packet's. An operation
+        # that does not go holds its sequence's count.
+        start_ops: op_t[PACKET_CONTEXTS]
+        start_wants: uint1_t[PACKET_CONTEXTS]
+        finish_ops: op_t[PACKET_CONTEXTS]
+        finish_on: uint1_t[PACKET_CONTEXTS]
+        finish_due: uint1_t[PACKET_CONTEXTS]
+        finish_wants: uint1_t[PACKET_CONTEXTS]
+        tag_slot_free: uint1_t = tag_slots < TAG_SLOTS
+        for k in range(PACKET_CONTEXTS):
+            start_ops[k] = start_op(k, contexts[k].start_count)
+            start_wants[k] = contexts[k].start_active & start_ops[k].valid
+            finish_ops[k] = finish_op(k, contexts[k].finish_count, contexts[k].next_lane,
+                                      contexts[k].full)
+            # Finish reads r^2 and r^4: it begins once r^4 is requested.
+            finish_on[k] = ((contexts[k].state == context_state_t.DRAIN)
+                            & (contexts[k].start_count > START_R4)
+                            & (contexts[k].finish_count <= FINISH_Z))
+            finish_due[k] = finish_on[k] & finish_ops[k].valid
+            # Tags leave in packet order, each into a slot of the queue.
+            finish_wants[k] = finish_due[k] & ~(finish_ops[k].is_tag
+                                                & ((z_context != k) | ~tag_slot_free))
+        start_pick = pick_oldest(start_wants, tag_context)
+        finish_pick = pick_oldest(finish_wants, tag_context)
+        starting: uint1_t = start_pick.any
+        finishing: uint1_t = finish_pick.any & ~starting
+        start = start_ops[start_pick.context]
+        finish = finish_ops[finish_pick.context]
         # The first LANES blocks start their lanes (accumulator 0) and need no r^7.
-        stride_missing: uint1_t = (start_active & (start_context == issue_context)
+        stride_missing: uint1_t = (contexts[issue_context].start_active
                                    & contexts[issue_context].full)
         streaming: uint1_t = ((contexts[issue_context].state == context_state_t.STREAM_BODY)
                               & ~stride_missing & ~starting & ~finishing)
 
         o: mac_result_t
-        o.key_if.ready = (contexts[key_context].state == context_state_t.EMPTY) & ~start_active
+        o.key_if.ready = ((contexts[key_context].state == context_state_t.EMPTY)
+                          & ~contexts[key_context].start_active)
         o.data_in_if.ready = streaming
-        o.auth_tag_if.stream.data = tag
-        o.auth_tag_if.stream.valid = tag_valid
+        o.auth_tag_if.stream.data = tags[tag_read]
+        o.auth_tag_if.stream.valid = tag_count != 0
         key_taken: uint1_t = key_if.stream.valid & o.key_if.ready
         block_taken: uint1_t = data_in_if.stream.valid & streaming
         last_block: uint1_t = block_taken & data_in_if.stream.data.eod[0]
-        tag_taken: uint1_t = tag_valid & auth_tag_if.ready
+        tag_taken: uint1_t = o.auth_tag_if.stream.valid & auth_tag_if.ready
+        tag_op: uint1_t = finishing & finish.is_tag
 
         op: op_t
         op.valid = block_taken
@@ -406,34 +477,48 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
             op = start
         done = operation_stage(op, data_in_if.stream.data.frag.data, r)
 
-        perf_taps.state("poly1305.prologue.fsm", start_active, START_STATE_NAMES)
-        perf_taps.state("poly1305.epilogue.fsm", finish_active, FINISH_STATE_NAMES)
-        perf_taps.state("poly1305.body.bank0", contexts[0].state, CONTEXT_STATE_NAMES)
-        perf_taps.state("poly1305.body.bank1", contexts[1].state, CONTEXT_STATE_NAMES)
+        start_any: uint1_t = 0
+        finish_any: uint1_t = 0
+        draining: uint1_t = 0
+        for k in range(PACKET_CONTEXTS):
+            start_any = start_any | contexts[k].start_active
+            finish_any = finish_any | finish_on[k]
+            draining = draining | (contexts[k].state == context_state_t.DRAIN)
+        perf_taps.state("poly1305.prologue.fsm", start_any, START_STATE_NAMES)
+        perf_taps.state("poly1305.epilogue.fsm", finish_any, FINISH_STATE_NAMES)
+        for k in range(PACKET_CONTEXTS):
+            perf_taps.state("poly1305.body.bank" + str(k), contexts[k].state, CONTEXT_STATE_NAMES)
         body_state: uint1_t = contexts[issue_context].state == context_state_t.STREAM_BODY
         perf_taps.state("poly1305.body.fsm", body_state, ("WAIT_CONTEXT", "STREAM_BODY"))
         perf_taps.state("poly1305.fsm", body_state, ("WAIT_CONTEXT", "STREAM_BODY"))
-        draining: uint1_t = ((contexts[0].state == context_state_t.DRAIN)
-                             | (contexts[1].state == context_state_t.DRAIN))
+
+        # The counts: each sequence moves on unless its operation waits.
+        for k in range(PACKET_CONTEXTS):
+            start_held: uint1_t = start_wants[k] & ~(starting & (start_pick.context == k))
+            if contexts[k].start_active & ~start_held:
+                if contexts[k].start_count == START_LAST:
+                    contexts[k].start_active = 0
+                contexts[k].start_count += 1
+            finish_held: uint1_t = finish_due[k] & ~(finishing & (finish_pick.context == k))
+            if finish_on[k] & ~finish_held:
+                contexts[k].finish_count += 1
 
         tag_done: uint1_t = done.op.valid & done.op.is_tag
+        done_context: context_index_t = done.op.dest >> 4
+        tag_slots = tag_slots + tag_op - tag_taken
+        tag_count = tag_count + tag_done - tag_taken
         if tag_taken:
-            tag_valid = 0
-            tag_reserved = 0
+            tag_read += 1
+        if tag_op:
+            z_context += 1
         if tag_done:
-            sim_assert(~tag_valid, "Poly1305 tag overwritten")
+            sim_assert(done_context == tag_context, "Poly1305 tags out of packet order")
+            sim_assert(~contexts[done_context].start_active, "Poly1305 Start still running")
             low: uint128_t = done.data
-            tag = low + s[tag_context]
-            tag_valid = 1
-            contexts[tag_context].state = context_state_t.EMPTY
-            tag_context = ~tag_context
-
-        if finishing & finish.is_tag:
-            tag_reserved = 1
-            finish_context = ~finish_context
-            finish_count = 0
-        elif finish_active & ~(finish.valid & ~finishing):
-            finish_count += 1
+            tags[tag_write] = low + s[done_context]
+            tag_write += 1
+            contexts[done_context].state = context_state_t.EMPTY
+            tag_context += 1
 
         if block_taken:
             if contexts[issue_context].next_lane == LANES - 1:
@@ -443,12 +528,8 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
                 contexts[issue_context].next_lane += 1
         if last_block:
             contexts[issue_context].state = context_state_t.DRAIN
-            issue_context = ~issue_context
+            issue_context += 1
 
-        if start_active:
-            if start_count == START_LAST:
-                start_active = 0
-            start_count += 1
         if key_taken:
             key_bytes: uint8_t[32] = uint_to_array_le(key_if.stream.data, 8)
             r_bytes: u8_16_t
@@ -462,9 +543,10 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
             contexts[key_context].next_lane = 0
             contexts[key_context].full = 0
             contexts[key_context].state = context_state_t.STREAM_BODY
-            key_context = ~key_context
-            start_active = 1
-            start_count = 0
+            contexts[key_context].start_active = 1
+            contexts[key_context].start_count = 0
+            contexts[key_context].finish_count = 0
+            key_context += 1
 
         # Probe names are part of the saved measurement format.
         perf_taps.hs("poly1305.key_in", key_if.stream.valid, o.key_if.ready)
@@ -475,8 +557,8 @@ def make_poly1305_mac_pipelined(direction, share_compute=False):
         perf_taps.hs("poly1305.from_compute", done.op.valid, 1)
         perf_taps.hs("poly1305.drain", draining, 1)
         perf_taps.hs("poly1305.body_drain_overlap", block_taken & draining, 1)
-        perf_taps.hs("poly1305.setup_body_overlap", start_active & block_taken, 1)
-        perf_taps.hs("poly1305.epilogue_body_overlap", finish_active & block_taken, 1)
+        perf_taps.hs("poly1305.setup_body_overlap", start_any & block_taken, 1)
+        perf_taps.hs("poly1305.epilogue_body_overlap", finish_any & block_taken, 1)
         return o
 
     # Plain Python metadata for FIFO sizing and reports; no hardware.

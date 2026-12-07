@@ -128,6 +128,10 @@ reset '[^']*\.stripping_func_[^']*\.auth_tag_axis128_early_tlast_[^']*_if_o_axis
 #   the two tags that are compared, and the MAC's tag register
 reset '[^']*\.verify_decrypt_poly1305_verify_decrypt_[^']*_if_(auth|calc)_tag_reg_[^']*'
 reset '[^']*\.append_func_[^']*\.auth_tag_in_if\[stream\]\[data\]'
+#   the MAC's tag queue (tags, #119), read only while it holds a tag
+#   (tag_count, reset): its read multiplexer, and the compare of the two tags
+reset '[^']*_poly1305_mac_pipelined_py_l[0-9]+_c[0-9]+_ec[0-9]+\.mux_uint128_t_var_ref_internal_[0-9]+\.:[0-9]+\.read_pipe'
+reset '[^']*\.verify_decrypt_poly1305_verify_decrypt_[^']*\.bin_op_eq_verify_decrypt_[^']*\.read_pipe'
 #   Poly1305: the 133-bit sum, whose carry selects the reduced result
 reset '[^']*\.poly1305_mac_pipelined_body_pipeline_[^']*\.uint133_mod_prime_[^']*'
 #   the library FIFO's read data register (its pointers and valid bits have resets)
