@@ -52,6 +52,16 @@ package dpe_pkg;
   localparam int DPE_ID_W       = $clog2(DPE_PEERS);   // tid, the peer index: 6 bits
   localparam int DPE_PORTS      = 5;                   // the CPU (address 0) and Ethernet 1 to 4
 
+  // Build option of the WireGuard data path (dpe_switch, dpe_wg_encryptor,
+  // dpe_wg_decryptor): a frame that passes (bypass) may leave before packets
+  // still in the crypto core (1), or waits for them (0).
+  // 1 (default): mixed traffic overlaps too, 130 clocks a frame at 1420 B and
+  //    14 at 20 B, against 185 and 41; each IPv4 flow keeps its order, and a
+  //    peer's counters stay unique and rising in the order sent (the two
+  //    blocks' declarations have the details).
+  // 0: every frame leaves in the order it came.
+  localparam bit DPE_PASS_AHEAD = 1'b1;
+
   typedef logic [7:0] byte_t;
   typedef logic [DPE_DATA_W-1:0] dpe_data_t;  // a beat
   typedef logic [DPE_KEEP_W-1:0] dpe_keep_t;

@@ -115,8 +115,9 @@ module dpe_wg_encryptor
     parameter int OVERLAP    = 4,
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
-    // 1 (default): mixed traffic (encrypt and decrypt packets alternating)
-    //    overlaps too: 130 clocks a frame at 1420 B, 14 at 20 B, against 185
+    // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
+    //    decrypt packets alternating) overlaps too: 130 clocks a frame at
+    //    1420 B, 14 at 20 B, against 185
     //    and 41. Safe: the packets to encrypt keep their order among
     //    themselves, and so do the passing frames; an IPv4 flow (5-tuple)
     //    takes one of the two paths, so it keeps its order, but for its
@@ -128,7 +129,7 @@ module dpe_wg_encryptor
     //    checks exactly that (sys_check.py flow_order).
     // 0: every frame leaves in the order it came, and mixed traffic goes one
     //    packet at a time through each block.
-    parameter bit PASS_AHEAD = 1'b1
+    parameter bit PASS_AHEAD = DPE_PASS_AHEAD
 ) (
     axis_if.s_axis               inp,
     axis_if.m_axis               outp,
