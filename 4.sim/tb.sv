@@ -452,7 +452,7 @@ assign gmii[3].txd  = e4_txd;
 // $assertcontrol with all assertion types (the default, 255), as
 // $assertoff/$asserton leave out unique, unique0, priority and expect
 // (IEEE 1800-2023, the assertion control tasks). Verilator honours it for
-// unique/priority; JanusHDL 0.29.0 still reports them while off.
+// unique/priority; JanusHDL (0.30.0) still reports them while off.
    initial begin
       $assertcontrol(4);  // off
       @(negedge dut.sys_rst);
