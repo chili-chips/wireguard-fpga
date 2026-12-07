@@ -794,6 +794,71 @@ int main(void) {
           net_ifc_check(0xC0A80104u, 0xFFFFFFFCu) == 2 &&
           net_ifc_check(0xC0A80105u, 0xFFFFFFFCu) == 0);
 
+    // ---- config routes: the first match must be the longest prefix (#118) ----
+    {
+        const uint32_t M8 = 0xFF000000u, M16 = 0xFFFF0000u, M24 = 0xFFFFFF00u;
+        net_prefix_t   t[64];
+        net_place_t    p;
+        memset(t, 0, sizeof(t));
+        t[0].ip   = 0x0A000000u;  // 10.0.0.0/16 at 0
+        t[0].mask = M16;
+        check("routes: a /24 inside an earlier /16: refused, that entry named, no entry in order",
+              net_route_place(t, 1, 64, 1, 0x0A000100u, M24, &p) == NET_RT_AFTER && p.with == 0 &&
+              p.lo > p.hi);
+        t[5].ip   = 0x0A000100u;  // 10.0.1.0/24 at 5
+        t[5].mask = M24;
+        check("routes: a /16 before a /24 inside it: refused, that entry named, in order from 6",
+              net_route_place(t, 1ull << 5, 64, 3, 0x0A000000u, M16, &p) == NET_RT_BEFORE &&
+              p.with == 5 && p.lo == 6 && p.hi == 63);
+        check("routes: the /24 first, then the /16 after it: taken",
+              net_route_place(t, 1ull << 5, 64, 9, 0x0A000000u, M16, &p) == NET_RT_OK && p.lo == 6 &&
+              p.hi == 63);
+        check("routes: the same prefix and mask again: refused (a duplicate), whatever the index",
+              net_route_place(t, 1ull << 5, 64, 2, 0x0A000100u, M24, &p) == NET_RT_DUP && p.with == 5 &&
+              net_route_place(t, 1ull << 5, 64, 9, 0x0A0001FFu, M24, &p) == NET_RT_DUP);
+        check("routes: a /24 rewritten in place, and one beside it (10.0.2.0/24): taken",
+              net_route_place(t, 1ull << 5, 64, 5, 0x0A000100u, M24, &p) == NET_RT_OK &&
+              net_route_place(t, 1ull << 5, 64, 0, 0x0A000200u, M24, &p) == NET_RT_OK);
+        check("routes: a free entry takes no part (its old prefix still in the table)",
+              net_route_place(t, 0, 64, 1, 0x0A000100u, M24, &p) == NET_RT_OK);
+        t[9].ip   = 0x0A000000u;  // 10.0.0.0/16 at 9, after the /24
+        t[9].mask = M16;
+        uint64_t v = (1ull << 5) | (1ull << 9);
+        check("routes: a default route before them: refused; after them: taken",
+              net_route_place(t, v, 64, 7, 0, 0, &p) == NET_RT_BEFORE && p.with == 9 && p.lo == 10 &&
+              p.hi == 63 && net_route_place(t, v, 64, 63, 0, 0, &p) == NET_RT_OK &&
+              net_route_place(t, v, 64, 10, 0, 0, &p) == NET_RT_OK);
+        t[63].ip   = 0;  // the default route at 63
+        t[63].mask = 0;
+        v |= 1ull << 63;
+        check("routes: 10.0.0.0/8 between the /16 and the default route: entries 10 to 62",
+              net_route_place(t, v, 64, 20, 0x0A000000u, M8, &p) == NET_RT_OK && p.lo == 10 &&
+              p.hi == 62 && net_route_place(t, v, 64, 8, 0x0A000000u, M8, &p) == NET_RT_BEFORE &&
+              p.with == 9);
+        t[10].ip   = 0;  // a default route at 10: nothing after it would match
+        t[10].mask = 0;
+        check("routes: a route after a default route: refused, it named",
+              net_route_place(t, 1ull << 10, 64, 20, 0xC0A80100u, M24, &p) == NET_RT_AFTER &&
+              p.with == 10 && p.lo == 0 && p.hi == 9);
+        t[1].ip   = 0xC0A80100u;  // 192.168.1.0/24 and 172.16.0.0/16: disjoint
+        t[1].mask = M24;
+        t[2].ip   = 0xAC100000u;
+        t[2].mask = M16;
+        check("routes: disjoint routes: taken in any order",
+              net_route_place(t, 1ull << 1, 64, 0, 0xAC100000u, M16, &p) == NET_RT_OK &&
+              net_route_place(t, 1ull << 2, 64, 3, 0xC0A80100u, M24, &p) == NET_RT_OK &&
+              net_route_place(t, 6, 64, 0, 0x0AC80000u, M16, &p) == NET_RT_OK &&
+              net_route_place(t, 6, 64, 40, 0x0AC80000u, M16, &p) == NET_RT_OK);
+        check("routes: a mask not contiguous: refused (config routes, net_mask_ok)",
+              !net_mask_ok(0xFF00FF00u) && net_mask_ok(0) && net_mask_ok(M24) && net_mask_ok(0xFFFFFFFFu));
+        t[3].ip   = 0x0A000000u;  // 10.0.0.0 mask 255.0.255.0 (an older firmware took it)
+        t[3].mask = 0xFF00FF00u;
+        check("routes: ... one in the table holds by its set of addresses (10.9.0.0/24 inside it)",
+              net_route_place(t, 1ull << 3, 64, 4, 0x0A090000u, M24, &p) == NET_RT_AFTER && p.with == 3);
+        check("routes: prefix lengths", net_mask_len(0) == 0 && net_mask_len(M8) == 8 &&
+                                            net_mask_len(M24) == 24 && net_mask_len(0xFFFFFFFFu) == 32);
+    }
+
     fprintf(stderr, "%s %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails;
 }

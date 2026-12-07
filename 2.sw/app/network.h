@@ -77,6 +77,36 @@ void     net_config_defaults (net_config_t* config);
 // (the benches, a UART BUSW), as ARP cannot; a miss is counted (no_link)
 uint8_t  net_route_unnumbered(const net_config_t* config, uint8_t dst, int encrypt,
                               uint32_t gw, int valid);
+// The routing table's order (#118): the data plane takes the first valid
+// entry that matches (lkup_route_mem), so a route must come before every
+// route that holds it (a shorter prefix that covers it) and after every
+// route it holds; then the first match is the longest prefix. The firmware
+// sorts nothing: each route stays at the index the operator gave, and a
+// write that breaks the order is refused (config routes; a saved one is
+// skipped at boot). A default route (0.0.0.0/0) holds every route: last
+typedef struct {
+   uint32_t ip, mask;
+} net_prefix_t;
+#define NET_RT_OK     0
+#define NET_RT_DUP    1  // entry `with` has the same prefix and mask
+#define NET_RT_AFTER  2  // entry `with`, before it, holds it: it would never match
+#define NET_RT_BEFORE 3  // it holds entry `with`, after it: that one would never match
+typedef struct {
+   int with;    // the entry it conflicts with
+   int lo, hi;  // the entries where it would be in order (lo > hi: none), with
+                // entry e left out: a hint, the write there is checked again
+} net_place_t;
+// route ip/mask at entry e of an n-entry table rt, against its valid
+// entries (bit i of valid; entry e itself not compared): NET_RT_*; where it
+// fits and what it conflicts with in *place. Holds means the set of
+// addresses, so any masks work; config routes refuses a mask that is not
+// contiguous first (net_mask_ok). Pure: no CSR access
+int      net_route_place     (const net_prefix_t* rt, uint64_t valid, int n, int e,
+                              uint32_t ip, uint32_t mask, net_place_t* place);
+// a mask of contiguous ones from bit 31 (0.0.0.0 too)
+int      net_mask_ok         (uint32_t mask);
+// the prefix length of a contiguous mask (0 to 32)
+int      net_mask_len        (uint32_t mask);
 // a gratuitous ARP for port's address, in tx (out of that port): neighbors
 // that knew another MAC for it learn the new one. 0: the port has no address
 uint8_t  net_garp            (const net_config_t* config, eth_raw_packet_t* tx, uint8_t port);

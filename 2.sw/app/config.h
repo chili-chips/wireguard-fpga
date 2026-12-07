@@ -97,6 +97,8 @@ typedef struct {
     int      nodrain;     // ... the data plane did not drain for the routes (written all the same)
     uint64_t unnumbered;  // ... routes skipped (bit r: route r, in skipped too): to a gateway
                           //     out of a port without an address (#96, net_route_unnumbered)
+    uint64_t misordered;  // ... routes skipped (bit r, in skipped too): an earlier route holds
+                          //     it or has its prefix (#118, net_route_place)
     int      saved;       // a save of this boot's worked: the newest copy is what it wrote
     int      unsaved;     // the running configuration changed since (cfg_changed)
     int      key_saved;   // our key pair is the one saved (wg show)
@@ -134,7 +136,10 @@ void cfg_hw_routes_end(void);  // PAUSE off
 // not valid: init_network's defaults), and the routes: all 64 invalid,
 // then the saved ones, all under one pause; one to a gateway out of a port
 // without an address in the network the boot runs is skipped (#96:
-// unnumbered). No valid copy: nothing changes (the routes stay).
+// unnumbered), then, in entry order, one that a route kept before it holds
+// or has the prefix of (#118: misordered): the later of the two, which
+// never matched, so its traffic goes as it did. Nothing is reordered. No
+// valid copy: nothing changes (the routes stay).
 // The state (cfg_state) says what happened
 void cfg_boot(net_config_t *net);
 const cfg_state_t *cfg_state(void);

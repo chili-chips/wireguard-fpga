@@ -221,7 +221,7 @@ module bfm_uart #(
    task automatic program_routes ();
       route (0, 32'hC0A8_9801, '1, 0, 1'b0, 3'd2);  // 192.168.152.1, Node2: eth2
       route (1, 32'hC0A8_0104, '1, 0, 1'b0, 3'd4);  // 192.168.1.4, Node4: eth4
-      route (2, '0, '0, 0, 1'b0, 3'd0);              // the rest: the CPU
+      route (63, '0, '0, 0, 1'b0, 3'd0);             // the rest: the CPU, last (#118)
       $display("%t UART: routing table set (3 routes)", $time);
    endtask: program_routes
 
@@ -376,7 +376,7 @@ module bfm_uart #(
 // table (its last write: entry 63, word 31) and prompted again, the entry
 // must read back 0, route 10 a drop route (valid, encrypt, entry 0), the
 // plain routes valid (11, and the
-// UDP test's 0 .. 2, as saved), the MAC, eth2's address and WireGuard's
+// UDP test's 0, 1 and 63, as saved), the MAC, eth2's address and WireGuard's
 // address and port as saved. LED1 cannot mark that boot: a restart of the
 // CPU alone leaves it on. Set over the console, as a user would. No
 // WireGuard key: no X25519 on the RTL CPU
@@ -494,7 +494,8 @@ module bfm_uart #(
       if (w == RB_IP2) return ETH_IP + 32'h4;         // eth2's address
       if (w == RB_WGIP) return CSR_DPE + 32'h8;
       if (w == RB_WGPORT) return CSR_DPE + 32'h4;
-      if (w >= RB_UDP && w < RB_ENCP) return ROUTING_TABLE + 32'(32 * (w - RB_UDP) + 'h0C);  // routes 0 .. 2
+      if (w >= RB_UDP && w < RB_ENCP)  // routes 0, 1, 63
+         return ROUTING_TABLE + 32'(32 * (w == RB_UDP + 2 ? 63 : w - RB_UDP) + 'h0C);
       return CK_TABLE + 32'(128 * CK_E + 4 * w);
    endfunction: rb_addr
 
@@ -597,7 +598,7 @@ module bfm_uart #(
       // 2: no saved configuration (erase config), route 10 on entry 5 again,
       // reboot: ck_reset alone must leave it a drop route (valid, encrypt,
       // entry 0), never invalid: its traffic would then take a route in clear
-      // (plain route 11, or the default route 2 to the CPU)
+      // (plain route 11, or the default route 63 to the CPU)
       foreach (rt5[i]) cli_line (rt5[i], i == rt5.size() - 1);
       cli_line ("erase config");
       cli_line ("y", 1'b1);
@@ -631,7 +632,7 @@ module bfm_uart #(
 // keepalive 25 s) and 2 (key 0xD0 ..), saved from entries 1 and 2: at boot
 // (in number order) peer 2 gets entry 1, peer 5 entry 2, so a route that
 // named the entry, not the peer, would point at the wrong peer. The UDP
-// test's routes 0 .. 2, encrypt routes 10 (to peer 5) and 12 (to peer 2),
+// test's routes 0, 1 and 63, encrypt routes 10 (to peer 5) and 12 (to peer 2),
 // a plain route 11, a hand-made encrypt route 13 (saved as a drop route),
 // eth3 192.168.30.1/24 with WireGuard on it, UDP port 51999. At the prompt:
 // the routes (route 10's peer index entry 2, route 12's entry 1, route 13
@@ -639,9 +640,10 @@ module bfm_uart #(
 // the UART bus; "wg show": our public key, saved, both peers on their
 // entries, peer 5's keepalive. PRELOAD_TEST 2, the full image
 // (flash_full.hex): 63 peers (peer 5 saved from entry 1, peers 1 .. 4 from
-// entries 2 .. 5), routes 3 .. 63 encrypt to peers 3 .. 63: after the boot
-// peer n on entry n, so route 3's peer index is 3, not the 4 it was saved
-// from. Prints when LED1 came (the data plane up)
+// entries 2 .. 5), routes 3 .. 62 encrypt to peers 3 .. 62 (63: the default
+// route, last, #118): after the boot peer n on entry n, so route 3's peer
+// index is 3, not the 4 it was saved from. Prints when LED1 came (the data
+// plane up)
    localparam string PRE_PUB  = "YFpyXSpK3+6xop4X7dYhwbdZPujNvESsbEq24vgF0jw=";  // of 0xA0 ..
    localparam string PRE_PEER = "sLGys7S1tre4ubq7vL2+v8DBwsPExcbHyMnKy8zNzs8=";  // 0xB0 ..
    localparam string PRE_PEER2 = "0NHS09TV1tfY2drb3N3e3+Dh4uPk5ebn6Onq6+zt7u8=";  // 0xD0 ..
@@ -655,7 +657,7 @@ module bfm_uart #(
       rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_ENC + 'h0C));    // 1: its dst, valid
       rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h0C));  // 2: route 11
       rd_a.push_back (ROUTING_TABLE + 32'(32 * RT_PLAIN + 'h10));  // 3: its gateway
-      for (int r = 0; r < 3; r++) rd_a.push_back (ROUTING_TABLE + 32'(32 * r + 'h0C));  // 4 .. 6
+      for (int r = 0; r < 3; r++) rd_a.push_back (ROUTING_TABLE + 32'(32 * (r == 2 ? 63 : r) + 'h0C));  // 4 .. 6: routes 0, 1, 63
       rd_a.push_back (ETH_IP + 32'h8);   // 7: eth3's address
       rd_a.push_back (CSR_DPE + 32'h8);  // 8: wg_ip
       rd_a.push_back (CSR_DPE + 32'h4);  // 9: wg_port
@@ -664,8 +666,8 @@ module bfm_uart #(
       rd_a.push_back (ROUTING_TABLE + 32'(32 * 13 + 'h0C));  // 12: its dst, valid
       rd_a.push_back (ROUTING_TABLE + 32'(32 * 3 + 'h08));   // 13: route 3 peer_idx (full)
       rd_a.push_back (ROUTING_TABLE + 32'(32 * 4 + 'h08));   // 14: route 4
-      rd_a.push_back (ROUTING_TABLE + 32'(32 * 63 + 'h08));  // 15: route 63
-      rd_a.push_back (ROUTING_TABLE + 32'(32 * 63 + 'h0C));  // 16: its dst, valid
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 62 + 'h08));  // 15: route 62
+      rd_a.push_back (ROUTING_TABLE + 32'(32 * 62 + 'h0C));  // 16: its dst, valid
       bus_read (rd_ok);
       rt_ok  = rd_ok && rd_v[4][8] === 1'b1 && rd_v[5][8] === 1'b1 && rd_v[6][8] === 1'b1;
       if (PRELOAD_TEST == 1)
@@ -674,7 +676,7 @@ module bfm_uart #(
                  rd_v[2] === 32'h0000_0103 && rd_v[3] === 32'hC0A8_1E02;
       else
          rt_ok = rt_ok && rd_v[13] === 32'h0000_0103 && rd_v[14] === 32'h0000_0104 &&
-                 rd_v[15] === 32'h0000_013F && rd_v[16] === 32'h0000_0101;
+                 rd_v[15] === 32'h0000_013E && rd_v[16] === 32'h0000_0101;
       net_ok = rd_ok && rd_v[7] === 32'hC0A8_1E01 && rd_v[8] === 32'hC0A8_1E01 &&
                rd_v[9][15:0] === 16'd51999;
       if (!(rt_ok && net_ok)) begin
@@ -698,10 +700,10 @@ module bfm_uart #(
                   seen(l0, ", no session, entry 63 ") && seen(l0, "(63) ");
       if (rt_ok && net_ok && cli_ok)
          if (PRELOAD_TEST == 1)
-            $display("%t UART_PRELOAD_TEST: PASS (typical image: the saved configuration restored, key pair, peers 5 and 2 (entries 2 and 1), routes 0 .. 2, 10 and 12 on their peers' entries, 11, 13 a drop route, eth3 and WireGuard's address and port; LED1 at %0t)",
+            $display("%t UART_PRELOAD_TEST: PASS (typical image: the saved configuration restored, key pair, peers 5 and 2 (entries 2 and 1), routes 0, 1, 63, 10 and 12 on their peers' entries, 11, 13 a drop route, eth3 and WireGuard's address and port; LED1 at %0t)",
                      $time, led1_t);
          else
-            $display("%t UART_PRELOAD_TEST: PASS (full image: the saved configuration restored, key pair, 63 peers each on the entry of its number, routes 0 .. 63, eth3 and WireGuard's address and port; LED1 at %0t)",
+            $display("%t UART_PRELOAD_TEST: PASS (full image: the saved configuration restored, key pair, 63 peers each on the entry of its number, routes 0, 1, 3 .. 63, eth3 and WireGuard's address and port; LED1 at %0t)",
                      $time, led1_t);
       else
          $display("%t UART_PRELOAD_TEST: FAIL (bus read: %0d, routes: %0d, network: %0d, console: %0d; LED1 at %0t)",

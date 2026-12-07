@@ -1011,6 +1011,63 @@ static bool rt_write(int e, const uint32_t v[RT_WORDS], int wg) {
    return true;
 }
 
+// a route as IP/prefix length
+static void send_prefix(uint32_t ip, uint32_t mask) {
+   uint8_t b[4];
+   word_ip(ip, b);
+   uart_send_ip(b);
+   uart_send_char('/');
+   uart_send_dec((uint32_t)net_mask_len(mask));
+}
+
+// Route ip/mask at entry e in order with the valid ones (#118:
+// net_route_place), else false and why. Its own frame, after the prompts:
+// the table copy is not on the stack while ask() runs the main loop
+static bool __attribute__((noinline)) rt_in_order(int e, uint32_t ip, uint32_t mask) {
+   net_prefix_t t[64];
+   net_place_t  p;
+   uint64_t     valid = 0;
+   for (int r = 0; r < 64; r++) {
+      t[r].ip   = CSR_REG32(routing_table.entry[r].ip);
+      t[r].mask = CSR_REG32(routing_table.entry[r].mask);
+      if (rt_valid(r)) valid |= 1ull << r;
+   }
+   if (!net_mask_ok(mask)) {
+      uart_send("Routing table entry not updated: the subnet mask must be contiguous "
+                "(as 255.255.255.0).\r\n");
+      return false;
+   }
+   int o = net_route_place(t, valid, 64, e, ip, mask, &p);
+   if (o == NET_RT_OK) return true;
+   uart_send("Routing table entry not updated: entry ");
+   uart_send_dec((uint32_t)p.with);
+   if (o == NET_RT_DUP) {
+      uart_send(" has the same address and mask (change that entry).\r\n");
+      return false;
+   }
+   uart_send(" (");
+   send_prefix(t[p.with].ip, t[p.with].mask);
+   if (o == NET_RT_AFTER) {
+      uart_send(") comes first and holds this route, which would never match.\r\n");
+   } else {
+      uart_send(") comes after and is inside this route: entry ");
+      send_dec_s((uint32_t)p.with, " would never match.\r\n");
+   }
+   uart_send("  The first matching entry wins: more specific routes first, a default route last.\r\n");
+   if (p.lo <= p.hi) {
+      uart_send("  In order: entry ");
+      uart_send_dec((uint32_t)p.lo);
+      if (p.hi > p.lo) {
+         uart_send(" to ");
+         uart_send_dec((uint32_t)p.hi);
+      }
+      uart_send(" (with the table as it is).\r\n");
+   } else {
+      uart_send("  No entry is in order: free or move a route around it first (show routes).\r\n");
+   }
+   return false;
+}
+
 // The prompts run with the DPE running; it pauses only for the writes
 void config_routes(void) {
    char     buf[UART_RXBUF_SIZE];
@@ -1046,6 +1103,8 @@ void config_routes(void) {
                 "  Give it an address first (config network).\r\n");
       return;
    }
+   // the first match must be the longest prefix (#118); freeing is always allowed
+   if (valid && !rt_in_order((int)e, v[0], v[1])) return;
 
    if (!rt_write((int)e, v, (encrypt && wg_peer((int)peer_idx)) ? (int)peer_idx : 0)) return;
    cfg_changed(0);
@@ -1898,14 +1957,17 @@ static const char *cfg_why(int source) {
                                     : "not read";
 }
 
-// the saved routes the boot skipped (#96): to a gateway out of a port
-// without an address; a line each
-static void cfg_send_unnumbered(const cfg_state_t *s) {
+// the saved routes the boot skipped: to a gateway out of a port without an
+// address (#96); out of order (#118); a line each
+static void cfg_send_skipped(const cfg_state_t *s) {
    for (int r = 0; r < WG_ROUTES; r++) {
-      if (!((s->unnumbered >> r) & 1)) continue;
+      bool bare = (s->unnumbered >> r) & 1, order = (s->misordered >> r) & 1;
+      if (!bare && !order) continue;
       uart_send("  Route ");
       uart_send_dec((uint32_t)r);
-      uart_send(" skipped: to a gateway out of a port without an IP address (no ARP)\r\n");
+      uart_send(bare ? " skipped: to a gateway out of a port without an IP address (no ARP)\r\n"
+                     : " skipped: out of order, an earlier route holds it or has its prefix "
+                       "(it never matched)\r\n");
    }
 }
 
@@ -1926,7 +1988,7 @@ static void cmd_show_config(const char *) {
       uart_send(cfg_why(s->source));
    }
    uart_send(s->unsaved ? "\r\n  Unsaved changes: yes\r\n" : "\r\n  Unsaved changes: no\r\n");
-   cfg_send_unnumbered(s);
+   cfg_send_skipped(s);
    if (!rtc_flash_wait() || flash_busy() || flash_init() != 0) {
       uart_send("  Copies: not read (no flash, or busy).\r\n");
       return;
@@ -2263,7 +2325,7 @@ int main(void) {
          uart_send("Configuration: from the flash,");
          cfg_send_copy(c->copy, c->seq, c->len);
          uart_send(c->net_bad || c->skipped ? " (not all of it applied: show config)\r\n" : "\r\n");
-         cfg_send_unnumbered(c);
+         cfg_send_skipped(c);
          if (c->nodrain) uart_send("Configuration: the data plane did not drain; routes written under pause all the same\r\n");
       } else if (c->source == CFG_SRC_EMPTY) {
          uart_send("No saved configuration: defaults (show config, save)\r\n");

@@ -472,6 +472,30 @@ void cfg_boot(net_config_t *net) {
         st.unnumbered |= 1ull << r;
         st.skipped++;
     }
+    // the first match must be the longest prefix (#118): in entry order, a
+    // route that one kept before it holds (or has its prefix) is skipped, the
+    // later of the two: it never matched, so its traffic goes as it did. Never
+    // moved. Holds is by the set of addresses, so a mask not contiguous (an
+    // older firmware took one) is kept and checked as it is. Freed under the
+    // same pause
+    net_prefix_t pre[WG_ROUTES];
+    uint64_t     kept = 0;
+    for (int r = 0; r < WG_ROUTES; r++) {
+        cfg_route_t rt;
+        net_place_t p;
+        if (!cfg_hw_route_get(r, &rt)) continue;
+        pre[r].ip   = rt.ip;
+        pre[r].mask = rt.mask;
+        if (net_route_place(pre, kept, r, r, rt.ip, rt.mask, &p) == NET_RT_OK) {
+            kept |= 1ull << r;
+            continue;
+        }
+        rt.valid   = 0;
+        rt.encrypt = 0;  // free, no peer's route (its raw peer index kept)
+        cfg_hw_route_put(r, &rt);
+        st.misordered |= 1ull << r;
+        st.skipped++;
+    }
     cfg_hw_routes_end();
     // not all of it applied: what runs is not what is saved (a save keeps
     // the rest, show config tells)

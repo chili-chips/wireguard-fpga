@@ -121,6 +121,52 @@ uint8_t net_route_unnumbered(const net_config_t* config, uint8_t dst, int encryp
    return (valid && !encrypt && gw != 0 && is_port(dst) && net_port_ip(config, dst) == 0) ? dst : 0;
 }
 
+// a holds b: every address b matches, a matches (a's mask bits all in b's,
+// the prefixes equal on them)
+static int rt_holds(uint32_t a_ip, uint32_t a_mask, uint32_t b_ip, uint32_t b_mask) {
+   return (a_mask & ~b_mask) == 0 && ((a_ip ^ b_ip) & a_mask) == 0;
+}
+
+int net_mask_len(uint32_t mask) {
+   int k = 0;
+   while (k < 32 && ((mask << k) & 0x80000000u)) k++;
+   return k;
+}
+
+int net_mask_ok(uint32_t mask) {
+   uint32_t host = ~mask;
+   return (host & (host + 1u)) == 0;
+}
+
+int net_route_place(const net_prefix_t* rt, uint64_t valid, int n, int e, uint32_t ip,
+                    uint32_t mask, net_place_t* p) {
+   int r = NET_RT_OK;
+   p->with = -1;
+   p->lo   = 0;
+   p->hi   = n - 1;
+   for (int i = 0; i < n; i++) {
+      if (i == e || !((valid >> i) & 1)) continue;
+      int holds = rt_holds(rt[i].ip, rt[i].mask, ip, mask);  // i holds the route
+      int held  = rt_holds(ip, mask, rt[i].ip, rt[i].mask);  // the route holds i
+      if (holds && held) {  // the same: no place is right
+         p->with = i;
+         p->lo   = 1;
+         p->hi   = 0;
+         return NET_RT_DUP;
+      }
+      if (holds && i <= p->hi) p->hi = i - 1;  // before every route that holds it
+      if (held && i >= p->lo) p->lo = i + 1;   // after every route it holds
+      if (r == NET_RT_OK && holds && i < e) {
+         r       = NET_RT_AFTER;
+         p->with = i;
+      } else if (r == NET_RT_OK && held && i > e) {
+         r       = NET_RT_BEFORE;
+         p->with = i;
+      }
+   }
+   return r;
+}
+
 /**********************************************************************
  * The neighbor table (#82): learn, ask, age
  **********************************************************************/

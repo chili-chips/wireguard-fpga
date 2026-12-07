@@ -1046,6 +1046,78 @@ static void test_unnumbered(void) {
               net_route_unnumbered(&net, 0, 0, GW4, 1) == 0);
 }
 
+// saved routes out of order (#118, from a firmware before the check): in
+// entry order, one that an earlier kept route holds, or with its prefix, is
+// skipped (the later of two: it never matched anyway); nothing is moved. A
+// mask not contiguous (the older CLI took one) is kept, held by its set
+static void v_route_pm(uint8_t v[CFG_L_ROUTE], int r, uint32_t ip, uint32_t mask, int enc, int peer) {
+    v_route(v, r, enc, peer);
+    for (int i = 0; i < 4; i++) {
+        v[1 + i] = (uint8_t)(ip >> (24 - 8 * i));
+        v[5 + i] = (uint8_t)(mask >> (24 - 8 * i));
+    }
+}
+static void test_route_order(void) {
+    uint8_t        v[CFG_L_PEER];
+    net_config_t   net;
+    const uint32_t M16 = ipw(255, 255, 0, 0), M24 = ipw(255, 255, 255, 0);
+    blank();
+    reset_state();
+    pay_n = 0;
+    v_peer(v, 3);
+    item(CFG_T_PEER, v, CFG_L_PEER);
+    v_route_pm(v, 0, ipw(10, 1, 1, 0), M24, 0, 0);  // kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 1, ipw(10, 1, 0, 0), M16, 0, 0);  // after the /24 inside it: kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 2, ipw(10, 1, 2, 0), M24, 0, 0);  // inside route 1: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 3, ipw(10, 1, 0, 0), M16, 0, 0);  // route 1's prefix: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 4, ipw(10, 9, 0, 0), ipw(255, 0, 255, 0), 0, 0);  // not contiguous: kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 5, ipw(10, 1, 3, 0), M24, 1, 3);  // encrypt, inside route 1: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 6, ipw(172, 16, 0, 0), M16, 0, 0);  // disjoint: kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    // before route 7 in the copy: the boot checks in entry order all the same
+    v_route_pm(v, 8, ipw(10, 1, 2, 128), ipw(255, 255, 255, 128), 0, 0);  // inside route 1: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 7, ipw(10, 9, 0, 0), M24, 0, 0);  // inside route 4: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 62, 0, 0, 0, 0);  // the default route: kept
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    v_route_pm(v, 63, ipw(192, 168, 0, 0), M16, 0, 0);  // after the default route: skipped
+    item(CFG_T_ROUTE, v, CFG_L_ROUTE);
+    write_copy(0, 1, 1, 0, 0, pay_n, 0, 0);
+    puts_unpaused = 0;
+    reboot(&net);
+    const cfg_state_t *s = cfg_state();
+    const uint64_t     out = (1ull << 2) | (1ull << 3) | (1ull << 5) | (1ull << 7) | (1ull << 8) |
+                                   (1ull << 63);
+    check("#118: saved routes out of order: the later one skipped, counted, unsaved",
+          s->source == CFG_SRC_FLASH && s->misordered == out && s->skipped == 6 && s->unnumbered == 0 &&
+              s->unsaved);
+    check("... the routes in order kept at their entries, as saved (the mask not contiguous too)",
+          hw_rt[0].valid && hw_rt[0].ip == ipw(10, 1, 1, 0) && hw_rt[1].valid && hw_rt[1].mask == M16 &&
+              hw_rt[4].valid && hw_rt[4].mask == ipw(255, 0, 255, 0) && hw_rt[6].valid && hw_rt[62].valid &&
+              hw_rt[62].mask == 0);
+    check("... the skipped ones free, the encrypt one no peer's route",
+          !hw_rt[2].valid && !hw_rt[3].valid && !hw_rt[5].valid && !hw_rt[7].valid && !hw_rt[8].valid &&
+              !hw_rt[63].valid && !hw_rt[5].encrypt && wg_route_peer(5) == 0 && wg_peer(3));
+    check("... freed under the boot's one pause", puts_unpaused == 0 && !paused);
+    // a save then writes what runs: the next boot skips nothing
+    cfg_saved_t sv;
+    check("... saved again: the next boot in order, nothing skipped",
+          cfg_save(&net, &sv) == CFG_OK && boot_source() == CFG_SRC_FLASH && cfg_state()->skipped == 0 &&
+              cfg_state()->misordered == 0 && hw_rt[1].valid && !hw_rt[2].valid && hw_rt[62].valid);
+    // the "max" record (64 disjoint routes) and the RTL bench's: nothing skipped
+    build("max", &net);
+    check("... the max record's 64 routes: in order", cfg_save(&net, &sv) == CFG_OK &&
+                                                         boot_source() == CFG_SRC_FLASH &&
+                                                         cfg_state()->misordered == 0);
+}
+
 // ---- the reference records (cfg_ref.py) and the RTL bench's image --------------------------
 static void dump_ref(void) {
     static const char *names[] = {"empty", "key", "max"};
@@ -1067,10 +1139,11 @@ static void dump_ref(void) {
 }
 
 // the RTL bench's record (4.sim, UART_PRELOAD_TEST): key 0xA0.., peer 1
-// (key 0xB0.., psk 0xC0.., keepalive 25), the UDP test's routes 0 .. 2,
+// (key 0xB0.., psk 0xC0.., keepalive 25), the UDP test's routes 0, 1 and 63,
 // an encrypt route 10 to peer 1, a plain route 11, eth3 192.168.30.1/24
-// with WireGuard on it, UDP port 51999. full: 63 peers, routes 3 .. 63
-// encrypt to peers 3 .. 63 (the boot time with the most to restore)
+// with WireGuard on it, UDP port 51999. full: 63 peers, routes 3 .. 62
+// encrypt to peers 3 .. 62 (the boot time with the most to restore; the
+// default route 63 last, #118)
 static int preload(const char *what, const char *file) {
     net_config_t net = net_default();
     cfg_saved_t  s;
@@ -1090,13 +1163,13 @@ static int preload(const char *what, const char *file) {
     wg_peer_set_keepalive(5, 25);
     route_set(0, ipw(192, 168, 152, 1), 0xFFFFFFFFu, 0, 2, 0, 0);
     route_set(1, ipw(192, 168, 1, 4), 0xFFFFFFFFu, 0, 4, 0, 0);
-    route_set(2, 0, 0, 0, 0, 0, 0);
+    route_set(63, 0, 0, 0, 0, 0, 0);  // the default route: last (#118)
     if (!strcmp(what, "full")) {
         for (int n = 1; n < WG_PEERS; n++) {  // 5 is there: refused
             for (int i = 0; i < 32; i++) pub[i] = (uint8_t)(0x41 + n * 7 + i);  // never peer 5's 0xB0 ..
             wg_peer_add_at(n, pub, psk, NULL);
         }
-        for (int r = 3; r < WG_ROUTES; r++) route_set(r, ipw(10, r, 0, 0), ipw(255, 255, 0, 0), 0, 1, 1, r);
+        for (int r = 3; r < WG_ROUTES - 1; r++) route_set(r, ipw(10, r, 0, 0), ipw(255, 255, 0, 0), 0, 1, 1, r);
     } else {
         key_of(pub, 0xD0);
         wg_peer_add_at(2, pub, NULL, NULL);  // entry 1 after the boot
@@ -1139,6 +1212,7 @@ int main(int argc, char **argv) {
     test_busy_boot();
     test_with_clock();
     test_unnumbered();
+    test_route_order();
     printf("%s %d checks, %d failed\n", fails ? "FAIL" : "PASS", checks, fails);
     return fails != 0;
 }

@@ -44,8 +44,10 @@
 //   Architecture:
 //   - Implements a TCAM-like structure for parallel IP lookup.
 //   - Uses a Priority Encoder logic (First Match Wins).
-//   - Relies on software/driver to sort entries by Longest Prefix Match (LPM),
-//     where the most specific route is at Index 0.
+//   - Longest prefix match (LPM) by order: the firmware refuses a route that
+//     a valid entry before it holds, one that holds a later valid entry, and
+//     a duplicate (#118), so the first match is the longest. A UART bus
+//     write (BUSW) bypasses that check.
 //   - The gateways take no part in the match: LUTRAM (no reset), read at the
 //     entry the match picks, not 2k flops behind a 64-way multiplexer.
 //   - A free entry (valid clear: after reset, or freed by the CPU) matches

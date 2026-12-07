@@ -466,7 +466,8 @@ module tb
     route(6, 32'h0A04_0000, 32'hFFFF_0000, HALFKEY_E, 1'b1, DPE_ADDR_ETH_2);  // 10.4/16
     route(7, 32'h0A05_0000, 32'hFFFF_0000, RACE_E, 1'b1, DPE_ADDR_ETH_2);  // 10.5/16
     route(8, 32'h0A06_0000, 32'hFFFF_0000, 0, 1'b1, DPE_ADDR_ETH_2);  // 10.6/16: entry 0
-    for (int e = 9; e < 64; e++) route(e, {24'hAC1F_FF, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
+    // 198.18.0.e/32 (RFC 2544 test range): inside no route before them (#118)
+    for (int e = 9; e < 64; e++) route(e, {24'hC612_00, 8'(e)}, '1, 0, 1'b0, DPE_ADDR_CPU);
     // the next hops' MACs (sys_check.py: NBRS); set 10 (#94) holds 172.16.0.42
     // (way 0) and 172.16.0.10 (way 1), 172.16.0.74 (set 10 too) has none,
     // nor has 192.168.1.98 (this device)

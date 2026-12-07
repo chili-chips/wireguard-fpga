@@ -843,7 +843,7 @@ static void test(void) {
     const char *routes[3][7] = {
         {"0", "10.0.0.0", "255.255.255.0", "1", "1", "1", "0.0.0.0"},       // the peer's network: tunnel, eth1
         {"1", "192.168.152.0", "255.255.255.0", "0", "0", "2", "0.0.0.0"},  // the LAN: plain, eth2
-        {"2", "0.0.0.0", "0.0.0.0", "0", "0", "0", "0.0.0.0"}};             // the rest: the CPU
+        {"63", "0.0.0.0", "0.0.0.0", "0", "0", "0", "0.0.0.0"}};            // the rest: the CPU, last (#118)
     // and Valid: Enter keeps 1 (a free entry is taken)
     for (int r = 0; r < 3; r++) {
         cli("config routes");
@@ -890,7 +890,7 @@ static void test(void) {
         bool rt_ok = hal.cfg_nrt == 3;
         for (int i = 0; i < hal.cfg_nrt && rt_ok; i++) {
             const cfg_route_t &r = hal.cfg_rt[i];
-            rt_ok = hal.cfg_rt_r[i] == i && r.valid == 1 && r.gw == 0 &&
+            rt_ok = hal.cfg_rt_r[i] == (i == 2 ? 63 : i) && r.valid == 1 && r.gw == 0 &&
                     (i == 0 ? r.ip == 0x0A000000u && r.encrypt == 1 && r.peer == 1 && r.dst == 1
                      : i == 1 ? r.ip == 0xC0A89800u && r.encrypt == 0 && r.dst == 2
                               : r.ip == 0 && r.mask == 0 && r.encrypt == 0 && r.dst == 0);
@@ -926,12 +926,12 @@ static void test(void) {
           "eth2: no answer; a ping of eth2's address: answered from it and eth2's MAC",
           LAN_IP[3] % NET_NBR_SETS, lw);
     // ---- 2d: only a default route through a gateway (#82 review): the LAN
-    // host pings eth3's address, which only route 2, 0.0.0.0/0 via the LAN
+    // host pings eth3's address, which only route 63, 0.0.0.0/0 via the LAN
     // host (a known neighbor) out of eth2, covers. It is ours: to the CPU,
     // answered, not routed back out to the gateway ----
     const char *dflt[2][8] = {
-        {"2", "0.0.0.0", "0.0.0.0", "0", "0", "2", "192.168.152.1", ""},  // via the LAN host
-        {"2", "0.0.0.0", "0.0.0.0", "0", "0", "0", "0.0.0.0", ""}};       // the CPU again
+        {"63", "0.0.0.0", "0.0.0.0", "0", "0", "2", "192.168.152.1", ""},  // via the LAN host
+        {"63", "0.0.0.0", "0.0.0.0", "0", "0", "0", "0.0.0.0", ""}};       // the CPU again
     bool rt_ok = true;
     cli("config routes");
     for (const char *l : dflt[0]) a = cli(l);
@@ -1577,6 +1577,40 @@ static void test(void) {
               has(g0, "Routing table entry updated.") && !has(sr0, "(20)"),
               "config routes: a gateway out of eth4, which has no address, refused (not in show "
               "routes); out of eth2 taken; freed again");
+    }
+
+    // ---- 2o: the first match must be the longest prefix (#118): config
+    // routes refuses a route inside route 0 (10.0.0.0/24) after it, the LAN
+    // route's prefix again, and 10.0.0.0/8 before a /16 inside it (route 30,
+    // taken for this); then route 30 freed with 10.0.0.0/8 typed in: freeing
+    // is always allowed ----
+    {
+        const char *in0[] = {"20", "10.0.0.128", "255.255.255.128", "0", "0", "2", "0.0.0.0", ""};
+        const char *dup[] = {"20", "192.168.152.0", "255.255.255.0", "0", "0", "2", "0.0.0.0", ""};
+        const char *r30[] = {"30", "10.30.0.0", "255.255.0.0", "0", "0", "2", "0.0.0.0", ""};
+        const char *r8[]  = {"20", "10.0.0.0", "255.0.0.0", "0", "0", "2", "0.0.0.0", ""};
+        const char *f30[] = {"30", "10.0.0.0", "255.0.0.0", "", "", "", "", "0"};
+        std::string o1, o2, o3, o4, o5;
+        cli("config routes");
+        for (const char *l : in0) o1 = cli(l);
+        cli("config routes");
+        for (const char *l : dup) o2 = cli(l);
+        cli("config routes");
+        for (const char *l : r30) o3 = cli(l);
+        cli("config routes");
+        for (const char *l : r8) o4 = cli(l);
+        cli("config routes");
+        for (const char *l : f30) o5 = cli(l);
+        std::string sr = cli("show routes");
+        check("2o-order", has(o1, "not updated: entry 0 (10.0.0.0/24) comes first") &&
+              has(o1, "No entry is in order") && has(o2, "not updated: entry 1 has the same") &&
+              has(o3, "Routing table entry updated.") &&
+              has(o4, "not updated: entry 30 (10.30.0.0/16) comes after") &&
+              has(o4, "In order: entry 31 to 62 ") && has(o5, "Routing table entry updated.") &&
+              !has(sr, "(20)") && !has(sr, "(30)"),
+              "config routes refuses 10.0.0.128/25 after route 0 (10.0.0.0/24), the LAN route's "
+              "prefix again, 10.0.0.0/8 before route 30 (10.30.0.0/16: entries 31 to 62 named); "
+              "route 30 freed with that /8 typed in");
     }
 }
 
