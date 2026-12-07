@@ -80,7 +80,16 @@ PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 
 GEN=$BLD/pypeline_build/soc  # the core the DPE uses, gzip'd
 CORES="chacha20poly1305_encrypt_decrypt_shared"
 TOPS=${EQY_TOPS:-top $BLOCK_TOPS}
+# the work directory goes when the run passes; when the run fails or is
+# stopped, it stays and its path is printed
+EQY_PASSED=0
+eqy_leave() {
+  if [ $EQY_PASSED = 1 ]; then rm -rf "$W"
+  else echo "run-eqy: work directory kept: $W"; fi
+}
 W=$(mktemp -d); cd "$W"
+trap eqy_leave EXIT
+trap 'echo; echo "run-eqy: stopped"; exit 130' INT TERM
 
 "$PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv $PRIMS >/dev/null
 for c in $CORES; do "$PYTHON" "$HERE/gen_core_bb.py" "$GEN/$c.v.gz" $c >> bb.sv; done
@@ -117,12 +126,12 @@ prove() {  # the EQY run of one top ($TOP), in its own directory
   grep -E "using strategy 'sat': timeout|using strategy 'sby'" eqy.log |
     sed "s/^EQY *[0-9:]* \[[^]]*\] run: /  /" | tail -16
   grep -E "Failed to prove|Warning: Failed|ERROR|DONE \(" eqy.log | sed 's/^EQY *[0-9:]* //' | tail -8
-  echo "log: $PWD/eqy.log"
   if [ $rc -eq 124 ] || [ $rc -eq 137 ]; then  # timeout, or its kill -k 30
     res="FAILED (EQY_TIMEOUT=$TOP_TIMEOUT s)"
   elif [ $rc -ne 0 ] || ! grep -q 'DONE (PASS' eqy.log; then
     res=FAILED
   fi
+  [ "$res" = PASS ] || echo "log: $PWD/eqy.log"
   RESULT="$RESULT
   $TOP: $res"
   [ "$res" = PASS ]
@@ -138,6 +147,7 @@ if [ $fail -ne 0 ]; then
   echo "EQY: FAILED"
   exit 1
 fi
+EQY_PASSED=1
 echo "EQY: PASS"
 
 # -----------------------------------------------------------------------------
