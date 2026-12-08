@@ -239,11 +239,15 @@ else:
 
     chacha_func = chacha20.chacha20_if_func
 if wireguard_env.SHARING["poly1305"]:
-    # Expose the shared compute units' MAINs and wires for discovery.
-    import poly1305_compute_shared  # noqa: F401
+    # Expose the shared MAC's (128 bits) or compute units' (256 bits) MAINs
+    # and wires for discovery.
+    if wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 1:
+        import poly1305_mac_shared  # noqa: F401
+    else:
+        import poly1305_compute_shared  # noqa: F401
 
 decrypt_dataflow_core = make_decrypt_dataflow_core(
-    chacha_func, make_poly1305_mac("decrypt", share_compute=wireguard_env.SHARING["poly1305"])
+    chacha_func, make_poly1305_mac("decrypt", shared=wireguard_env.SHARING["poly1305"])
 )
 
 

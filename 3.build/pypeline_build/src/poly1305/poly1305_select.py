@@ -22,18 +22,28 @@ else:
     import poly1305_legacy
 
 
-def make_poly1305_mac(direction, share_compute=False):
-    """Return the selected MAC interface-function definition for one direction."""
+def _is_shared(mac):
+    return getattr(mac, "shared_compute", False) or getattr(mac, "shared_mac", False)
+
+
+def make_poly1305_mac(direction, shared=False):
+    """Return the selected MAC interface-function definition for one direction.
+
+    shared (SHARE poly1305): at 256 bits the MAC's initialization/finalization
+    units are shared; at 128 bits the whole MAC (poly1305_mac_shared).
+    """
     if direction not in ("encrypt", "decrypt"):
         raise ValueError("Invalid Poly1305 direction")
-    if share_compute and IMPLEMENTATION != "pipelined":
+    if shared and IMPLEMENTATION != "pipelined":
         raise ValueError("Legacy Poly1305 has no initialization/finalization units to share")
-    if (direction in _mac_definitions
-            and bool(share_compute) != getattr(_mac_definitions[direction], "shared_compute", False)):
+    if direction in _mac_definitions and bool(shared) != _is_shared(_mac_definitions[direction]):
         raise ValueError("Cannot mix private and shared MACs for one direction in a top")
     if direction not in _mac_definitions:
-        if IMPLEMENTATION == "pipelined":
-            _mac_definitions[direction] = _make_pipelined_mac(direction, share_compute=share_compute)
+        if IMPLEMENTATION == "pipelined" and shared and wireguard_env.POLY1305_BLOCKS_PER_CYCLE == 1:
+            import poly1305_mac_shared
+            _mac_definitions[direction] = poly1305_mac_shared.ADAPTERS[direction]
+        elif IMPLEMENTATION == "pipelined":
+            _mac_definitions[direction] = _make_pipelined_mac(direction, share_compute=shared)
         else:
             _mac_definitions[direction] = poly1305_legacy.poly1305_mac_if_func
     return _mac_definitions[direction]

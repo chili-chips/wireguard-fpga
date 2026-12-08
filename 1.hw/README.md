@@ -300,7 +300,7 @@ We use [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.
   - fCAPZ: no switch, as nothing selects the ELA today ([On-Chip Debug](#on-chip-debug-fpgacapzero)).
 - **CPU options:** `TOP_CPU_USE_HW_MUL`, `TOP_CPU_STORE_WAITS_RDY`, `TOP_CPU_EN_COUNTERS`, `TOP_CPU_WAIT4REGS` (eduBOS5's; `soc_cpu.PICORV32.sv` maps them; a 3-stage pipeline is an error there). `TOP_CPU_WAIT4REGS` is 0, the 2-stage pipeline; 1 selects the 3-stage one.
 - **Peripherals:** the UART's timeout and RX FIFO, the flash's SCK.
-- **Crypto core profile:** what the netlist in `top.filelist` was built with (128 bits, 80 MHz, 8 queued tags; the verify FIFO is `dpe_pkg`'s `DPE_VERIFY_BEATS`). Checked at elaboration (the instance's name and clock port, `top`'s width and clock check), by run-lint's tags phase (`check-core-profile.py` reads the netlist's module names, which carry its build arguments, also streaming or not) and in simulation (the decryptor checks the core's verdict pattern against `STREAM`).
+- **Crypto core profile:** what the netlist in `top.filelist` was built with (128 bits, 80 MHz, 8 queued tags, one Poly1305 MAC for both directions: `CORE_SHARE_POLY1305`, 64 DSP48E1s fewer, mixed traffic slower: 100 B 15.8 to 18.6 clocks a packet, 97% of its budget; the verify FIFO is `dpe_pkg`'s `DPE_VERIFY_BEATS`). Checked at elaboration (the instance's name and clock port, `top`'s width and clock check), by run-lint's tags phase (`check-core-profile.py` reads the netlist's module names, which carry its build arguments, also streaming or not, shared MAC or not) and in simulation (the decryptor checks the core's verdict pattern against `STREAM`).
 
 ### RTL coding rules
 

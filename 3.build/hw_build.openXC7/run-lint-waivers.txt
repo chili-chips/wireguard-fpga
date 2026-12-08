@@ -57,6 +57,10 @@ verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[
 verilator ^%Warning-MULTIDRIVEN: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Variable written to in always_(comb|ff) also written by other process .*: '(field_combo|field_storage)'$
 verilator ^%Warning-GENUNNAMED: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Unnamed generate block 'genblk[0-9]+'
 verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_addr'
+# top_pkg's CORE_SHARE_POLY1305: the core has the same ports with one MAC or
+# two, so no RTL can use it; check-core-profile.py (tags phase) checks it
+# against the netlist's module names
+verilator ^%Warning-UNUSEDPARAM: 1\.hw/top_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: 'CORE_SHARE_POLY1305'$
 verilator ^%Warning-UNUSEDPARAM: bld/csr_build/generated-files/csr_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: '(CSR_DATA_WIDTH|CSR_SIZE)'$
 # - the cryptokey table ends at the top of the 14-bit CSR address space
 #   (0x2000 + 0x1fff, entries padded to 32 words): its "addr <= end" decode
@@ -129,8 +133,11 @@ reset '[^']*\.stripping_func_[^']*\.auth_tag_axis128_early_tlast_[^']*_if_o_axis
 reset '[^']*\.verify_decrypt_poly1305_verify_decrypt_[^']*_if_(auth|calc)_tag_reg_[^']*'
 reset '[^']*\.append_func_[^']*\.auth_tag_in_if\[stream\]\[data\]'
 #   the MAC's tag queue (tags, #119), read only while it holds a tag
-#   (tag_count, reset): its read multiplexer, and the compare of the two tags
+#   (tag_count, reset): its read multiplexer, its slots in the MAC both
+#   directions share (a queue per port, written per port), and the compare
+#   of the two tags
 reset '[^']*_poly1305_mac_pipelined_py_l[0-9]+_c[0-9]+_ec[0-9]+\.mux_uint128_t_var_ref_internal_[0-9]+\.:[0-9]+\.read_pipe'
+reset '[^']*\.for_p_iter_[0-9]+_var_ref_assign_uint128_t_[0-9]+_uint128_t_[0-9]+_var_[0-9a-f]+_poly1305_mac_pipelined_py_l[0-9]+_c[0-9]+_ec[0-9]+\.ref_toks_[0-9]+'
 reset '[^']*\.verify_decrypt_poly1305_verify_decrypt_[^']*\.bin_op_eq_verify_decrypt_[^']*\.read_pipe'
 #   Poly1305: the 133-bit sum, whose carry selects the reduced result
 reset '[^']*\.poly1305_mac_pipelined_body_pipeline_[^']*\.uint133_mod_prime_[^']*'

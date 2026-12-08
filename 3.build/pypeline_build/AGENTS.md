@@ -448,6 +448,23 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   | The tag queue and comparator | 142 → 205 (86 as RAM) | 392 → 269 | 0 | 0 |
   | The core, in the SoC | 26,342 → 26,393 | 13,927 → 13,622 | 18 + 5 | 164 |
   | The SoC | 50,212 (37%) → 50,314 (37%) | 33,866 → 33,742 | 78 + 7 | 165 |
+
+  Rebuilt 2026-12-08 with **one Poly1305 MAC for both directions**
+  ([one MAC](src/poly1305/poly1305_design.md#one-mac-for-both-directions):
+  `--shared` at 128 bits now shares the MAC too; `top_pkg`
+  `CORE_SHARE_POLY1305`; the shared core and its `.stream` variant, PipelineC
+  `8a7be595`, synthesis 6 min each; the standalone netlists are one direction
+  and unchanged). A direction alone is as before; mixed traffic shares the
+  MAC's clocks: 20 B 7.9 → 9.1 clocks a packet, 100 B 15.8 → 18.6, 1420 B
+  98.2 → 100.6 ([Throughput in the SoC](README.md#throughput-in-the-soc)).
+  The routed SoC (Vivado 2026.2, the same main before and after), every
+  constraint met, 80 MHz clock +0.300 → +0.529 ns:
+
+  | | LUT | FF | RAMB36 + RAMB18 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | The MAC(s) | 5,007 + 4,108 → 7,614 | 2,306 + 2,305 → 3,674 | 0 | 128 → 64 |
+  | The core, in the SoC | 26,355 → 25,382 | 13,622 → 12,681 | 18 + 5 | 164 → 100 |
+  | The SoC | 50,281 (38%) → 49,309 (37%) | 33,760 → 32,819 | 78 + 7 | 165 → 101 |
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then

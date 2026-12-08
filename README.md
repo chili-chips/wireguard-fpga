@@ -271,13 +271,17 @@ The Data Plane Engine against 4 x 1GbE, measured in simulation (`dpe_switch` per
 | Case | Clocks per packet | Budget | Load |
 |---|---:|---:|---:|
 | encrypt / decrypt 20 B (64 B frames) | 10.3 / 10.1 | 13.4 | 77% / 75% |
-| mixed 20 B | 7.9 | 13.4 | 59% |
+| mixed 20 B | 9.1 | 13.4 | 68% |
 | encrypt / decrypt 100 B | 18.6 / 18.8 | 19.2 or more | 98% at most |
-| mixed 100 B | 15.8 | 19.2 or more | 82% at most |
+| mixed 100 B | 18.6 | 19.2 or more | 97% at most |
 | encrypt / decrypt 1420 B | 100.8 / 100.9 | 243 | 41% |
-| mixed 1420 B | 98.2 | 243 | 40% |
+| mixed 1420 B | 100.6 | 243 | 41% |
 
-So the engine keeps up with wire speed in every measured case, small packets and mixed traffic included. The 100 B budget takes a bare 100 B frame; WireGuard framing makes it larger, so the real load is lower. Caveats:
+So the engine keeps up with wire speed in every measured case, small packets and mixed traffic included. The 100 B budget takes a bare 100 B frame; WireGuard framing makes it larger, so the real load is lower.
+
+**One Poly1305 MAC for both directions** (`1.hw/top_pkg.sv` `CORE_SHARE_POLY1305`, on): it saves 64 DSP48E1s (routed SoC 165 to 101) and about 1k LUTs. A direction alone runs as with a MAC of its own; mixed traffic shares the MAC's clocks: 20 B 7.9 to 9.1 clocks a packet, 100 B 15.8 to 18.6 (little margin left), 1420 B 98.2 to 100.6.
+
+Caveats:
 
 - **Simulation only:** to be confirmed on the board.
 - **Tunnel overhead:** encryption adds about 60 B a packet, so a WAN port cannot carry a LAN port's full rate of small packets. That is the protocol's cost, not the engine's.
@@ -291,13 +295,13 @@ So the engine keeps up with wire speed in every measured case, small packets and
 | decrypt 100 B | 109 / 57 | 18.8 / 18.8 |
 | decrypt 20 B | 84 / 82 | 10.1 / 10.3 |
 | encrypt, any size | unchanged | unchanged |
-| mixed 1420 B | | 98.2 / 98.2 |
-| mixed 100 B | | 15.8 / 25.8 |
-| mixed 20 B | | 7.9 / 10.3 |
+| mixed 1420 B | | 100.6 / 100.6 |
+| mixed 100 B | | 18.6 / 26.5 |
+| mixed 20 B | | 9.1 / 10.9 |
 
 Decrypt alone reaches its port sooner; mixed traffic gets slower, because the decryptor holds its output from a frame's first beat until its tag is checked, and the frames passing it wait. Mixed 100 B then goes over the budget above, so the switch stays off.
 
-How the core got there (packet overlap, the MAC's Finish overlap, the encryptor's frame FIFO, the decrypt tag queue): [3.build/pypeline_build/README.md](3.build/pypeline_build/README.md), and issues [#40](https://github.com/chili-chips/wireguard-fpga/issues/40) and [#119](https://github.com/chili-chips/wireguard-fpga/issues/119).
+How the core got there (packet overlap, the MAC's Finish overlap, the encryptor's frame FIFO, the decrypt tag queue, the shared MAC): [3.build/pypeline_build/README.md](3.build/pypeline_build/README.md), and issues [#40](https://github.com/chili-chips/wireguard-fpga/issues/40) and [#119](https://github.com/chili-chips/wireguard-fpga/issues/119).
 
 ---
 # Project Execution Plan / Tracking

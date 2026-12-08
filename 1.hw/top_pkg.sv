@@ -44,9 +44,9 @@ package top_pkg;
   //    - mixed traffic gets slower: the decryptor holds its output from a
   //      frame's first beat until its tag is checked, so frames that pass
   //      it (the encrypt direction) wait longer. Encrypt and decrypt
-  //      alternating: 20 B 7.9 -> 10.3 clocks a packet, 100 B 15.8 -> 25.8
+  //      alternating: 20 B 9.1 -> 10.9 clocks a packet, 100 B 18.6 -> 26.5
   //      (over the 4 x 1GbE budget of about 19 clocks for 100 B frames),
-  //      1420 B 98.2 unchanged;
+  //      1420 B 100.6 unchanged;
   //    - plaintext of a forged or corrupted packet travels the FPGA's data
   //      path before the tag check (not only the core's FIFO). Every exit
   //      drops it today, but an exit that streams (a cut-through MAC FIFO,
@@ -110,16 +110,19 @@ package top_pkg;
 
   //--------------------------------------------------------------------------
   // 4. Crypto core profile: what 3.build/pypeline_build built the netlist in
-  //    top.filelist with: build.py --shared --soc, and --decrypt-stream when
-  //    TOP_STREAM_DECRYPT is set. Checked:
+  //    top.filelist with: build.py --shared --soc (ChaCha20 and the Poly1305
+  //    MAC shared), and --decrypt-stream when TOP_STREAM_DECRYPT is set.
+  //    Checked:
   //    - dpe_switch instantiates chacha20poly1305_encrypt_decrypt_shared with
   //      its clock port clk_80p0: a netlist of one direction or of another
-  //      clock fails elaboration;
+  //      clock fails elaboration (a MAC per direction or one shared: the
+  //      same top and ports);
   //    - top checks CORE_DATA_W, CORE_MHZ, CORE_TAG_QUEUE against the design;
   //    - run-lint's tags phase (check-core-profile.py) reads the netlist's
   //      module names, which carry its build arguments: verify and tag FIFO
-  //      depths, wait_to_verify or stream_to_verify, against these,
-  //      DPE_VERIFY_BEATS and TOP_STREAM_DECRYPT;
+  //      depths, wait_to_verify or stream_to_verify, the shared MAC or one
+  //      per direction, against these, DPE_VERIFY_BEATS and
+  //      TOP_STREAM_DECRYPT;
   //    - the decryptor checks the core's verdict pattern in simulation.
   //    The verify FIFO's depth is dpe_pkg's DPE_VERIFY_BEATS (the decryptor
   //    bounds DPE_OVERLAP by it), checked against the netlist too.
@@ -127,6 +130,19 @@ package top_pkg;
   localparam int CORE_DATA_W             = 128;   // build.py --soc: the DPE beat (DPE_DATA_W)
   localparam int CORE_MHZ                = 80;    // --soc: the system clock (soc_pkg PERIOD_PS)
   localparam int CORE_TAG_QUEUE          = 8;     // received tags queued (tag_fifo_depth)
+  // One Poly1305 MAC for both directions (build.py --shared at 128 bits:
+  // the netlist's poly1305_mac_shared), or one per direction (0: build.py
+  // --share-chacha20, poly1305_mac_pipelined). The same ports either way.
+  // 1 (default): one body pipeline, the directions take its clocks in turn.
+  //    Pros: 64 DSP48E1 fewer; routed SoC (Vivado 2026.2) 165 -> 101 DSP,
+  //    50,281 -> 49,309 LUT, 33,760 -> 32,819 FF; 80 MHz slack +0.300 ->
+  //    +0.529 ns. A direction alone is as fast as with a MAC of its own.
+  //    Cons: encrypt and decrypt at once share the MAC's operations (a
+  //    clock per block, 11 per packet for Start and Finish): mixed traffic
+  //    (dpe_switch perf bench) 20 B 7.9 -> 9.1 clocks a packet, 100 B
+  //    15.8 -> 18.6 (4 x 1GbE budget about 19.2: little margin left),
+  //    1420 B 98.2 -> 100.6.
+  localparam bit CORE_SHARE_POLY1305     = 1'b1;
 endpackage : top_pkg
 
 // -----------------------------------------------------------------------------

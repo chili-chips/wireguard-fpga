@@ -87,13 +87,14 @@ def selected_blocks_per_cycle(value=None, implementation="pipelined"):
 
 
 def selected_sharing(chacha20=True, poly1305=True, *, implementation=None, data_bitwidth=None):
-    """The shared-resource set: {"chacha20": bool, "poly1305": bool}."""
+    """The shared-resource set: {"chacha20": bool, "poly1305": bool}.
+
+    Poly1305 sharing shares the initialization/finalization compute units at
+    256 bits, and the whole MAC at 128 bits.
+    """
     result = {"chacha20": bool(chacha20), "poly1305": bool(poly1305)}
     if result["poly1305"] and selected_implementation(implementation) == "legacy":
         raise ValueError("Legacy has no initialization/finalization compute units to share; use --share-chacha20 --poly1305 legacy")
-    if result["poly1305"] and selected_data_bitwidth(data_bitwidth) == 128:
-        raise ValueError("The 128-bit Poly1305 has no initialization/finalization compute units to share; "
-                         "use --share-chacha20")
     return result
 
 
@@ -124,7 +125,11 @@ def default_target_mhz(implementation=None, sharing=None, *, data_bitwidth=None,
         return DEFAULT_TARGET_MHZ
     if sharing is None:
         sharing = selected_sharing(implementation=implementation)
-    return SHARED_TARGET_MHZ if sharing["chacha20"] and sharing["poly1305"] else BASE_TARGET_MHZ
+    # The fallback for both shared is the 256-bit compute units'; a 128-bit
+    # MAC shared whole keeps the base one (--soc sets 80 MHz)
+    wide = selected_data_bitwidth(data_bitwidth, implementation) == DEFAULT_DATA_BITWIDTH
+    return (SHARED_TARGET_MHZ if wide and sharing["chacha20"] and sharing["poly1305"]
+            else BASE_TARGET_MHZ)
 
 
 def selected_target(value):
@@ -251,7 +256,8 @@ def add_sharing_arguments(parser):
     parser.add_argument("--share-chacha20", action="store_true",
                         help="Share ChaCha20 (alone unless --share-poly1305 is also supplied)")
     parser.add_argument("--share-poly1305", action="store_true",
-                        help="Share Poly1305 initialization/finalization compute (256-bit pipelined MAC only)")
+                        help="Share Poly1305: the whole MAC at 128 bits, the initialization/finalization "
+                             "compute at 256 bits (pipelined MAC only)")
     parser.add_argument("--share-none", action="store_true",
                         help="Combined design with private ChaCha20 and Poly1305 for each direction")
 
@@ -273,11 +279,8 @@ def sharing_from_args(args, *, standalone=False):
         return selected_sharing(args.share_chacha20, args.share_poly1305,
                                 implementation=args.poly1305, data_bitwidth=args.data_bitwidth)
     if shared:
-        # Everything the width can share: at 128 bits, ChaCha20 only.
-        narrow = (selected_implementation(args.poly1305) == "pipelined"
-                  and selected_data_bitwidth(args.data_bitwidth) == 128)
-        return selected_sharing(poly1305=not narrow, implementation=args.poly1305,
-                                data_bitwidth=args.data_bitwidth)
+        # Everything: ChaCha20, and the MAC (128 bits) or its compute units (256 bits).
+        return selected_sharing(implementation=args.poly1305, data_bitwidth=args.data_bitwidth)
     return resolve_sharing("shared", args.poly1305, "auto", getattr(args, "poly1305_compute", None))
 
 

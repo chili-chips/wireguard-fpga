@@ -13,9 +13,10 @@ datapath**, one shared ChaCha20 pipeline, and a private pipelined Poly1305 MAC
 per direction. Poly1305 processes two 16-byte blocks per beat using
 [paired, interleaved accumulators](src/poly1305/poly1305_design.md#breaking-the-serial-chain), and experimental Pypeline HDL
 [AUTO_FSM based initialization/finalization state machines](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp).
-The SoC uses the 128-bit profile (`--soc`): one block per beat, one
+The SoC uses the 128-bit profile (`--soc --shared`): one block per beat, one
 [hand-made pipeline](src/poly1305/poly1305_design.md#128-bit-controller-and-feedback)
-per direction for the whole MAC, and half of ChaCha20's rounds, which each block
+for the whole MAC, which [both directions share](src/poly1305/poly1305_design.md#one-mac-for-both-directions),
+and half of ChaCha20's rounds, which each block
 goes through [twice](src/chacha20/chacha20_design.md#two-passes-128-bits),
 with the adds at its register stages in DSP48E1s
 ([adds in DSP48E1s](src/chacha20/chacha20_design.md#adds-in-dsp48e1s)).
@@ -312,7 +313,7 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | Option | PypelineC parameter | Values and default |
 | --- | --- | --- |
 | No design flag; `--enc`, `--dec` (`build.py` only) | `DESIGN` | `shared` (default combined top), `encrypt`, `decrypt`. Standalone directions cannot take sharing flags. |
-| `--shared`, `--share-chacha20`, `--share-poly1305`, `--share-none` | `SHARE` | `auto` (default: ChaCha20 only), `both`, `chacha20`, `poly1305`, `none`. `--shared` explicitly shares both resources; the two resource flags together do the same. At 128 bits the pipelined MACs have nothing to share: `--shared` shares ChaCha20, and `--share-poly1305` is an error. An explicit selection replaces the default set. `--share-none` excludes other sharing flags. |
+| `--shared`, `--share-chacha20`, `--share-poly1305`, `--share-none` | `SHARE` | `auto` (default: ChaCha20 only), `both`, `chacha20`, `poly1305`, `none`. `--shared` explicitly shares both resources; the two resource flags together do the same. Poly1305 sharing shares the initialization/finalization units at 256 bits, and the [whole MAC](src/poly1305/poly1305_design.md#one-mac-for-both-directions) at 128 bits (the SoC's `--shared --soc`). An explicit selection replaces the default set. `--share-none` excludes other sharing flags. |
 | `--poly1305` | `POLY1305_IMPL` | `pipelined` (default), `legacy`. Legacy requires 128 bits and inferred multiplication, defaults to ChaCha20 sharing, and cannot share Poly1305. |
 | `--data-bitwidth` | `DATA_BITWIDTH` | `256` (default), `128`; selects packet data and byte-enable widths. Legacy defaults to `128`. |
 | `--poly1305-mult` | `POLY1305_MULT_IMPL` | 256 bits only: `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. The 128-bit MAC always uses its [tiled DSP product](src/poly1305/poly1305_design.md#feedback-stages). |
@@ -661,28 +662,30 @@ AAD with each packet's first beat
 overlap in it: the DPE's encryptor and decryptor keep up to 8 each in the core
 (their `OVERLAP`, `DPE_OVERLAP` in `dpe_pkg`), the next one fed while the last
 waits for its tag. The MAC interleaves the Starts and Finishes of up to four
-packets ([#119](https://github.com/chili-chips/wireguard-fpga/issues/119)).
+packets of each direction ([#119](https://github.com/chili-chips/wireguard-fpga/issues/119));
+both directions share it ([one MAC](src/poly1305/poly1305_design.md#one-mac-for-both-directions)).
 The encryptor sends a frame only once its tag is in (a frame buffer), so a
 frame that passes it never waits for a tag.
 
-Measured 2026-12-07 on the real `dpe_switch` (shared `--soc` core with the
+Measured 2026-12-07 and 2026-12-08 (One MAC for both directions) on the real
+`dpe_switch` (shared `--soc` core with the
 [whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop) and
 ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
 output always ready, every output byte-exact. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
 CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
-| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | 8-tag queue, shorter decrypt feed | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Encrypt, 1420 B | 170 | 101 | 101 | 100.8 | 100.8 | 9.02 | 33 MHz |
-| Decrypt, 1420 B | 269 | 101 | 101 | 100.9 | 100.9 | 9.01 | 33 MHz |
-| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 99.6 (183.5) | 98.2 (183.5) | 9.25 | 32 MHz |
-| Encrypt, 100 B | | 28.5 | 18.7 | 18.6 | 18.6 | 3.44 | 47 MHz |
-| Decrypt, 100 B | | 28.4 | 18.8 | 18.8 | 18.8 | 3.40 | 47 MHz |
-| Encrypt and decrypt alternating, 100 B | | | 18.2 | 16.1 (59.5) | 15.8 (59.5) | 4.05 | 40 MHz |
-| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 10.3 | 10.3 | 1.24 | 61 MHz |
-| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 12.3 | 10.1 | 1.27 | 60 MHz |
-| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | 8.4 (41.0) | 7.9 (41.0) | 1.62 | 47 MHz |
+| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | 8-tag queue, shorter decrypt feed | One MAC for both directions | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Encrypt, 1420 B | 170 | 101 | 101 | 100.8 | 100.8 | 100.8 | 9.02 | 33 MHz |
+| Decrypt, 1420 B | 269 | 101 | 101 | 100.9 | 100.9 | 100.9 | 9.01 | 33 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 99.6 (183.5) | 98.2 (183.5) | 100.6 (186.0) | 9.03 | 33 MHz |
+| Encrypt, 100 B | | 28.5 | 18.7 | 18.6 | 18.6 | 18.6 | 3.44 | 47 MHz |
+| Decrypt, 100 B | | 28.4 | 18.8 | 18.8 | 18.8 | 18.8 | 3.40 | 47 MHz |
+| Encrypt and decrypt alternating, 100 B | | | 18.2 | 16.1 (59.5) | 15.8 (59.5) | 18.6 (60.5) | 3.44 | 47 MHz |
+| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 10.3 | 10.3 | 10.3 | 1.24 | 61 MHz |
+| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 12.3 | 10.1 | 10.1 | 1.27 | 60 MHz |
+| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | 8.4 (41.0) | 7.9 (41.0) | 9.1 (41.5) | 1.41 | 54 MHz |
 
 Measured with the parameter FIFOs as block RAM (2026-12-06, before the LUTRAM
 FIFOs, which took 2 clocks off at 1420 B): `OVERLAP` 3 gives the same as 4; 2
@@ -728,14 +731,17 @@ Where the clocks go:
   frame buffer (two packets of the most ciphertext, 256 beats) and starts a
   frame only once its tag is in, so a decrypted frame that passes it waits
   at most for one frame going out, never for a tag still in the MAC (it
-  waited up to 30 clocks for one before). 1420 B alternating: 98.2 clocks a
-  frame (130.3 before), 100 B 15.8 (18.2), 20 B 7.9 (15.3): each direction
-  at its own rate. Both then take about as long, so mixed frames leave in
-  the order they came; `make perf CASE=bye20` (plain frames passing encrypt
+  waited up to 30 clocks for one before). With a MAC per direction, 1420 B
+  alternating took 98.2 clocks a frame (130.3 before), 100 B 15.8 (18.2),
+  20 B 7.9 (15.3): each direction at its own rate. With one MAC for both
+  (2026-12-08), the MAC binds again, as for one direction: a frame of either
+  direction takes its blocks and 11 operations (7 for a short one) of the
+  one pipeline, 100.6, 18.6 and 9.1 clocks a frame. Both directions take
+  about as long, so mixed frames leave in the order they came; `make perf CASE=bye20` (plain frames passing encrypt
   packets) checks that the encryptor still lets frames pass. With
   `PASS_AHEAD=0` a bypass frame waits until the packets in the core are
-  out, so frames leave in the order they came: 183.5 and 41, as one at a
-  time; the encryptor then has no frame buffer and starts a frame with its
+  out, so frames leave in the order they came: 183.5 and 41 (186.0 and 41.5
+  with one MAC), as one at a time; the encryptor then has no frame buffer and starts a frame with its
   first ciphertext beat.
 - **Counters:** the encryptor writes `send_cnt + 1` back when a packet starts,
   so the CSR's `send_cnt` counts packets started, and a frame dropped later

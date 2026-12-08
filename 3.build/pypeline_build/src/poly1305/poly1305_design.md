@@ -280,6 +280,7 @@ per-packet setup and finalization are not in this chart; they are in
 | Pairs (`d = c0·r + c1`, default 256-bit) | One block per lane step: two blocks per clock, the full 256-bit beat. | The coefficient pipeline's extra multiplier, and the final `r` (or odd-tail) step in finalization. |
 | Inferred feedback multiplier (`inferred_body`, 256-bit) | A deep feedback pipeline, which would need more lanes. | A wider single product on the feedback path; Karatsuba stays elsewhere ([multipliers](#multipliers-and-arithmetic-bounds)). |
 | One pipeline for everything (128-bit) | The setup and finalization units, with their multipliers. | 11 of the body's clocks per packet ([schedules](#start-and-finish-on-the-body-pipeline)). |
+| One MAC for both directions (128-bit SoC build) | The second body pipeline: 64 DSP48E1 tiles and its fabric ([sharing](#one-mac-for-both-directions)). | Both directions' operations on one pipeline: a clock per operation of either. |
 | Tiled carry-save feedback (128-bit, [#67](https://github.com/chili-chips/wireguard-fpga/issues/67)) | A routed stage holding a whole inferred product or a whole reduction. | 64 DSP48E1 tiles with their own registers, summed along each diagonal in DSP cascades; carry-save adders in LUTs for the rest; `L = 7` ([feedback stages](#feedback-stages)). |
 | Two packet banks | A wait for the 15-clock drain before the next packet can stream. | A second bank of `r`, `s`, powers and accumulators. |
 | Private setup and finalization units (256-bit) | Arbitration between encrypt and decrypt for each packet's setup and tag ([sharing](#shared-versus-private-compute-units)). | A setup unit and a finalization unit per direction. |
@@ -507,7 +508,8 @@ takes it. The finalization formula is in
 | [poly1305_compute.py](poly1305_compute.py) | The 256-bit MAC's initialization/key precomputation, weighted finalization, payload types, and AUTO_FSM/AUTO_MCP wrappers. |
 | [poly1305_math.py](poly1305_math.py) | Multiplier selection, exact-width arithmetic, and modular reduction. |
 | [poly1305_compute_shared.py](poly1305_compute_shared.py) | Optional shared initialization/finalization compute units and per-direction adapters for 256 bits; supports both compute modes. |
-| [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) | [One-block, 128-bit MAC](#128-bit-controller-and-feedback): the body pipeline, its operand memory, and the operations of every packet. |
+| [poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) | [One-block, 128-bit MAC](#128-bit-controller-and-feedback): the body pipeline, its operand memory, and the operations of every packet; one direction's, or both directions' ports. |
+| [poly1305_mac_shared.py](poly1305_mac_shared.py) | The 128-bit MAC [both directions share](#one-mac-for-both-directions): its MAIN and the per-direction adapters. |
 | [poly1305_legacy.py](poly1305_legacy.py) | Selectable legacy single-accumulator MAC. |
 
 ### Paired coefficients and interleaving
@@ -848,7 +850,8 @@ the same kernel definitions and matched schedules, but own separate hardware.
 ## Shared versus private compute units
 
 At 256 bits, encrypt and decrypt each have private initialization and
-finalization compute units by default. The 128-bit MACs have none to share.
+finalization compute units by default. The 128-bit MAC has none: sharing
+shares the [whole MAC](#one-mac-for-both-directions) there.
 Optional Poly1305 sharing replaces these four compute units with two: one shared
 initialization and one shared finalization. Each direction still owns its body pipelines,
 keys, powers, and accumulator banks.
@@ -1043,6 +1046,33 @@ clock. The tag is valid 29 clocks after the last block.
   pipeline. So a tag that is not taken holds up the next packets' tag
   operations, and then the keys. A context is free again when its tag is in
   the queue.
+
+#### One MAC for both directions
+
+With Poly1305 sharing at 128 bits (`--shared`, the SoC build), encrypt and
+decrypt use one MAC: one body pipeline, one operand memory. The controller of
+[poly1305_mac_pipelined.py](poly1305_mac_pipelined.py) then has two ports
+(`MAC_PORTS`), and [poly1305_mac_shared.py](poly1305_mac_shared.py) holds it
+in a MAIN of its own. Each direction's adapter has a private MAC's interface
+and connects to it over global wires, as the shared ChaCha20 does.
+
+- **Each port has its own packets:** four contexts, its key, block and tag
+  pointers, and its tag queue of two. The memory has 16 words for each of the
+  eight contexts; a context's words are its own, so the ports never wait for
+  each other's results.
+- **One operation per clock, as before:** Starts, then Finishes, then blocks.
+  Within a port, the oldest packet's first; between the ports, the one whose
+  turn it is. The turn passes to the other port after every operation
+  (decrypt first after reset), so two ports streaming blocks alternate. An
+  operation that waits holds its sequence's count, as it does for a Start of
+  the same port.
+- **Neither port can stop the other.** A port's tag operations wait only for
+  its own tag queue, its blocks only for its own data. A port whose tags are
+  not taken stops its own keys, nothing else.
+- **Cost:** a direction alone runs as with a MAC of its own. Both at once
+  share the pipeline's clocks: a packet takes 11 clocks of Start and Finish
+  (7 for at most three blocks) plus a clock per block, whichever direction it
+  is in.
 
 #### Feedback stages
 
