@@ -23,13 +23,16 @@ BUILD            = DEFAULT
 # vproc: VProc is soc_cpu (BUILD=DEFAULT or ISS); rtl: the RTL soc_cpu that
 # 1.hw/top.filelist lists (PicoRV32 or eduBOS5), running 3.build/sw_build
 CPU              = vproc
-# verilator, or janushdl (jhdl, 0.23 or later): it loads the same DPI-C
+# verilator, or janushdl (jhdl, 0.31 or later): it loads the same DPI-C
 # models as a shared library (--sv-lib) and compiles the HDL at each run
 SIM              = verilator
 # janushdl: an if or case on X takes both ways and merges them, and the run
 # ends with a list of those conditions (jhdl 0.23 or later); standard: as the
 # standard has it
 XPROP            = merge
+# janushdl: code IEEE 1800 forbids is an error, also where its meaning is
+# clear (without --strict: a warning, simulated as written)
+JHDL_FLAGS       = --strict
 # the firmware's data plane is up 2.2 ms after reset with an empty flash, 4.3 ms
 # with a typical saved configuration (its booted bit, csr.gpio.led1; the
 # clock's flash work comes after the prompt, in the background), after which
@@ -362,7 +365,7 @@ SIMCMD           = $(SIMEXE) $(if $(filter off,$(SEED)),,+verilator+rand+reset+2
 # SIM=janushdl: the models' shared library, and the jhdl command line
 ifeq ("$(SIM)", "janushdl")
   SIMEXE         = $(VOBJDIR)/libvprocdpi.so
-  SIMCMD         = jhdl --top $(TB_NAME)                      \
+  SIMCMD         = jhdl --top $(TB_NAME) --timescale 1ns/1ns  \
                    $(SIMDEFS)                                 \
                    $(patsubst -I%,+incdir+%,$(SIMINCLPATHS))  \
                    -f $(TOPLOCAL) -f $(abspath $(TBFILELIST)) \
@@ -372,7 +375,7 @@ ifeq ("$(SIM)", "janushdl")
                    -gUART_TICK_CLKS=$(UART_TICK_CLKS)         \
                    -gFLASH_HALF_CLKS=$(FLASH_HALF_CLKS)       \
                    -gWG_E2E=$(WG_E2E)                         \
-                   --xprop $(XPROP)                           \
+                   --xprop $(XPROP) $(JHDL_FLAGS)             \
                    --sv-lib $(SIMEXE) $(USRSIMOPTS)
 else ifneq ("$(SIM)", "verilator")
   $(error SIM must be verilator or janushdl (got "$(SIM)"))
@@ -577,6 +580,7 @@ help:
 	@$(info $(SPC) $(SPC) CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc))
 	@$(info $(SPC) $(SPC) SIM:              verilator or janushdl; janushdl has the run target only (default verilator))
 	@$(info $(SPC) $(SPC) XPROP:            SIM=janushdl: merge (an if or case on X takes both ways, listed at the end) or standard (default merge))
+	@$(info $(SPC) $(SPC) JHDL_FLAGS:       SIM=janushdl: more jhdl options (default --strict: code IEEE 1800 forbids is an error))
 	@$(info $(SPC) $(SPC) TIMEOUTUS:        Test bench timeout period in microseconds (default 50000))
 	@$(info $(SPC) $(SPC) SEED:             random start values of registers without a reset: <n> repeats a run, off starts them at 0 (default another one each run))
 	@$(info $(SPC) $(SPC) DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled))

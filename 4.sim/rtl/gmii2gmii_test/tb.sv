@@ -43,7 +43,7 @@
 
 module tb
    import dpe_pkg::*;
-;
+();
    glbl glbl ();  // the GSR the Xilinx primitive models read
 
    // Constants

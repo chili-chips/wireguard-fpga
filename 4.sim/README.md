@@ -483,6 +483,7 @@ make -f MakefileVProc.mk SIM=janushdl run
 - `VERILATOR` is not defined: the models take their event-simulator branches.
 - `USRSIMOPTS` goes to `jhdl`, e.g. `USRSIMOPTS="--fst wave.fst"` for the waves.
 - `--xprop merge` by default (`XPROP=standard` for the standard's behaviour): an `if` or `case` on X takes both ways, and the run ends with a list of those conditions.
+- `--strict` by default (`JHDL_FLAGS`): code IEEE 1800 forbids is an error, also where its meaning is clear. `--timescale 1ns/1ns`, as Verilator's.
 - Only the `run` target.
 
 Status with JanusHDL 0.21.0 (2026-11-23, default run `BUILD=DEFAULT`): the design elaborates as written, with a warning for `tdp_ram.sv`'s two `always_ff` writers of `mem` (IEEE 1800-2023 9.2.2.4; `--strict` makes it an error). The firmware boots and Node1's frame is sent. It is too slow to end the test: about 1 ms simulated in 20 min, on a loaded machine. Verilator ends the same test with `All frames received: test done` at 3.96 ms, in 107 s with its build. The list of 0.17.0 limits is in [#1](https://github.com/chili-chips/wireguard-fpga/issues/1); all are fixed in 0.21.0.
@@ -745,7 +746,7 @@ The speed comes from VProc's [coroutine patch](#local-changes): before it, every
 | Component | In use | Source |
 |---|---|---|
 | Verilator | 5.055 (devel, `v5.054-550-g7d00ea0d`) | [verilator.org](https://verilator.org) |
-| JanusHDL | 0.30.0 (0.23 or later), optional (`SIM=janushdl`): runs, too slow to end the default test, see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
+| JanusHDL | 0.31.0 (0.31 or later, `--strict`), optional (`SIM=janushdl`): the default test passes (347 s, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
 | VProc **(modified, see below)** | 1.13.4 + 2 (`ae80e5b5`) | [wyvernSemi/vproc](https://github.com/wyvernSemi/vproc) |
 | mem_model | `main` c7b9c62 (1.0.1 + one fix) | [wyvernSemi/mem_model](https://github.com/wyvernSemi/mem_model) |
 | rv32 ISS **(modified, see below)** | 1.3.3 (`774d84fa`) | [wyvernSemi/rv32](https://github.com/wyvernSemi/rv32) |

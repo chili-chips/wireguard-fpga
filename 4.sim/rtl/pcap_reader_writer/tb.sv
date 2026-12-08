@@ -44,7 +44,7 @@
 
 module tb
    import dpe_pkg::*;
-;
+();
    // Inputs
    logic clk;
    logic rst;
