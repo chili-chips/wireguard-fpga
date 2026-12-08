@@ -4,13 +4,13 @@
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # Regression, before a push (about 13.5 min at the default JOBS, 8 here: all of it
-# cosim-e2e, which starts first; about 34 min with JOBS=1): run-sanity.sh, then the other
+# cosim-e2e, which starts first; about 42 min with JOBS=1): run-sanity.sh, then the other
 # block benches, the DPE throughput (perf: clocks per frame, a ceiling),
 # other simulators, and the co-simulation with the VProc CPU, under UART
 # bus stress (#61), across a reboot (#86, #4), with a saved configuration in
-# the flash (#4), a PCAP replay, and the end-to-end
-# WireGuard test. Prints one line per run, logs in logs/regression/; exits 1 if
-# any run fails.
+# the flash (#4), a PCAP replay (the firmware on the ISS and on the host),
+# and the end-to-end WireGuard test. Prints one line per run, logs in
+# logs/regression/; exits 1 if any run fails.
 #
 # REGRESS_RINGS=1 also runs the TRNG bench on its ring-oscillator model
 # (+trng_rings=1, about 30 min more).
@@ -168,8 +168,9 @@ e2e()    { job "$1" $((JOBS * 3 / 8)) do_e2e "$@"; }
 perf()   { job "$1" 1 do_perf "$@"; }
 preload() { job "$1" 1 do_preload "$@"; }
 # a run's seconds (JOBS=8, a fresh copy, 2026-11-30) until a pass times it
-# (.times): so the longest start first on a fresh copy too. Not listed: 30
-declare -A EST=([cosim-e2e]=800 [sanity]=340 [cosim-pcap]=300 [cosim-stress]=220
+# (.times): so the longest start first on a fresh copy too. Not listed: 30.
+# cosim-pcap-host: alone, cold, 2026-12-08
+declare -A EST=([cosim-e2e]=800 [sanity]=340 [cosim-pcap]=300 [cosim-pcap-host]=450 [cosim-stress]=220
   [cosim-vproc]=150 [cosim-reboot]=620 [cosim-preload]=300 [cosim-preload-full]=400 [dpe-switch]=80 [perf-enc]=80 [perf-dec]=70 [perf-mix]=50
   [perf-enc20]=40 [perf-dec20]=40 [perf-mix20]=40 [flash-janushdl]=40 [trng-janushdl]=35 [trng-rings]=2100)
 
@@ -213,6 +214,8 @@ preload cosim-preload-full flash_full.hex "UART_PRELOAD_TEST: PASS" CPU=rtl TRAC
 # a PCAP replayed through the device to two receivers (usercode/VUserMainPcap.cpp,
 # the firmware on the rv32 ISS): routed to each receiver's MAC (#82), every frame in
 cosim cosim-pcap   "PCAP: all frames received" BUILD=ISS UDP_C=VUserMainPcap.cpp
+# the same with the firmware compiled for the host (BUILD=DEFAULT)
+cosim cosim-pcap-host "PCAP: all frames received" BUILD=DEFAULT UDP_C=VUserMainPcap.cpp
 # the firmware on VProc against the real data plane: handshakes, data both
 # ways, replay, the session pool, the timers (scaled), a cookie reply
 e2e   cosim-e2e    CPU=vproc

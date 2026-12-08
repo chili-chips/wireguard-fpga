@@ -35,6 +35,7 @@ SPDX-License-Identifier: BSD-3-Clause
 * [HAL](#hal)
 * [End-to-end WireGuard test](#end-to-end-wireguard-test)
 * [Simulation speed](#simulation-speed)
+  * [Verilator threads](#verilator-threads)
 * [Tool Versions](#tool-versions)
   * [Local changes](#local-changes)
   * [Timescale, delays and the UART](#timescale-delays-and-the-uart)
@@ -277,13 +278,22 @@ Command line configurable variables:
   WAVESESSION:      WaveCrux session to open after make gui (default wave.GMII.wavecrux)
   WAVECRUX:         WaveCrux program (default wavecrux; a Windows .exe works under WSL)
   BUILD:            Select build type from DEFAULT or ISS (default DEFAULT)
+  CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc)
   SIM:              verilator or janushdl; janushdl has the run target only (default verilator)
+  XPROP:            SIM=janushdl: merge (an if or case on X takes both ways, listed at the end) or standard (default merge)
+  JHDL_FLAGS:       SIM=janushdl: more jhdl options (default --strict: code IEEE 1800 forbids is an error)
   TIMEOUTUS:        Test bench timeout period in microseconds (default 50000)
-  SEED:             random start values of registers without a reset or an initial value:
-                    <n> repeats a run, off starts them at 0 (default: another one each run, printed)
+  SEED:             random start values of registers without a reset: <n> repeats a run, off starts them at 0 (default another one each run)
   DISABLE_SIM_CTRL: Disable/enable Verilator simulation control (default disabled)
   ISS_BUS_CREDIT:   BUILD=ISS: 1 for bus credit and no fetch/load wait states (default 1)
   UART_TICK_CLKS:     UART time base in clocks-1; 0 = 80x the hardware speed (a bit in 8.68 clocks), 79 = hardware (default 0)
+  FLASH_HALF_CLKS:    the flash's SCK, clocks per half period; 2 = 20 MHz (the least), 4 = hardware, 10 MHz (default 2)
+  TRACE:            0: no waveform, faster (default 1; 0 with WG_E2E=1)
+  WG_E2E:           1: the end-to-end WireGuard test, usercode/VUserMainWg.cpp (default 0)
+  FLASH_INIT:       the configuration flash's $readmemh image at time 0 (default blank: erased)
+  WG_TIME_SCALE:    WG_E2E=1: the firmware's WireGuard timers this many times faster (default 20000)
+  RUN_DIR:          a folder below this one for the build and the run (default blank: this one)
+  NPROC:            jobs of the generated C++ build (default all the cores)
 ```
 
 By default, without a named target, the simulation executable will be built but not run. With a <tt>run</tt> target, the simulation executable is built and then executed in batch mode. To fire up waveforms after the run, a target of <tt>rungui</tt> or </tt>gui</tt> can be used. A target of <tt>clean</tt> removes all intermediate files of previous compilations.
@@ -464,11 +474,11 @@ The speed-up (#4): the payload read four bytes a CPU access with SCK running on 
 
 ### Sanity and regression
 
-`bash run-sanity.sh` (about 8 min, after every change: the RTL-CPU co-simulation about 5 min, its build most of it) runs the firmware's host tests, `3.build/check-image-secrets.sh` (no key in the firmware image, #4), the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (before a push; about 13.5 min side by side at the default `JOBS`, about 34 min with `JOBS=1`) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than today's 101, 101 and 100, or 20-byte ones more than 10.5, 12.5 and 8.5), simulators, the VProc-CPU co-simulation, the UART bus stress, the [reboot test](#reboot-test-uart_reboot_test) (`cosim-reboot`, about 10 min at `JOBS=4`, beside `cosim-e2e`), the [preload test](#preload-test-uart_preload_test) (`cosim-preload`), the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 3.5 min, the firmware on the ISS) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
+`bash run-sanity.sh` (about 8 min, after every change: the RTL-CPU co-simulation about 5 min, its build most of it) runs the firmware's host tests, `3.build/check-image-secrets.sh` (no key in the firmware image, #4), the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (before a push; about 13.5 min side by side at the default `JOBS`, about 42 min with `JOBS=1`) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than 101, 101 and 99, or 20-byte ones more than 10.5, 10.5 and 8.2), simulators, the VProc-CPU co-simulation, the UART bus stress, the [reboot test](#reboot-test-uart_reboot_test) (`cosim-reboot`, about 10 min at `JOBS=4`, beside `cosim-e2e`), the [preload test](#preload-test-uart_preload_test) (`cosim-preload`), the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 3.5 min, the firmware on the ISS; `cosim-pcap-host`, about 7.5 min, the firmware compiled for the host) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
 
 `run-regression.sh` runs side by side, `JOBS` at a time (`-j N` or `JOBS=N`; default half the cores, at most one run per 3 GB of free memory), the longest first (by the last passes' times in `logs/regression/.times`, else estimates, so `cosim-e2e` starts first on a fresh copy too), each in a folder of its own with its share of the cores (`NPROC`; `sanity` up to 2 slots, `cosim-e2e` 3 of 8): a bench in `rtl/<bench>/output-<name>/` (`make OUT=`), a co-simulation in `logs/regression/<name>/` (`make -f MakefileVProc.mk RUN_DIR=`, a folder below `4.sim`). A passed run's folder is removed, a failed one's kept for debugging; `KEEP=1` keeps them all (about 5 GB). The lines still come in list order. `JOBS=1` runs one after the other in the usual folders, as before. One regression at a time per checkout; Ctrl-C stops every run.
 
-Times (Ryzen 9 6900HX, WSL2, default `JOBS=8`, `NPROC=2` a slot, a fresh copy without `.times`): 803 s in all (about 13.5 min), all of it `cosim-e2e` (803 s, started first); `sanity` 342 s, `cosim-rtl-sop` 170 s, `cosim-vproc` 144 s, `cosim-stress` 220 s, `cosim-pcap` 301 s, `dpe-switch` 77 s, `perf-enc` 77 s. `JOBS=1`: about 34 min.
+Times (Ryzen 9 6900HX, WSL2, default `JOBS=8`, `NPROC=2` a slot, a fresh copy without `.times`): 803 s in all (about 13.5 min), all of it `cosim-e2e` (803 s, started first); `sanity` 342 s, `cosim-rtl-sop` 170 s, `cosim-vproc` 144 s, `cosim-stress` 220 s, `cosim-pcap` 301 s (`cosim-pcap-host`: 472 s alone, cold, 2026-12-08), `dpe-switch` 77 s, `perf-enc` 77 s. `JOBS=1`: about 42 min.
 
 ### JanusHDL
 
@@ -486,9 +496,7 @@ make -f MakefileVProc.mk SIM=janushdl run
 - `--strict` by default (`JHDL_FLAGS`): code IEEE 1800 forbids is an error, also where its meaning is clear. `--timescale 1ns/1ns`, as Verilator's.
 - Only the `run` target.
 
-Status with JanusHDL 0.21.0 (2026-11-23, default run `BUILD=DEFAULT`): the design elaborates as written, with a warning for `tdp_ram.sv`'s two `always_ff` writers of `mem` (IEEE 1800-2023 9.2.2.4; `--strict` makes it an error). The firmware boots and Node1's frame is sent. It is too slow to end the test: about 1 ms simulated in 20 min, on a loaded machine. Verilator ends the same test with `All frames received: test done` at 3.96 ms, in 107 s with its build. The list of 0.17.0 limits is in [#1](https://github.com/chili-chips/wireguard-fpga/issues/1); all are fixed in 0.21.0.
-
-Status with JanusHDL 0.26.0 (4-state; 2026-12-01, load not recorded): the co-simulation with the RTL CPU, `make SIM=janushdl sim` ([`Makefile`](Makefile)), ends with PASS in 1651 s (Verilator: 334 s with its build). The block benches pass too (2026-12-02, load average 5 to 7 of 16 threads, 36 to 38 GB of 48 GB available: [rtl/README.md](rtl/README.md#status)), `dpe_switch` too since the crypto core has a reset (2026-12-04, JanusHDL 0.28.0).
+Status with JanusHDL 0.31.0 (`--strict`, `--xprop merge`; 2026-12-07): the default test passes in 347 s. The co-simulation with the RTL CPU, `make SIM=janushdl sim` ([`Makefile`](Makefile)), passed on 0.26.0 (1651 s; Verilator: 334 s with its build). Every block bench ends without error, the self-checking ones with PASS; simulation only, best of 3 on a quiet machine: `dpe_wg_encryptor` 10.6 s, `dpe_wg_decryptor` 28.2 s, `dpe_switch` 85.6 s ([#64](https://github.com/chili-chips/wireguard-fpga/issues/64), [rtl/README.md](rtl/README.md#status)). The limits found on 0.17.0 to 0.25.0 are fixed ([#1](https://github.com/chili-chips/wireguard-fpga/issues/1), [#104](https://github.com/chili-chips/wireguard-fpga/issues/104)).
 
 ## Debugging Code
 
@@ -634,6 +642,7 @@ Payload (64 bytes):
 - Build fresh and run the Ethernet replay/record simulation (uses `PCAP_IN_1` default `./tools/test_udp_rand.pcap`):
   `make -f MakefileVProc.mk clean`
   `make -f MakefileVProc.mk UDP_C=VUserMainPcap.cpp BUILD=ISS run`
+  (`BUILD=DEFAULT`: the firmware compiled for the host, as `cosim-pcap-host`)
   - Outputs of interest in `./output/`:
     - `node2_out.pcap`, `node4_out.pcap` – RX captures with corrected timestamps
     - `merge_node2.pcap`, `merge_node4.pcap` – TX+RX merged on a single timeline
@@ -741,12 +750,25 @@ The Verilator build (its C++ made with `-j`, one job per core) adds about 1 min 
 
 The speed comes from VProc's [coroutine patch](#local-changes): before it, every access of a VProc node (the CPU model and the four _udpIpPg_ nodes) switched between two OS threads. The accuracy comes from the measured [ISS timing table](#configuring-iss-timing-model) and bus credit. Before, the default test ended at 2.0 ms: the co-simulated firmware skipped the UART.
 
+### Verilator threads
+
+Verilator `--threads N` does not pay here, so no make file sets it. Simulation time only, best of 3, one run at a time; Ryzen 9 6900HX (16 threads), WSL2, Verilator 5.055, 2026-12-08. The machine was busy with other jobs (load average in brackets), so treat the numbers as a trend:
+
+| Run | 1 | 2 | 4 | 8 |
+|---|---:|---:|---:|---:|
+| `dpe_switch` `make perf CASE=mix1420` | 6.4 s (20) | 6.0 s (15) | 5.8 s (14) | 7.2 s (14) |
+| `dpe_switch` `make perf CASE=enc20` | 0.79 s (14) | 0.84 s (13) | 0.84 s (11) | 0.98 s (11) |
+| Co-simulation, `CPU=rtl` default run | 102 s (13) | 167 s (17) | 254 s (17) | over 25 min, stopped (24 to 37) |
+
+The best gain is 1.1x (`mix1420`, 4 threads), under the 1.3x that would justify a switch. The co-simulation gets slower with every thread, most likely because its _VProc_ and _udpIpPg_ calls are serial and the threads wait on each other.
+
 ## Tool Versions
 
 | Component | In use | Source |
 |---|---|---|
 | Verilator | 5.055 (devel, `v5.054-550-g7d00ea0d`) | [verilator.org](https://verilator.org) |
-| JanusHDL | 0.31.0 (0.31 or later, `--strict`), optional (`SIM=janushdl`): the default test passes (347 s, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
+| JanusHDL | 0.32.0 (0.31 or later, `--strict`), optional (`SIM=janushdl`): the default test passes (347 s on 0.31.0, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
+| Icarus Verilog | 14.0 devel (`s20260301-1307-g837b0c0e5`), optional: some block benches (`SIM=icarus`, [rtl/README.md](rtl/README.md#status)) | [steveicarus/iverilog](https://github.com/steveicarus/iverilog) |
 | VProc **(modified, see below)** | 1.13.4 + 2 (`ae80e5b5`) | [wyvernSemi/vproc](https://github.com/wyvernSemi/vproc) |
 | mem_model | `main` c7b9c62 (1.0.1 + one fix) | [wyvernSemi/mem_model](https://github.com/wyvernSemi/mem_model) |
 | rv32 ISS **(modified, see below)** | 1.3.3 (`774d84fa`) | [wyvernSemi/rv32](https://github.com/wyvernSemi/rv32) |

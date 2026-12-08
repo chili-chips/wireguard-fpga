@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# REUSE gate: every file has its copyright and license (an SPDX header, a
+# .license file or REUSE.toml), and every license used is in LICENSES/
+# Runs `reuse lint` with the same reuse release as the local tool.
+
+name: REUSE
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  REUSE_VERSION: '6.2.0'
+
+jobs:
+  reuse:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Install reuse ${{ env.REUSE_VERSION }}
+        run: python -m pip install -q "reuse==$REUSE_VERSION"
+
+      - name: reuse lint
+        run: reuse lint

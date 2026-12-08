@@ -18,10 +18,11 @@ SPDX-License-Identifier: BSD-3-Clause
 [![Wireshark:YES](https://badgen.net/badge/Wireshark/YES/green)](https://www.wireshark.org)
 [![WaveCrux:YES](https://badgen.net/badge/WaveCrux/YES/green)](https://wavecrux.app)
 [![fCAPZ:Yes](https://badgen.net/badge/fCAPZ/Yes/green)](1.hw/README.md#on-chip-debug-fpgacapzero)
-[![JanusHDL:WIP](https://badgen.net/badge/JanusHDL/WIP/orange)](https://que.no/janushdl/)
+[![JanusHDL:YES](https://badgen.net/badge/JanusHDL/YES/green)](https://que.no/janushdl/)
 [![Lint](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/run-lint?label=Lint)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/lint.yml)
 [![Verible](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/verible?label=Verible)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/firmware?label=Firmware)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/firmware.yml)
+[![REUSE](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/reuse?label=REUSE)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/reuse.yml)
 [![openXC7:Pass (DUMMY switch)](https://badgen.net/badge/openXC7/Pass/green)](3.build/README.md#hw-compilation---openxc7 "Pass with the DUMMY switch on v1.0.0; the real switch does not route yet (#68)")
 
 # Wireguard FPGA
@@ -518,13 +519,13 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
 | PipelineC (Pypeline) | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) | fails on Python 3.14: a `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | fixed in 52ece57c, which [`pipelinec.ref`](3.build/pypeline_build/pipelinec.ref) names |
 | PipelineC (Pypeline) | [PipelineC#418](https://github.com/JulianKemmerer/PipelineC/issues/418) | feature: native simulation with random start values, to find a missing reset ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) | open |
 | PipelineC (Pypeline) | [PipelineC#419](https://github.com/JulianKemmerer/PipelineC/issues/419) | native simulation rejects a clock with a reset imported by name ([#111](https://github.com/chili-chips/wireguard-fpga/issues/111)) | open |
-| JanusHDL | [#1](https://github.com/chili-chips/wireguard-fpga/issues/1) | 0.17.0: what simulates and what does not | all listed items fixed in 0.21.0, `+define+SYNTHESIS` workaround removed; on 0.22.0 the full co-simulation ends (15 min 38 s); the crypto benches: [#64](https://github.com/chili-chips/wireguard-fpga/issues/64) |
+| JanusHDL | [#1](https://github.com/chili-chips/wireguard-fpga/issues/1) | 0.17.0: what simulates and what does not | all listed items fixed in 0.21.0, `+define+SYNTHESIS` workaround removed; on 0.22.0 the full co-simulation ends (15 min 38 s), on 0.31.0 with `--strict` in 347 s; the crypto benches: [#64](https://github.com/chili-chips/wireguard-fpga/issues/64) |
 | JanusHDL | [#41](https://github.com/chili-chips/wireguard-fpga/issues/41) | 0.17.0: a member of a struct-typed signal in an interface names nothing | fixed in 0.21.0, closed |
 | JanusHDL | [#47](https://github.com/chili-chips/wireguard-fpga/issues/47) | 0.17.0: a cast to a named type (`len16_t'(...)`) in a constant expression is not evaluated | fixed in 0.20.0, closed |
 | JanusHDL | [#53](https://github.com/chili-chips/wireguard-fpga/issues/53) | 0.20.0: a struct `localparam` set by a named-member assignment pattern is rejected | fixed in 0.21.0, closed |
 | JanusHDL | [#54](https://github.com/chili-chips/wireguard-fpga/issues/54) | 0.20.0: an element of an interface instance array (`link[k]`) is rejected on an interface port | fixed in 0.21.0, closed |
-| JanusHDL | [#64](https://github.com/chili-chips/wireguard-fpga/issues/64) | 0.21.0: the ChaCha20-Poly1305 benches do not finish in 20 min | open; retest after the JanusHDL release with native code (the author, 2026-11-24) |
-| JanusHDL | [#104](https://github.com/chili-chips/wireguard-fpga/issues/104) | 0.25.0: a hierarchical name through an interface port (`u_fabric.cpu.clk`) names nothing; the system co-simulation stops at elaboration | open |
+| JanusHDL | [#64](https://github.com/chili-chips/wireguard-fpga/issues/64) | 0.21.0: the ChaCha20-Poly1305 benches do not finish in 20 min | they finish since 0.26.0 (bench resets) and 0.28.0 (`dpe_switch`, core reset); 0.31.0 (`--strict`, `--xprop merge`): encryptor 10.6 s, decryptor 28.2 s, `dpe_switch` 85.6 s; closed |
+| JanusHDL | [#104](https://github.com/chili-chips/wireguard-fpga/issues/104) | 0.25.0: a hierarchical name through an interface port (`u_fabric.cpu.clk`) names nothing; the system co-simulation stops at elaboration | fixed in 0.26.0, closed |
 | JanusHDL | [#55](https://github.com/chili-chips/wireguard-fpga/issues/55) | 0.20.0: `$bits` of a type is not a constant in a part-select bound | fixed in 0.21.0, closed |
 | JanusHDL | [#56](https://github.com/chili-chips/wireguard-fpga/issues/56) | 0.20.0: a task argument default of `'1` gives 1, not all ones | default fixed in 0.21.0, an explicit `'1` argument in 0.22.0; closed |
 | Icarus Verilog | [iverilog#1820](https://github.com/steveicarus/iverilog/issues/1820) | `unique if` / `unique0 if` / `priority if`: syntax error ([#43](https://github.com/chili-chips/wireguard-fpga/issues/43)) | open |
