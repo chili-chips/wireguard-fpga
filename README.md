@@ -161,7 +161,7 @@ The details of software architecture can be found in the [README.md](./2.sw/READ
 **How it is addressed**, in two layers:
 
 1. **Wipe where the secret is made.** Each crypto function clears its secrets before it returns: the ChaCha20 state and keystream, the Poly1305 key and the expected tag, the X25519 scalar and ladder state, the BLAKE2s context and work words, the HMAC and KDF buffers. The stores cannot be optimized away (`volatile`, or `memset` in a freestanding build).
-2. **Scrub the stack.** After start-up, each packet and each command, `stack_scrub()` (`2.sw/app/main.cpp`) zeroes the stack below the stack pointer, where nothing is live (eduBOS5 takes no interrupts). It catches what layer 1 leaves, such as the X25519 multiply scratch, which is too hot to wipe on each of its ~2600 calls.
+2. **Scrub the stack.** After start-up, each packet, each command and each poll of the session timers, `stack_scrub()` (`2.sw/app/main.cpp`) zeroes the stack below the stack pointer, where nothing is live (eduBOS5 takes no interrupts). It catches what layer 1 leaves, such as the X25519 multiply scratch, which is too hot to wipe on each of its ~2600 calls.
 
 ### Multiply time does not depend on the key
 

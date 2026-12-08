@@ -212,6 +212,13 @@ void wg_hw_random(uint8_t out[32]) {
     for (int i = 0; i < 32; i++) out[i] = (uint8_t)rand();
 }
 int  wg_hw_install(int e, const wg_install_t *in) { (void)e; (void)in; return 0; }
+int  wg_hw_clear(uint64_t routes, uint64_t entries) {
+    (void)entries;
+    for (int r = 0; r < WG_ROUTES; r++) {
+        if ((routes >> r) & 1) hw_rt[r].peer = 0;
+    }
+    return 0;
+}
 void wg_hw_counters(int e, uint64_t *s, uint64_t *r, uint64_t *w) { (void)e; *s = *r = *w = 0; }
 int  wg_hw_take_send_cnt(int e, uint64_t *c) { (void)e; *c = 0; return 0; }
 int  wg_hw_routes(uint64_t routes, uint64_t entries, int e) {

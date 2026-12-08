@@ -282,13 +282,15 @@ static struct {
     volatile int pending;
     ck_entry_t   ck[WG_ENTRIES];
     uint32_t     route_peer_idx[4];
-    wg_peer_t    peer;
+    uint32_t     route_encrypt[4];  // the routes' encrypt bit
+    wg_peer_t    peer;              // peer 1 (all zero once removed: 12-peer-remove)
     wg_stats_t   stats;
     int          pool_free;
     // the LAN host's neighbor set (#94), each way: ip, MAC 47:32, 31:0, valid
     uint32_t     nb[NET_NBR_WAYS][4];
     int          clock_ready;  // the clock's boot flash work done, no mark in flight (rtc.c)
     int          ck_also;      // an entry past 9 read too (0: none)
+    int          ck_all;       // every entry read (12-peer-remove)
     // the saved configuration (#4), read from the flash with the firmware's
     // own decoder (config.c cfg_read): cfg 1 asks for it, 2 for the copies'
     // bytes (all 0xFF after erase config)
@@ -354,7 +356,7 @@ extern "C" void wg_e2e_hook(void) {
     for (int e = 1; e < WG_ENTRIES; e++) {
         // entries 1..9, as before #88 (its loop read up to entry 9, then broke):
         // the checks use the first entries of the pool; and ck_also (10-net-change)
-        if (e > 9 && e != hal.ck_also) continue;
+        if (e > 9 && e != hal.ck_also && !hal.ck_all) continue;
         ck_entry_t *k = &hal.ck[e];
         k->local_mac_hi = CK(e, local_mac_47_32);
         k->local_mac_lo = CK(e, local_mac_31_0);
@@ -377,8 +379,9 @@ extern "C" void wg_e2e_hook(void) {
         k->recv_win = ((uint64_t)CK(e, recv_win_63_32) << 32) | CK(e, recv_win_31_0);
     }
     for (int r = 0; r < 4; r++) {
-        hal.route_peer_idx[r] = RDL_FIELD((uint32_t)CSR_REG32(routing_table.entry[r].peer_idx),
-                                          CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
+        uint32_t w = (uint32_t)CSR_REG32(routing_table.entry[r].peer_idx);
+        hal.route_peer_idx[r] = RDL_FIELD(w, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX);
+        hal.route_encrypt[r]  = RDL_FIELD(w, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
     }
     int s = LAN_IP[3] % NET_NBR_SETS;  // a neighbor in set address[4:0], either way (#94)
     for (int w = 0; w < NET_NBR_WAYS; w++) {
@@ -387,7 +390,9 @@ extern "C" void wg_e2e_hook(void) {
         hal.nb[w][2] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].mac_31_0);
         hal.nb[w][3] = (uint32_t)CSR_REG32(neighbor_table.set[s].way[w].valid);
     }
-    hal.peer      = *wg_peer(1);
+    const wg_peer_t *p1 = wg_peer(1);
+    if (p1) hal.peer = *p1;
+    else memset(&hal.peer, 0, sizeof(hal.peer));
     hal.stats     = *wg_stats();
     hal.pool_free = wg_pool_free();
     hal.clock_ready = rtc_ready() && !rtc_state()->writing;  // rtc_state: ready, it does not wait
@@ -488,6 +493,7 @@ static int      n_resp, n_init_rx, n_cookie, n_keepalive, n_bad, n_other;
 static int      peer_garp;  // the device's gratuitous ARPs for eth1's address
 static uint8_t  peer_garp_mac[6], peer_garp_ip[4];  // the last one's
 static int      peer_src_bad;  // frames to it not from the WireGuard port's MAC and UDP port
+static int      peer_clear;    // frames on its wire with the LAN's plaintext in them (12-peer-remove)
 static uint64_t t_resp, t_init_rx, t_keepalive, ka_ctr;
 static uint32_t ka_sess;
 static uint8_t  cookie_msg[64];
@@ -572,6 +578,15 @@ static void peer_initiate(const uint8_t *cookie = nullptr) {
 // one frame the firmware sent to the peer
 static void peer_rx_frame(const std::vector<uint8_t> &f) {
     const uint8_t *ip = &f[14], *u = ip + 20, *m = u + 8;
+    // the sniff: the LAN's inner payload ("WGL2", inner_packet) anywhere in
+    // a frame on the peer's wire is plaintext that left the tunnel
+    for (size_t i = 0; i + 4 <= f.size(); i++) {
+        if (memcmp(&f[i], "WGL2", 4) == 0) {
+            peer_clear++;
+            VPrint("E2E: peer: the LAN's plaintext on its wire (%zu bytes)\n", f.size());
+            break;
+        }
+    }
     // a gratuitous ARP for eth1's address, from its MAC (at boot; 10-net-change:
     // the new ones): the address and MAC kept
     if (f.size() >= 42 && f[12] == 0x08 && f[13] == 0x06 && f[21] == 1 &&
@@ -1662,6 +1677,69 @@ static void test(void) {
               "config routes without an index: 10.40.0.0/16 at 32, 10.40.1.0/24 at 9, 10.0.0.0/8 at "
               "54, 10.40.1.7/32 at 2 (in show routes); 10.0.0.128/25 refused (before entry 0, "
               "no free entry); index 64 and auto with Valid 0 refused; the four freed");
+    }
+
+    // ---- 12: wg peer remove (closure): its entries cleared over the HAL
+    // (keys, local_id, the tag and valid bit zero), its route on the keyless
+    // entry 0 (encrypt kept: never a plain route); the LAN's traffic to its
+    // network is dropped and counted (to a peer without session), none in
+    // clear on the peer's wire (sniffed); the peer's data on its old keys
+    // no longer decrypts. Last: the peer is gone ----
+    {
+        auto num = [](const std::string &t, const char *label) -> long {
+            size_t i = t.rfind(label);
+            return i == std::string::npos ? -1 : strtol(t.c_str() + i + strlen(label), nullptr, 10);
+        };
+        // two fresh sessions: a current and an old entry with keys
+        int  r12 = n_resp;
+        bool hs  = true;
+        for (int k = 1; k <= 2 && hs; k++) {
+            peer_initiate();
+            hs = run_until(ms(20000), [&] { return n_resp == r12 + k; });
+            peer_send_data(s_cur, pseq++);  // confirms it
+            run(ms(500));
+        }
+        uint32_t l12 = lseq;
+        lan_tx.push_back(lseq++);
+        bool before = run_until(ms(20000), [&] { return peer_rx.count(l12) == 1; });
+        hal.ck_all = 1;
+        snap();
+        int  ec = hal.peer.cur.entry, ep = hal.peer.prev.entry;
+        bool keyed = hs && before && hal.peer.live && ec && ep && valid_of(ec) && valid_of(ep) &&
+                     (int)hal.route_peer_idx[0] == ec && hal.route_encrypt[0];
+        std::string d0 = cli("show drops");
+        cli("wg peer remove");
+        std::string rm = cli("1");
+        int clear0 = peer_clear, rx0 = (int)peer_rx.size();
+        uint32_t l12b = lseq;
+        for (int i = 0; i < 3; i++) {
+            lan_tx.push_back(lseq++);
+            run(ms(100));
+        }
+        uint32_t p12 = pseq;
+        peer_send_data(s_cur, pseq++);  // on its old keys
+        run(ms(1000));
+        std::string d1 = cli("show drops");
+        snap();
+        auto zeroed = [](int e) {
+            const ck_entry_t &k = hal.ck[e];
+            // every word read back (all but the remote MAC), the valid bit and counters too
+            return e > 0 && k.local_mac_hi == 0 && k.local_mac_lo == 0 && k.local_ip == 0 &&
+                   k.local_id == 0 && k.remote_id == 0 && k.local_port == 0 && k.remote_ip == 0 &&
+                   k.remote_port == 0 && key_is(k.enc, nullptr) && key_is(k.dec, nullptr) &&
+                   k.send_cnt == 0 && k.recv_cnt == 0 && k.recv_win == 0;
+        };
+        long nos = num(d1, "To a peer without session:") - num(d0, "To a peer without session:");
+        bool none = peer_clear == clear0 && (int)peer_rx.size() == rx0 && peer_rx.count(l12b) == 0 &&
+                    lan_rx.count(p12) == 0;
+        check("12-peer-remove", keyed && has(rm, "Removed.") && !hal.peer.used && zeroed(ec) &&
+              zeroed(ep) && hal.route_peer_idx[0] == 0 && hal.route_encrypt[0] && nos == 3 && none &&
+              hal.pool_free == 63,
+              "wg peer remove with a current (%d) and an old (%d) entry: both cleared over the HAL "
+              "(valid, keys, indices, tag zero), route 0 on entry 0, still encrypt; 3 LAN packets "
+              "to its network dropped and counted (%ld), none on the peer's wire in clear (%d) or "
+              "encrypted; its data on the old keys not decrypted; the pool full (%d)",
+              ec, ep, nos, peer_clear - clear0, hal.pool_free);
     }
 }
 

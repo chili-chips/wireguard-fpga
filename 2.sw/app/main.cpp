@@ -1450,36 +1450,85 @@ void config_cryptokeys(void) {
 
 extern "C" void wg_hw_random(uint8_t out[32]) { random_32bytes(out); }  // #2
 
-// Cryptokey table entry n for a new session (in = NULL: cleared), with the
-// DPE paused: MAC, IP and port in natural order, the keys as key_words; its
-// valid bit (#105) cleared first, set last with a session
+// The sessions' pauses (wg_hw_*) run from the timers and the packets, so a
+// data plane that does not drain (a port that takes no frame) would print
+// every second: said once, and once when it drains again (at the next
+// session pause that drains). main_work prints it (wg_note), not inside a
+// prompt
+static bool wg_stuck;
+static int  wg_note;  // 1: say it does not drain, 2: say it drains again
+static void wg_drain_told(bool idle) {
+   if (idle != wg_stuck) return;
+   wg_stuck = !idle;
+   wg_note  = wg_note ? 0 : idle ? 2 : 1;  // a change not yet told undoes the last
+}
+
+// dpe_pause for the sessions: false (PAUSE cleared, nothing to write) when
+// it did not drain
+static bool wg_pause(void) {
+   bool idle = dpe_drain();
+   if (!idle) dpe_resume();
+   wg_drain_told(idle);
+   return idle;
+}
+
+// Cryptokey table entry n for a new session, with the DPE paused: MAC, IP
+// and port in natural order, the keys as key_words; its valid bit (#105)
+// cleared first, set last
 extern "C" int wg_hw_install(int n, const wg_install_t *in) {
    uint32_t v[CK_WORDS] = {0};  // the counters 0
+   uint8_t  mac[6];             // the MAC of the port the peer's endpoint is on
    int      rc = -1;
-   if (in) {
-      uint8_t mac[6];  // the MAC of the port the peer's endpoint is on
-      net_port_mac(&net_config, in->remote.ifc, mac);
-      mac_words(mac, &v[0], &v[1]);
-      v[2] = net_wg_ip(&net_config);
-      v[3] = CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__PORT, net_config.wg_port) |
-             CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, in->tag);
-      v[4] = in->local_id;
-      mac_words(in->remote.mac, &v[5], &v[6]);
-      v[7] = ip_word(in->remote.ip);
-      v[8] = in->remote.port;
-      v[9] = in->remote_id;
-      key_words(in->send_key, v + 10);
-      key_words(in->recv_key, v + 18);
-   }
-   if (dpe_pause()) {
+   net_port_mac(&net_config, in->remote.ifc, mac);
+   mac_words(mac, &v[0], &v[1]);
+   v[2] = net_wg_ip(&net_config);
+   v[3] = CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__PORT, net_config.wg_port) |
+          CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, in->tag);
+   v[4] = in->local_id;
+   mac_words(in->remote.mac, &v[5], &v[6]);
+   v[7] = ip_word(in->remote.ip);
+   v[8] = in->remote.port;
+   v[9] = in->remote_id;
+   key_words(in->send_key, v + 10);
+   key_words(in->recv_key, v + 18);
+   if (wg_pause()) {
       ck_valid(n, 0);
       ck_write(n, v, CK_WORDS);
-      if (in) ck_valid(n, 1);
+      ck_valid(n, 1);
       dpe_resume();
       rc = 0;
    }
    bare_wipe(v, sizeof(v));
    return rc;
+}
+
+// Keys out of the data plane, never refused (wg_hw_clear: REJECT_AFTER_TIME,
+// a removed peer, wg key), as ck_reset: PAUSE set and the drain waited for;
+// when it does not come, written all the same with PAUSE held. The entries'
+// valid bits first (a packet in flight that meets one is dropped, never sent
+// in clear), then the routes to entry 0 (no keys: the encryptor drops;
+// peer_idx and encrypt in one word write, as wg_hw_routes), then every word
+// of the entries. A write-back of a packet in flight may still land in a
+// counter after; the entry has no keys then, and a new session's install
+// drains first and writes every word
+extern "C" int wg_hw_clear(uint64_t routes, uint64_t entries) {
+   static const uint32_t zero[CK_WORDS] = {0};
+   bool idle = dpe_drain();  // PAUSE stays set either way
+   for (int x = 1; x < 64; x++) {
+      if ((entries >> x) & 1) ck_valid(x, 0);
+   }
+   for (int r = 0; r < 64; r++) {
+      if (!((routes >> r) & 1)) continue;
+      uint32_t enc = CSR_GET(routing_table.entry[r].peer_idx, CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
+      CSR_REG32(routing_table.entry[r].peer_idx) =
+         (enc << CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT_bp) & CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT_bm;
+   }
+   for (int x = 1; x < 64; x++) {
+      if ((entries >> x) & 1) ck_write(x, zero, CK_WORDS);
+   }
+   dpe_resume();
+   wg_drain_told(idle);
+   return idle ? 0 : 1;
 }
 
 // A UDP datagram to dst from our WireGuard port, in eth_packet_tx, out
@@ -1532,7 +1581,7 @@ extern "C" void wg_hw_counters(int n, uint64_t *send_cnt, uint64_t *recv_cnt, ui
 // a send counter for a keepalive: with the DPE drained no packet of the
 // encryptor's is in flight, so send_cnt is the next free one; + 1 back
 extern "C" int wg_hw_take_send_cnt(int n, uint64_t *cnt) {
-   if (!dpe_pause()) return -1;
+   if (!wg_pause()) return -1;
    uint64_t c = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].send_cnt_63_32) << 32) |
                 CSR_REG32(cryptokey_table.entry[n].send_cnt_31_0);
    CSR_REG32(cryptokey_table.entry[n].send_cnt_63_32) = (uint32_t)((c + 1) >> 32);
@@ -1546,7 +1595,7 @@ extern "C" int wg_hw_take_send_cnt(int n, uint64_t *cnt) {
 // drained, no frame of the decryptor's is in flight, so the window is the
 // one it left; written back only when the counter is new
 extern "C" int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
-   if (!dpe_pause()) return -1;
+   if (!wg_pause()) return -1;
    uint64_t h = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_cnt_63_32) << 32) |
                 CSR_REG32(cryptokey_table.entry[n].recv_cnt_31_0);
    uint64_t w = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_win_63_32) << 32) |
@@ -1572,7 +1621,7 @@ extern "C" void wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t 
 // of its entries, under one pause; peer_idx and encrypt in one word write,
 // as config_routes; the tag in a byte store of its own, the port kept
 extern "C" int wg_hw_routes(uint64_t routes, uint64_t entries, int e) {
-   if (!dpe_pause()) return -1;
+   if (!wg_pause()) return -1;
    for (int x = 1; x < 64; x++) {
       if ((entries >> x) & 1) CSR_SET(cryptokey_table.entry[x].local_port, CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, e);
    }
@@ -1826,7 +1875,8 @@ static void wg_send_stats(void) {
       {ST(cookie_tx), " sent, "}, {ST(cookie_rx), " taken\r\n  Load: "},
       {ST_LOAD, ", rate exceeded "}, {ST(load_hits), " times\r\n  Dropped: "},
       {ST(drop_bad), " invalid, "}, {ST(drop_unknown), " unknown peer or index, "},
-      {ST(drop_replay), " replayed, "}, {ST(drop_hw), " data plane busy\r\n"}};
+      {ST(drop_replay), " replayed, "}, {ST(drop_hw), " data plane busy\r\n  Keys removed without a drain: "},
+      {ST(hw_forced), "\r\n"}};
    const uint32_t *w = (const uint32_t *)wg_stats();
    uart_send("  Handshakes: ");
    for (unsigned k = 0; k < sizeof(st) / sizeof(st[0]); k++) {
@@ -2266,8 +2316,16 @@ static void main_work(void) {
    // rekeys, retransmits, keepalives, keys rejected (a handshake
    // initiation: 2 X25519). From boot on: they run on rtc_mono, not on
    // the clock's flash work; only an initiation's timestamp waits for
-   // that (rtc_ensure)
+   // that (rtc_ensure). The stack scrubbed after every poll: one may do
+   // crypto (a keepalive, the RNG, an X25519) also when it sends nothing
    if (wg_session_timers()) stack_scrub();
+   // the sessions' stuck-drain note (wg_drain_told), once, not in a prompt
+   if (wg_note && !asking && uart_idle()) {
+      uart_send(wg_note == 1 ? "\r\nWireGuard: the data plane does not drain; keys are removed all "
+                               "the same (under pause), other table writes wait\r\n"
+                             : "\r\nWireGuard: the data plane drains again\r\n");
+      wg_note = 0;
+   }
    // the neighbors' ages (#82), once a second: a few asked again, others
    // forgotten
    static uint32_t nbr_tick;

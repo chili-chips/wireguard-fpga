@@ -71,6 +71,19 @@ One board and a PC with `wireguard-tools`: the handshake, the keys and the data 
 
 **Pass:** `wg show` on both sides has a handshake; the pings are answered, also after 5 minutes (a new session about every 2 minutes); then `iperf3` through the board to a host behind it, for 10 minutes, with no reason in `show drops` that counts up. Write the rate down.
 
+**Sessions.** Then the session checks, in this order. Watch the tunnel cable on the PC with `sudo tcpdump -ni eth0 udp port 51820` (UDP payload: message 1 = 148 bytes, message 2 = 92, cookie reply = 64, keepalive = 32, data more). `<board>` is the board's eth1 address, `<host>` the host behind the board.
+
+| Do | Pass |
+|---|---|
+| `reboot` the board (no session), then ping `<host>` from the PC, no `wg initiate` | the PC's 148-byte message 1, the board's 92-byte answer; pings answered; board `wg show`: `it initiated`, `1 answered` |
+| One-way traffic, PC to board: `while sleep 1; do echo x; done \| nc -u <host> 9`, 60 s | tcpdump: a 32-byte message from `<board>` about every 10 s; `keepalives sent` counts up; no new handshake at 15 s |
+| `wg keepalive` (peer 1, 25 s), `save`, `reboot`; no traffic | `wg show`: `persistent keepalive 25 s`; within 25 s the board sends message 1 by itself, then a 32-byte message every 25 s |
+| `wg keepalive` back to 0 (none on the PC either). `<host>` pings the PC's tunnel address every second; pull the tunnel cable for 30 s, plug it back | pings resume within about 5 s; `wg show`: `rekeys` and `retransmits` up, `gave up` and `keys rejected` unchanged |
+| The same, cable out for 4 minutes | `wg show` at 3 minutes: `no session`, `handshake pending`; `gave up` +1 (at about 105 s), `keys rejected` +1. Plugged back: a handshake within about 5 s, pings resume |
+| Stop all traffic, wait 3 minutes, `show cryptokeys` | the peer's entries: `Valid` 0, both keys zero, local ID 0 |
+| A session up again (ping), then `wg peer remove` (peer 1); ping the PC's tunnel address from `<host>`, 30 s | `Removed.`; `show cryptokeys` all zero; `show routes`: the PC's route still Encrypt 1, its peer entry 0; `show drops`: `To a peer without session` counts up; tcpdump `-ni eth0 not arp` shows nothing from `<board>` (in particular no ICMP in clear) |
+| `wg peer add` again (and the route), `wg load on`; restart the PC's interface (`sudo ip link set wg0 down; sudo ip link set wg0 up`) and ping `<host>` | tcpdump: message 1, a 64-byte cookie reply, about 5 s later message 1 again, then the 92-byte answer; pings answered; `wg show`: `Cookie replies: 1 sent`. Then `wg load auto` |
+
 ### 5. WireGuard between two boards
 
 The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable.
@@ -94,6 +107,8 @@ sudo ethtool -s eth0 speed 1000 duplex full autoneg on
 Steps 4 or 5 with `iperf3` for 12 hours, then pull and plug the cables and the power.
 
 **Pass:** no stop of the traffic, the CLI still answers, the saved configuration is back after power-up (from the flash: the bitfile has to be loaded again), and the tunnel comes up by itself.
+
+A port without link can hold the data plane (it does not drain). Then the console says once `WireGuard: the data plane does not drain; keys are removed all the same (under pause), other table writes wait`, and `wg show` counts `Keys removed without a drain`. Write both down. **Pass:** after 180 s without the cable, `show cryptokeys` has the session's entries zeroed (`Valid` 0) all the same; with the cable back, the tunnel recovers and the console says `WireGuard: the data plane drains again` (at the first table write after it, such as the handshake).
 
 ## Lab Test and Validation Setup
 

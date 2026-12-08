@@ -53,6 +53,10 @@ static int      load_hit_set;
 static uint32_t tm_last;
 static int      tm_started;
 
+// the last pause of ours did not drain: no optional table work (reclaiming
+// another session's old entry) until one drains again
+static int hw_stuck;
+
 static uint32_t get32_le(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
@@ -65,21 +69,43 @@ static uint64_t get64_le(const uint8_t *p) {
     return (uint64_t)get32_le(p) | ((uint64_t)get32_le(p + 4) << 32);
 }
 
-// wg_hw_install, and our copy of the entry's receive key with it (#92)
+// a pause's result (0: drained) noted in hw_stuck; rc as it came
+static int hw_note(int rc) {
+    hw_stuck = rc != 0;
+    return rc;
+}
+
+// wg_hw_install, and our copy of the entry's receive key with it (#92): its
+// local_id (never 0) marks the entry as holding keys (keys_of)
 static int hw_install(int e, const wg_install_t *in) {
-    if (wg_hw_install(e, in) != 0) return -1;
-    if (in) {
-        rk[e].local_id = in->local_id;
-        memcpy(rk[e].key, in->recv_key, WG_KEY_LEN);
-    } else {
-        bare_wipe(&rk[e], sizeof(rk[e]));
-    }
+    if (hw_note(wg_hw_install(e, in)) != 0) return -1;
+    rk[e].local_id = in->local_id;
+    memcpy(rk[e].key, in->recv_key, WG_KEY_LEN);
     return 0;
 }
 
+// the entries of m that hold keys (installed, not cleared since)
+static uint64_t keys_of(uint64_t m) {
+    uint64_t k = 0;
+    for (int e = 1; e < WG_ENTRIES; e++) {
+        if (((m >> e) & 1) && rk[e].local_id) k |= 1ull << e;
+    }
+    return k;
+}
+
+// keys out of the data plane (wg_hw_clear: never refused), and our copies
+// of the entries' receive keys with them; nothing to write: no pause
+static void hw_clear(uint64_t routes, uint64_t entries) {
+    if (!routes && !entries) return;
+    if (hw_note(wg_hw_clear(routes, entries)) != 0) st.hw_forced++;
+    for (int e = 1; e < WG_ENTRIES; e++) {
+        if ((entries >> e) & 1) bare_wipe(&rk[e], sizeof(rk[e]));
+    }
+}
+
 static int send_keepalive(wg_peer_t *p, uint32_t now);
-static int retire_prev(wg_peer_t *p);
-static void hw_failed(wg_peer_t *p, uint32_t now);
+static void retire_prev(wg_peer_t *p);
+static uint64_t peer_close(wg_peer_t *p);
 
 static int drop(uint32_t *counter) {
     (*counter)++;
@@ -148,23 +174,22 @@ static int entry_alloc(int n) {
     return 0;
 }
 
-// entry e back to the pool, its keys cleared first (zero: they are): 0, or
-// -1 when the data plane did not drain (still owned)
-static int entry_free(int e, int zero) {
-    if (zero && hw_install(e, NULL) != 0) return -1;
+// entry e back to the pool, its keys cleared first (zero: it may have some)
+static void entry_free(int e, int zero) {
+    if (zero) hw_clear(0, keys_of(1ull << e));
     bare_wipe(&rk[e], sizeof(rk[e]));
     pool |= 1ull << e;
     owner[e] = 0;
-    return 0;
 }
 
 // a free entry for a new session of peer n. With the pool empty, an old
 // entry (prev) is reclaimed first: peer n's own (its next switch would
 // retire it anyway), else the one whose session is oldest; what is still in
-// flight on it drops. 0 when there is none, or its pause did not drain
+// flight on it drops. 0 when there is none, or the data plane does not
+// drain (the new session's install would fail: no old session ended for it)
 static int entry_get(int n) {
     int e = entry_alloc(n);
-    if (e) return e;
+    if (e || hw_stuck) return e;
     uint32_t now = wg_timer_ms();
     int      m   = peers[n].prev.entry ? n : 0;
     for (int k = 1; !peers[n].prev.entry && k < WG_PEERS; k++) {
@@ -174,10 +199,7 @@ static int entry_get(int n) {
         }
     }
     if (!m) return 0;
-    if (retire_prev(&peers[m]) != 0) {
-        hw_failed(&peers[m], now);
-        return 0;
-    }
+    retire_prev(&peers[m]);
     return entry_alloc(n);
 }
 
@@ -196,7 +218,7 @@ static int routes_to(int n, int e, uint64_t t) {
     for (int r = 0; r < WG_ROUTES; r++) {
         if (route_peer[r] == n) m |= 1ull << r;
     }
-    return (m | t) ? wg_hw_routes(m, t, e) : 0;
+    return (m | t) ? hw_note(wg_hw_routes(m, t, e)) : 0;
 }
 
 int wg_route_set(int r, int n) {
@@ -230,20 +252,31 @@ void wg_session_init(void) {
     load_i       = 0;
     load_hit_set = 0;
     tm_started   = 0;
+    hw_stuck     = 0;
 }
 
-// the new key pair's cookie keys (a new cookie secret too), and every
-// peer's static-static DH to compute again, on its first use (peer_ss)
+// the new key pair's cookie keys (a new cookie secret too), every peer's
+// static-static DH to compute again, on its first use (peer_ss), and every
+// session, made with the old key, ended (peer_close): all their keys out
+// of the data plane under one pause
 static void identity_changed(void) {
+    uint64_t m = 0;
     wg_cookie_checker_init(&chk, id.pub);
     have_key = 1;
     for (int n = 1; n < WG_PEERS; n++) {
         bare_wipe(peers[n].ss, WG_KEY_LEN);
         peers[n].ss_ok = 0;
+        if (peers[n].used) m |= peer_close(&peers[n]);
     }
+    hw_clear(0, m);
 }
 
+// the same key again (as Linux): nothing changes, the sessions stay. A
+// compare in constant time: the key is secret
 void wg_set_private(const uint8_t priv[WG_KEY_LEN]) {
+    uint8_t d = 0;
+    for (int i = 0; i < WG_KEY_LEN; i++) d |= (uint8_t)(priv[i] ^ id.priv[i]);
+    if (have_key && d == 0) return;
     wg_identity_init(&id, priv);
     identity_changed();
 }
@@ -309,24 +342,26 @@ int wg_peer_add(const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endp
     return -1;
 }
 
-// Its routes first, to entry 0: an entry of its back in the pool may be
-// another peer's next. A step that does not drain leaves the rest for a retry
+// Its routes to entry 0 and its entries cleared, under one pause, never
+// refused (wg_hw_clear: also when the data plane does not drain): an entry
+// of its back in the pool may become another peer's, so no route of its
+// may still name one
 int wg_peer_remove(int n) {
     if (n < 1 || n >= WG_PEERS || !peers[n].used) return -1;
     wg_peer_t *p = &peers[n];
-    if (routes_to(n, 0, 0) != 0) return -1;  // its keys stay (and their tags: never 0)
-    for (int r = 0; r < WG_ROUTES; r++) {
-        if (route_peer[r] == n) route_peer[r] = 0;
+    uint64_t   r = 0, e = 1ull << p->cur.entry;
+    for (int x = 0; x < WG_ROUTES; x++) {
+        if (route_peer[x] == n) {
+            r |= 1ull << x;
+            route_peer[x] = 0;
+        }
     }
-    if (p->next.entry) {
-        if (entry_free(p->next.entry, 1) != 0) return -1;
-        p->next.entry = 0;
+    if (p->next.entry) e |= 1ull << p->next.entry;
+    if (p->prev.entry) e |= 1ull << p->prev.entry;
+    hw_clear(r, keys_of(e));
+    for (int x = 1; x < WG_ENTRIES; x++) {
+        if ((e >> x) & 1) entry_free(x, 0);
     }
-    if (p->prev.entry) {
-        if (entry_free(p->prev.entry, 1) != 0) return -1;
-        p->prev.entry = 0;
-    }
-    if (entry_free(p->cur.entry, 1) != 0) return -1;
     hs_free(p);
     bare_wipe(p, sizeof(*p));
     return 0;
@@ -483,18 +518,41 @@ static int confirm_start(wg_peer_t *p, uint32_t now) {
 }
 
 // the old entry: keys zero, local_id 0, back to the pool
-static int retire_prev(wg_peer_t *p) {
-    if (entry_free(p->prev.entry, 1) != 0) return -1;
+static void retire_prev(wg_peer_t *p) {
+    entry_free(p->prev.entry, 1);
     memset(&p->prev, 0, sizeof(p->prev));
     st.retired++;
-    return 0;
 }
 
-// the next entry dropped (an attempt over, a session never confirmed)
-static int drop_next(wg_peer_t *p) {
-    if (entry_free(p->next.entry, 1) != 0) return -1;
+// the next entry dropped (an attempt over, a session never confirmed or
+// never switched to)
+static void drop_next(wg_peer_t *p) {
+    entry_free(p->next.entry, 1);
     bare_wipe(&p->next, sizeof(p->next));
-    return 0;
+}
+
+// wg key (identity_changed): peer p's sessions end now, as Linux's
+// wg_noise_expire_current_peer_keypairs. The entries whose keys must leave
+// the data plane are returned, for the caller's one wg_hw_clear; the next
+// and old entries go back to the pool, cur is cleared in place (its routes
+// stay on it: data to the peer is dropped, counted, and starts a handshake
+// under the new key). Its handshake slot is wiped and freed; an attempt in
+// flight goes on, its retransmit with a new message 1
+static uint64_t peer_close(wg_peer_t *p) {
+    uint64_t m = keys_of((1ull << p->cur.entry) | (p->next.entry ? 1ull << p->next.entry : 0) |
+                         (p->prev.entry ? 1ull << p->prev.entry : 0));
+    hs_free(p);
+    if (p->next.entry) entry_free(p->next.entry, 0);
+    if (p->prev.entry) entry_free(p->prev.entry, 0);
+    uint8_t e = p->cur.entry;
+    bare_wipe(&p->cur, sizeof(p->cur));
+    bare_wipe(&p->next, sizeof(p->next));
+    memset(&p->prev, 0, sizeof(p->prev));
+    p->cur.entry = e;
+    p->live      = 0;
+    p->tm        = (uint16_t)(p->tm & ~(WG_TM_KA | WG_TM_NH | WG_TM_RXREKEY | WG_TM_INITIATOR |
+                                        WG_TM_CONFIRM | WG_TM_CONF_DUE));
+    return m;
 }
 
 // the responder's session in the next entry (PENDING, or RESERVED with its
@@ -512,15 +570,18 @@ static void next_confirmed(wg_peer_t *p) {
 // The switch: peer n's routes move to the confirmed next entry, which
 // becomes cur; the old cur, if it had keys, becomes prev (a prev still there
 // goes first: three sessions are one too many), else goes back to the pool.
-// 0, or -1 when the data plane did not drain (the timers retry)
+// 0, or -1 when the data plane did not drain (the timers retry, until the
+// next session's REJECT_AFTER_TIME)
 static int switch_next(int n, wg_peer_t *p, uint32_t now) {
     if (hw_waiting(p, now)) return -1;
     // the tags of its entries with keys: next, and cur if live (prev goes first)
+    // the routes first: an old entry is retired only once that drained
     uint64_t tags = (1ull << p->next.entry) | (p->live ? 1ull << p->cur.entry : 0);
-    if ((p->prev.entry && retire_prev(p) != 0) || routes_to(n, p->next.entry, tags) != 0) {
+    if (routes_to(n, p->next.entry, tags) != 0) {
         hw_failed(p, now);
         return -1;
     }
+    if (p->prev.entry) retire_prev(p);
     if (p->live) {
         p->prev.entry   = p->cur.entry;
         p->prev.t_start = p->cur.t_start;
@@ -720,6 +781,7 @@ static int rx_keepalive(const uint8_t *msg, size_t len) {
         return drop(&st.drop_bad);
     }
     int rc = wg_hw_recv_update(e, c, &cnt, &win);
+    hw_stuck = rc < 0;
     if (rc < 0) return drop(&st.drop_hw);
     if (rc == 0) return drop(&st.drop_replay);
     // the window as found is the poll's last view (no data since): this
@@ -897,7 +959,7 @@ static int send_keepalive(wg_peer_t *p, uint32_t now) {
     uint8_t  msg[WG_MSG_KEEPALIVE_LEN], nonce[CHACHA20POLY1305_NONCE_SIZE];
     uint64_t c;
     if (hw_waiting(p, now)) return 0;
-    if (wg_hw_take_send_cnt(p->cur.entry, &c) != 0) {
+    if (hw_note(wg_hw_take_send_cnt(p->cur.entry, &c)) != 0) {
         hw_failed(p, now);
         return 0;
     }
@@ -918,15 +980,12 @@ static int send_keepalive(wg_peer_t *p, uint32_t now) {
 }
 
 // REJECT_AFTER_*: the keys leave the data plane: cur cleared in place
-// (keys zero, local_id 0, so no receiver index matches), with the DPE
-// paused. The routes stay on it: what they send is dropped and counted,
-// which starts a handshake. Our copy of the send key goes too
-static void reject(wg_peer_t *p, uint32_t now) {
-    if (hw_waiting(p, now)) return;
-    if (hw_install(p->cur.entry, NULL) != 0) {
-        hw_failed(p, now);  // the keys stay: again after WG_HW_RETRY_MS
-        return;
-    }
+// (valid clear, keys zero, local_id 0, so no receiver index matches), with
+// the DPE paused, never refused (wg_hw_clear). The routes stay on it: what
+// they send is dropped and counted, which starts a handshake. Our copy of
+// the send key goes too
+static void reject(wg_peer_t *p) {
+    hw_clear(0, keys_of(1ull << p->cur.entry));
     uint8_t e = p->cur.entry;
     bare_wipe(&p->cur, sizeof(p->cur));
     p->cur.entry = e;
@@ -968,32 +1027,33 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
             recv = 1;
             if (p->tm & WG_TM_CONFIRM) p->tm = (uint16_t)(p->tm | WG_TM_CONF_DUE);
         }
-        if (now - p->prev.t_start >= REJECT_AFTER_TIME_MS && !hw_waiting(p, now)) {
-            if (retire_prev(p) != 0) hw_failed(p, now);
-        }
+        if (now - p->prev.t_start >= REJECT_AFTER_TIME_MS) retire_prev(p);
     }
     // a next session with keys, the responder's (PENDING, or RESERVED with
     // a local_id: taken over by our initiation, its keys still there):
     // confirmed by the first data on it (#85), which also ends our attempt
-    // (the peer uses its session); a PENDING one never confirmed goes at its
-    // REJECT_AFTER_TIME. An entry reserved for an initiation goes when the
-    // attempt is over; one with keys goes back to PENDING instead
+    // (the peer uses its session). Any next session with keys goes at its
+    // REJECT_AFTER_TIME: never confirmed, or confirmed but never switched to
+    // (the switch's pause did not drain). An entry reserved for an
+    // initiation goes when the attempt is over; one with keys goes back to
+    // PENDING instead
     if (p->next.state == WG_KP_PENDING || (p->next.state == WG_KP_RESERVED && p->next.local_id)) {
         if (poll_entry(p->next.entry, &p->next.snap, &sc, &rc) & EV_RECV) {
             recv = 1;
             next_confirmed(p);
-        } else if (p->next.state == WG_KP_PENDING &&
-                   now - p->next.t_start >= REJECT_AFTER_TIME_MS && !hw_waiting(p, now)) {
-            if (drop_next(p) != 0) hw_failed(p, now);
         }
+    }
+    if (p->next.local_id && now - p->next.t_start >= REJECT_AFTER_TIME_MS) {
+        if (p->next.state == WG_KP_RESERVED) hs_free(p);  // our attempt's index names it
+        drop_next(p);
     }
     if (p->next.state == WG_KP_CONFIRMED) {
         switch_next(n, p, now);
     } else if (p->next.state == WG_KP_RESERVED && !(p->tm & WG_TM_ATTEMPT)) {
         if (p->next.local_id) {
             p->next.state = WG_KP_PENDING;  // the peer's session: kept, never cleared for ours
-        } else if (!hw_waiting(p, now) && drop_next(p) != 0) {
-            hw_failed(p, now);
+        } else {
+            drop_next(p);
         }
     }
 
@@ -1030,7 +1090,7 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
     }
     uint32_t age = now - p->cur.t_start;
     if (age >= REJECT_AFTER_TIME_MS || sc >= REJECT_AFTER_MESSAGES || rc >= REJECT_AFTER_MESSAGES) {
-        reject(p, now);
+        reject(p);
         return tx;
     }
     if (sent && (sc >= REKEY_AFTER_MESSAGES ||
@@ -1065,15 +1125,14 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
 
 int wg_session_timers(void) {
     uint32_t now = wg_timer_ms();
-    int      tx  = 0;
     if (tm_started && now - tm_last < WG_TIMER_POLL_MS) return 0;
     tm_started = 1;
     tm_last    = now;
     if (!have_key) return 0;
     for (int n = 1; n < WG_PEERS; n++) {
-        if (peers[n].used) tx += peer_timers(n, &peers[n], now);
+        if (peers[n].used) peer_timers(n, &peers[n], now);
     }
-    return tx;
+    return 1;
 }
 
 // -----------------------------------------------------------------------------

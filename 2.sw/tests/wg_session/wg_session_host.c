@@ -38,16 +38,31 @@ static uint64_t hw_send_cnt[WG_ENTRIES], hw_recv_cnt[WG_ENTRIES], hw_recv_win[WG
 int wg_hw_install(int n, const wg_install_t *in) {
     if (hw_busy) return -1;
     installs++;
-    if (in) {
-        table[n]     = *in;
-        table_set[n] = 1;
-    } else {
-        memset(&table[n], 0, sizeof(table[n]));
-        table_set[n] = 0;
-    }
-    hw_tag[n] = in ? in->tag : 0;
+    table[n]       = *in;
+    table_set[n]   = 1;
+    hw_tag[n]      = in->tag;
     hw_send_cnt[n] = hw_recv_cnt[n] = hw_recv_win[n] = 0;
     return 0;
+}
+// the routes' peer_idx (the session pool, #85)
+static int hw_route[WG_ROUTES], route_moves;
+// keys out (wg_hw_clear): never refused; with hw_busy, forced (counted).
+// Each entry cleared counts as a table write (installs), as before it
+static int clears_forced;
+int wg_hw_clear(uint64_t routes, uint64_t entries) {
+    for (int r = 0; r < WG_ROUTES; r++) {
+        if ((routes >> r) & 1) hw_route[r] = 0;
+    }
+    for (int n = 0; n < WG_ENTRIES; n++) {
+        if (!((entries >> n) & 1)) continue;
+        installs++;
+        memset(&table[n], 0, sizeof(table[n]));
+        table_set[n]   = 0;
+        hw_tag[n]      = 0;
+        hw_send_cnt[n] = hw_recv_cnt[n] = hw_recv_win[n] = 0;
+    }
+    clears_forced += hw_busy != 0;
+    return hw_busy != 0;
 }
 void wg_hw_counters(int n, uint64_t *s, uint64_t *r, uint64_t *w) {
     *s = hw_send_cnt[n]; *r = hw_recv_cnt[n]; *w = hw_recv_win[n];
@@ -69,10 +84,11 @@ int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
     *win = hw_recv_win[n];
     return wg_replay_update(&hw_recv_cnt[n], &hw_recv_win[n], c);
 }
-// the routes' peer_idx (the session pool, #85), the entries' tags with them,
-// and the pauses that moved them
-static int hw_route[WG_ROUTES], route_moves;
+// the routes moved, the entries' tags with them, and the pauses that moved
+// them; and the tries (also those that did not drain)
+static int route_tries;
 int wg_hw_routes(uint64_t routes, uint64_t entries, int e) {
+    route_tries++;
     if (hw_busy) return -1;
     route_moves++;
     for (int r = 0; r < WG_ROUTES; r++) {
@@ -183,6 +199,57 @@ static void make_keepalive(uint8_t m[WG_MSG_KEEPALIVE_LEN], const uint8_t key[32
     for (int i = 0; i < 4; i++) m[4 + i] = (uint8_t)(rcv >> (8 * i));
     for (int i = 0; i < 8; i++) m[8 + i] = nn[4 + i] = (uint8_t)(c >> (8 * i));
     chacha20poly1305_encrypt(m + 16, m + 16, key, nn, NULL, 0, NULL, 0);
+}
+
+// 12 .. 14: a fresh device (key dev_priv) and fake table
+static void fresh(const uint8_t dev_priv[32]) {
+    wg_session_init();
+    wg_set_private(dev_priv);
+    wg_set_load_mode(WG_LOAD_OFF);
+    memset(table, 0, sizeof(table));
+    memset(table_set, 0, sizeof(table_set));
+    memset(hw_tag, 0, sizeof(hw_tag));
+    memset(hw_route, 0, sizeof(hw_route));
+    memset(hw_send_cnt, 0, sizeof(hw_send_cnt));
+    memset(hw_recv_cnt, 0, sizeof(hw_recv_cnt));
+    memset(hw_recv_win, 0, sizeof(hw_recv_win));
+    tx_n = 0;
+}
+// we initiate to peer n (pid: its identity), it answers with index ridx:
+// 1 when we took its message 2. r: the peer's side of the session
+static int our_handshake(int n, const wg_identity_t *pid, const uint8_t *psk, uint32_t ridx,
+                         wg_handshake_t *r) {
+    uint8_t       m1[WG_MSG_INIT_LEN], m2[WG_MSG_RESP_LEN], is[32], ts[12], e2[32], out[WG_MSG_INIT_LEN];
+    size_t        ol;
+    wg_endpoint_t to, back;
+    key(e2, (int)(ridx & 0x7F));
+    memset(r, 0, sizeof(*r));
+    if (wg_session_initiate(n, m1, &to) != 0 || wg_consume_initiation(pid, r, m1, is, ts) != 0) return 0;
+    if (psk) memcpy(r->psk, psk, 32);
+    return wg_create_response(r, ridx, e2, m2) == 0 && wg_session_rx(m2, sizeof(m2), &to, out, &ol, &back) == 0;
+}
+// the peer (pid) initiates with index idx, we answer: 1 when it took our
+// message 2. ph: its side of the session. Each call a newer timestamp
+static int their_handshake(const wg_identity_t *pid, const uint8_t *psk, const wg_endpoint_t *from,
+                           uint32_t idx, wg_handshake_t *ph) {
+    static uint8_t tsb = 0x10;
+    uint8_t        ts[12] = {0x40, 0, 0, 0, 0x6b, 0, 0, 0, 0, 0, 0, 0}, e1[32], m1[WG_MSG_INIT_LEN];
+    uint8_t        out[WG_MSG_INIT_LEN];
+    size_t         ol;
+    wg_endpoint_t  back;
+    ts[7] = tsb++;
+    key(e1, (int)(idx & 0x7F));
+    memset(ph, 0, sizeof(*ph));
+    memcpy(ph->remote_static, wg_identity()->pub, 32);
+    if (psk) memcpy(ph->psk, psk, 32);
+    return wg_create_initiation(pid, ph, idx, e1, ts, m1) == 0 &&
+           wg_session_rx(m1, sizeof(m1), from, out, &ol, &back) == 0 && ol == WG_MSG_RESP_LEN &&
+           wg_consume_response(pid, ph, out) == 0;
+}
+static int zero32(const uint8_t *k) {
+    int z = 1;
+    for (int i = 0; i < 32; i++) z &= k[i] == 0;
+    return z;
 }
 
 int main(void) {
@@ -605,12 +672,11 @@ int main(void) {
     int n2 = wg_peer_add(other.pub, NULL, NULL);
     check("a second peer; both found by their keys (added again: refused)", n2 > 1
           && wg_peer_add(peer.pub, NULL, NULL) == -1 && wg_peer_add(other.pub, NULL, NULL) == -1);
-    hw_busy = 1;
-    check("remove refused while the data plane is busy", wg_peer_remove(1) == -1 && wg_peer(1));
-    hw_busy = 0;
     check("removed: its entries cleared and back in the pool, its route to entry 0",
           wg_peer_remove(1) == 0 && !wg_peer(1) && !table_set[1] && !table_set[2] && hw_route[0] == 0
           && wg_route_peer(0) == 0 && wg_pool_free() == 62);  // 8 adds its key again
+    check("no such peer: not removed", wg_peer_remove(1) == -1 && wg_peer_remove(0) == -1
+          && wg_peer_remove(WG_PEERS) == -1);
     check("... its tags 0", hw_tag[1] == 0 && hw_tag[2] == 0 && tags_ok());
 
     // 6. junk
@@ -634,7 +700,7 @@ int main(void) {
     // 8. the timers (#80), on the fake clock and the fake counters
     {
         tm_peer = wg_peer_add(peer.pub, psk, &src);
-        int tn  = tm_peer;
+        int tn  = tm_peer, te = tn > 0 ? cur_of(tn) : 0;  // its keyless current entry
         check("timers: the peer again, with its endpoint", tn > 0);
         const wg_peer_t *p = wg_peer(tn);
         wg_handshake_t r; memset(&r, 0, sizeof(r));
@@ -646,7 +712,7 @@ int main(void) {
               wg_session_rx(m2, sizeof(m2), &src, out, &out_len, &dst) == 0 && p->live
               && (p->tm & WG_TM_INITIATOR) && !(p->tm & WG_TM_ATTEMPT));
         check("... our copy of the send key = the entry's", memcmp(p->cur.send_key, table[cur_of(tn)].send_key, 32) == 0
-              && cur_of(tn) == 1 && next_of(tn) == 0 && tx_len[tx_n - 1] == WG_MSG_KEEPALIVE_LEN);
+              && cur_of(tn) == te && next_of(tn) == 0 && tx_len[tx_n - 1] == WG_MSG_KEEPALIVE_LEN);
 
         int tx0 = tx_n, wr0 = rtc_host_wall_reads;
         run_ms(30000, 0, 0);
@@ -705,7 +771,7 @@ int main(void) {
         run_ms(REJECT_AFTER_TIME_MS - 500 - age_ms(), 0, 0);
         check("179.5 s: the keys still in the data plane", table_set[cur_of(tn)] && p->live);
         run_ms(1000, 0, 0);
-        check("180 s: keys rejected, the entry cleared in place", !table_set[cur_of(tn)] && !p->live && cur_of(tn) == 1
+        check("180 s: keys rejected, the entry cleared in place", !table_set[cur_of(tn)] && !p->live && cur_of(tn) == te
               && (p->tm & WG_TM_REJECTED) && wg_stats()->rejected == 1);
         {
             uint8_t z[32] = {0};
@@ -1178,6 +1244,225 @@ int main(void) {
         wg_handshake_wipe(&ph);
 #undef KRX
     }
+
+#define KRX(m) wg_session_rx((m), sizeof(m), &src, out, &out_len, &dst)
+    // 12. a data plane that does not drain (S2: a port that takes no frame
+    // back-pressures it): keys still leave at their REJECT_AFTER_TIME and on
+    // removal, once each (wg_hw_clear, forced), with no endless retries; a
+    // switch it blocks ends at the next session's REJECT_AFTER_TIME
+    {
+        fresh(dev_priv);
+        int fn = wg_peer_add(peer.pub, psk, &src);
+        tm_peer     = fn;
+        hw_route[0] = wg_route_set(0, fn);
+        const wg_peer_t  *p = wg_peer(fn);
+        const wg_stats_t *s = wg_stats();
+        wg_handshake_t a, b, c, d, f;
+        uint8_t        ka[WG_MSG_KEEPALIVE_LEN];
+        check("S2: our session A live", our_handshake(fn, &peer, psk, 0xE001, &a) && p->live);
+        int ea = cur_of(fn);
+        run_ms(REKEY_TIMEOUT_MS + 250, 0, 0);
+        check("S2: our rekey, session B; A the old entry", our_handshake(fn, &peer, psk, 0xE002, &b)
+              && p->live && p->prev.entry == ea && cur_of(fn) != ea && table_set[ea]);
+        int      eb = cur_of(fn), cf0 = clears_forced;
+        uint32_t f0 = s->hw_forced, rt0 = s->retired, rj0 = s->rejected;
+        run_ms(REJECT_AFTER_TIME_MS - 500 - (wg_timer_ms() - p->prev.t_start), 0, 0);
+        check("... 179.5 s: A still decrypts", p->prev.entry == ea && table_set[ea]);
+        hw_busy = 1;
+        run_ms(1000, 0, 0);
+        check("not draining at A's REJECT_AFTER_TIME: its keys cleared all the same (forced, counted), "
+              "back in the pool", p->prev.entry == 0 && !table_set[ea] && hw_tag[ea] == 0
+              && s->retired == rt0 + 1 && s->hw_forced == f0 + 1 && clears_forced == cf0 + 1
+              && p->live && table_set[eb]);
+        run_ms(REJECT_AFTER_TIME_MS + 500 - age_ms(), 0, 0);
+        make_keepalive(ka, b.send_key, b.remote_index, 1);
+        check("... and at B's: rejected all the same, in place (the route stays on it), our key copies wiped",
+              !p->live && !table_set[eb] && cur_of(fn) == eb && hw_route[0] == eb
+              && s->rejected == rj0 + 1 && s->hw_forced == f0 + 2 && zero32(p->cur.send_key) && KRX(ka) == -1);
+        int w0 = installs;
+        run_ms(5000, 0, 0);
+        check("... once each: no retries while it stays stuck", installs == w0 && s->hw_forced == f0 + 2);
+
+        // a switch the stuck data plane blocks
+        hw_busy = 0;
+        check("the peer initiates: session C pending in a next entry",
+              their_handshake(&peer, psk, &src, 0xE003, &c) && p->next.state == WG_KP_PENDING);
+        int ec = next_of(fn), rt = route_tries;
+        hw_busy = 1;
+        hw_recv_win[ec] = 1;  // its first data: confirmed
+        run_ms(10000, 0, 0);
+        check("not draining: C confirmed, the switch retried every WG_HW_RETRY_MS (not more), its keys kept",
+              p->next.state == WG_KP_CONFIRMED && next_of(fn) == ec && table_set[ec] && hw_route[0] == eb
+              && route_tries - rt >= 5 && route_tries - rt <= 11);
+        run_ms(REJECT_AFTER_TIME_MS - 500 - (wg_timer_ms() - p->next.t_start), 0, 0);
+        check("... 179.5 s: C's keys still there", next_of(fn) == ec && table_set[ec]);
+        run_ms(1000, 0, 0);
+        check("... at C's REJECT_AFTER_TIME, never switched to: its keys cleared all the same, back in the pool",
+              p->next.entry == 0 && !table_set[ec] && hw_route[0] == eb && s->hw_forced == f0 + 3
+              && wg_pool_free() == 62);
+
+        // wg peer remove while it does not drain
+        hw_busy = 0;
+        int ok = their_handshake(&peer, psk, &src, 0xE004, &d);
+        int ed = next_of(fn);
+        hw_recv_win[ed] = 1;
+        poll();
+        check("session D live (confirmed); E pending next to it",
+              ok && p->live && cur_of(fn) == ed && hw_route[0] == ed
+              && their_handshake(&peer, psk, &src, 0xE005, &f) && p->next.state == WG_KP_PENDING);
+        int ee = next_of(fn);
+        hw_busy = 1;
+        uint32_t f1 = s->hw_forced;
+        make_keepalive(ka, d.send_key, d.remote_index, 5);
+        check("not draining: wg peer remove goes through (one forced pause): its route to entry 0, "
+              "its entries cleared and back in the pool",
+              wg_peer_remove(fn) == 0 && !wg_peer(fn) && hw_route[0] == 0 && wg_route_peer(0) == 0
+              && !table_set[ed] && !table_set[ee] && wg_pool_free() == 63 && s->hw_forced == f1 + 1);
+        check("... its keepalives find no session", KRX(ka) == -1);
+        hw_busy = 0;
+        wg_handshake_wipe(&a); wg_handshake_wipe(&b); wg_handshake_wipe(&c);
+        wg_handshake_wipe(&d); wg_handshake_wipe(&f);
+    }
+
+    // 13. wg key (S3): a new private key ends every session made with the old
+    // one (Linux: wg_noise_expire_current_peer_keypairs) and frees the
+    // handshake slots; data to a peer then starts a handshake under the new key
+    {
+        fresh(dev_priv);
+        int pa = wg_peer_add(peer.pub, psk, &src), pb = wg_peer_add(other.pub, NULL, &src);
+        tm_peer     = pa;
+        hw_route[0] = wg_route_set(0, pa);
+        const wg_peer_t  *p = wg_peer(pa), *q = wg_peer(pb);
+        const wg_stats_t *s = wg_stats();
+        wg_handshake_t a, b, c, r;
+        uint8_t        ka[WG_MSG_KEEPALIVE_LEN], mb[WG_MSG_INIT_LEN];
+        int ok = our_handshake(pa, &peer, psk, 0xF001, &a);
+        int ea = cur_of(pa);
+        run_ms(REKEY_TIMEOUT_MS + 250, 0, 0);
+        ok = ok && our_handshake(pa, &peer, psk, 0xF002, &b);
+        int eb = cur_of(pa);
+        ok = ok && their_handshake(&peer, psk, &src, 0xF003, &c);
+        int ec = next_of(pa);
+        ok = ok && wg_session_initiate(pb, mb, &dst) == 0;
+        int eq = next_of(pb) ? next_of(pb) : cur_of(pb);
+        const uint8_t *slot = (const uint8_t *)wg_peer_hs(pb);
+        check("wg key: peer A with a current, an old and a pending session; peer B's initiation in flight",
+              ok && p->live && p->prev.entry == ea && table_set[ea] && table_set[eb] && table_set[ec]
+              && p->next.state == WG_KP_PENDING && slot && wg_hs_free() == WG_HS_SLOTS - 1);
+        uint32_t f0 = s->hw_forced;
+        int      free0 = wg_pool_free();
+        uint8_t  k2[32], pub_new[32];
+        key(k2, 0x21);
+        hw_busy = 1;  // also when the data plane does not drain
+        wg_set_private(k2);
+        hw_busy = 0;
+        memcpy(pub_new, wg_identity()->pub, 32);
+        ok = slot != NULL;
+        for (size_t i = 0; slot && i < sizeof(wg_handshake_t); i++) ok &= slot[i] == 0;
+        check("wg key: A's three sessions out of the data plane, cur in place (the route stays on it)",
+              !p->live && cur_of(pa) == eb && hw_route[0] == eb && !table_set[ea] && !table_set[eb]
+              && !table_set[ec] && p->prev.entry == 0 && p->next.entry == 0 && zero32(p->cur.send_key)
+              && !(p->tm & (WG_TM_INITIATOR | WG_TM_CONFIRM)));
+        check("... B's handshake slot wiped and freed (a reserved entry back in the pool); one pause for all",
+              ok && !wg_peer_hs(pb) && wg_hs_free() == WG_HS_SLOTS && q->next.entry == 0
+              && wg_pool_free() == free0 + 2 + (eq != cur_of(pb)) && s->hw_forced == f0 + 1);
+        make_keepalive(ka, b.send_key, b.remote_index, 9);
+        check("... a keepalive under the old session finds none", KRX(ka) == -1);
+        {
+            uint8_t is[32], ts[12], e2[32], m2[WG_MSG_RESP_LEN];
+            key(e2, 0x66);
+            memset(&r, 0, sizeof(r));
+            int      w0 = installs;
+            uint32_t du = s->drop_unknown;
+            // its mac1 under our new key (it passes that check): only the slot can refuse it
+            ok = wg_consume_initiation(&other, &r, mb, is, ts) == 0;
+            memcpy(r.remote_static, pub_new, 32);
+            check("... B's answer to its old initiation finds no slot: dropped (unknown)",
+                  ok && wg_create_response(&r, 0xF0B0, e2, m2) == 0
+                  && wg_session_rx(m2, sizeof(m2), &src, out, &out_len, &dst) == -1
+                  && s->drop_unknown == du + 1 && !q->live && installs == w0);
+            wg_handshake_wipe(&r);
+            int tx0 = tx_n;
+            run_ms(REKEY_TIMEOUT_MS + REKEY_JITTER_MS + 250, 0, 0);  // past the initiation rate limit
+            hw_send_cnt[eb] = 1;  // data to A: dropped (no keys), counted
+            run_ms(500, 0, 0);
+            int ia = last_init(eb, tx0), ib = last_init(cur_of(pb), tx0);
+            memset(&r, 0, sizeof(r));
+            ok = ia >= 0 && wg_consume_initiation(&peer, &r, tx_msg[ia], is, ts) == 0
+                 && memcmp(is, pub_new, 32) == 0;
+            wg_handshake_wipe(&r);
+            memset(&r, 0, sizeof(r));
+            check("... data to A: message 1 under the new key; B's attempt retransmits under it too",
+                  ok && ib >= 0 && wg_consume_initiation(&other, &r, tx_msg[ib], is, ts) == 0
+                  && memcmp(is, pub_new, 32) == 0);
+            wg_handshake_wipe(&r);
+        }
+        {
+            const wg_handshake_t *h  = wg_peer_hs(pb);
+            int                   w1 = installs, x1 = x_pub;
+            wg_set_private(k2);
+            check("wg key with the same key: nothing changes (as Linux), B's initiation still in flight",
+                  h && wg_peer_hs(pb) == h && h->state == WG_HS_INITIATED && installs == w1 && x_pub == x1);
+        }
+        wg_handshake_wipe(&a); wg_handshake_wipe(&b); wg_handshake_wipe(&c);
+    }
+
+    // 14. the message limits on the entry's counters, set near them by hand
+    // (2^60 packets take 25,000 years at 1.5 Mpps): send_cnt at
+    // REKEY_AFTER_MESSAGES wants a rekey on either side (here the
+    // responder's); either counter at REJECT_AFTER_MESSAGES rejects the keys
+    {
+        fresh(dev_priv);
+        int mn = wg_peer_add(peer.pub, psk, &src);
+        tm_peer     = mn;
+        hw_route[0] = wg_route_set(0, mn);
+        const wg_peer_t  *p = wg_peer(mn);
+        const wg_stats_t *s = wg_stats();
+        wg_handshake_t a, r;
+        int ok = their_handshake(&peer, psk, &src, 0x9101, &a);
+        int ea = next_of(mn);
+        hw_recv_win[ea] = 1;
+        poll();
+        check("limits: a responder session live", ok && p->live && cur_of(mn) == ea
+              && !(p->tm & WG_TM_INITIATOR));
+        uint32_t rk0 = s->rekeys, rj0 = s->rejected;
+        int      tx0 = tx_n;
+        hw_send_cnt[ea] = REKEY_AFTER_MESSAGES - 3;
+        poll();
+        check("send_cnt 3 under REKEY_AFTER_MESSAGES: no rekey", p->live && s->rekeys == rk0 && inits_from(tx0) == 0);
+        hw_send_cnt[ea] = REKEY_AFTER_MESSAGES;
+        poll();
+        check("... at REKEY_AFTER_MESSAGES: a rekey (message 1), also as the responder",
+              p->live && s->rekeys == rk0 + 1 && inits_from(tx0) == 1 && (p->tm & WG_TM_ATTEMPT));
+        int i1 = last_init(next_of(mn), tx0);
+        hw_send_cnt[ea] = REJECT_AFTER_MESSAGES - 1;
+        poll();
+        check("send_cnt 1 under REJECT_AFTER_MESSAGES: still live", p->live && table_set[ea]);
+        hw_send_cnt[ea] = REJECT_AFTER_MESSAGES;
+        poll();
+        check("... at REJECT_AFTER_MESSAGES: rejected, the keys cleared",
+              !p->live && !table_set[ea] && s->rejected == rj0 + 1 && zero32(p->cur.send_key));
+        {
+            uint8_t is[32], ts[12], e2[32], m2[WG_MSG_RESP_LEN];
+            key(e2, 0x67);
+            memset(&r, 0, sizeof(r));
+            ok = i1 >= 0 && wg_consume_initiation(&peer, &r, tx_msg[i1], is, ts) == 0;
+            memcpy(r.psk, psk, 32);
+            ok = ok && wg_create_response(&r, 0x9102, e2, m2) == 0
+                 && wg_session_rx(m2, sizeof(m2), &src, out, &out_len, &dst) == 0;
+        }
+        int eb = cur_of(mn);
+        check("the rekey answered: a new session live", ok && p->live && eb != ea && table_set[eb]);
+        hw_recv_cnt[eb] = REJECT_AFTER_MESSAGES - 1;
+        hw_recv_win[eb] = 1;
+        poll();
+        check("recv_cnt 1 under REJECT_AFTER_MESSAGES: still live", p->live && table_set[eb]);
+        hw_recv_cnt[eb] = REJECT_AFTER_MESSAGES;
+        poll();
+        check("... at REJECT_AFTER_MESSAGES: rejected", !p->live && !table_set[eb] && s->rejected == rj0 + 2);
+        wg_handshake_wipe(&a); wg_handshake_wipe(&r);
+    }
+#undef KRX
 
     check("the tags followed every install and route switch (each poll)", tag_bad == 0 && tags_ok());
 

@@ -43,8 +43,18 @@ void random_32bytes(uint8_t *out) { wg_hw_random(out); }
 static uint64_t send_cnt[WG_ENTRIES], recv_cnt[WG_ENTRIES], recv_win[WG_ENTRIES];
 static int      sock, fails;
 int wg_hw_install(int n, const wg_install_t *in) {
-    if (in) entry[n] = *in; else memset(&entry[n], 0, sizeof(entry[n]));
+    entry[n]    = *in;
     send_cnt[n] = recv_cnt[n] = recv_win[n] = 0;
+    return 0;
+}
+int wg_hw_clear(uint64_t routes, uint64_t entries) {  // no routes here
+    (void)routes;
+    for (int n = 0; n < WG_ENTRIES; n++) {
+        if ((entries >> n) & 1) {
+            memset(&entry[n], 0, sizeof(entry[n]));
+            send_cnt[n] = recv_cnt[n] = recv_win[n] = 0;
+        }
+    }
     return 0;
 }
 // the timers (#80): the counters, and the messages they send go out the socket
@@ -242,9 +252,11 @@ int main(int argc, char **argv) {
         wg_peer_set_keepalive(peer, 1);
         struct timespec t0, t1, w = {0, 50000000};
         clock_gettime(CLOCK_MONOTONIC, &t0);
-        int sent = 0;
+        uint32_t ka0 = wg_stats()->keepalive_tx;
+        int      sent = 0;
         do {
-            sent += wg_session_timers();
+            wg_session_timers();
+            sent = (int)(wg_stats()->keepalive_tx - ka0);
             nanosleep(&w, NULL);
             clock_gettime(CLOCK_MONOTONIC, &t1);
         } while (!sent && t1.tv_sec - t0.tv_sec < 3);

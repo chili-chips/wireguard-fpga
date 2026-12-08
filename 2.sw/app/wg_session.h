@@ -149,6 +149,7 @@ typedef struct {
     uint32_t switches, retired;     // the session pool (#85): routes moved, old entries freed
     uint32_t in_place;              // new sessions over the current entry (pool empty)
     uint32_t hs_busy;               // our initiations deferred: no free handshake slot
+    uint32_t hw_forced;             // key removals written without a drain (wg_hw_clear)
 } wg_stats_t;
 
 // The keys and addresses one cryptokey table entry gets
@@ -163,8 +164,17 @@ typedef struct {
 // ---- the platform (main.cpp, or a test) ----
 void     wg_hw_random(uint8_t out[WG_KEY_LEN]);  // random_32bytes (#2)
 // write cryptokey table entry e (send/recv counters to 0): 0, or -1 when
-// the data plane did not drain (nothing written); in = NULL clears the entry
+// the data plane did not drain (nothing written)
 int      wg_hw_install(int e, const wg_install_t *in);
+// keys out of the data plane, never refused (a key must not outlive its
+// REJECT_AFTER_TIME, nor a removed peer): the routes r with bit r set in
+// routes to entry 0 (peer_idx; encrypt kept: entry 0 has no keys, the
+// encryptor drops), then every entry x with bit x set in entries cleared:
+// its valid bit first (#105), then all its words, under one pause. When
+// the data plane does not drain, written all the same with PAUSE held, as
+// the boot's table reset: a packet that meets a clear valid bit is dropped,
+// never sent in clear. 0, or 1 when it did not drain (counted: hw_forced)
+int      wg_hw_clear(uint64_t routes, uint64_t entries);
 // the timers (#80): entry e's counters as the data plane left them, read
 // without a pause (send_cnt; recv_cnt and recv_win, the replay window)
 void     wg_hw_counters(int e, uint64_t *send_cnt, uint64_t *recv_cnt, uint64_t *recv_win);
@@ -195,10 +205,13 @@ int      wg_replay_update(uint64_t *cnt, uint64_t *win, uint64_t c);
 void wg_session_init(void);                      // no key, no peers
 // our key pair from the private key (one X25519: the public key). Each
 // peer's static-static DH is computed on its first use (a handshake), not
-// here: no X25519 per peer
+// here: no X25519 per peer. A new key ends every session (made with the
+// old one, as Linux's wg_noise_expire_current_peer_keypairs): their keys
+// leave the data plane (wg_hw_clear), the handshake slots are wiped and
+// freed; data to a peer then starts a handshake under the new key
 void wg_set_private(const uint8_t priv[WG_KEY_LEN]);
 // our key pair as saved (#4, config.c): no X25519 at all, the public key
-// taken as it is (the record's CRC vouches for it)
+// taken as it is (the record's CRC vouches for it); sessions as wg_set_private
 void wg_set_identity(const uint8_t priv[WG_KEY_LEN], const uint8_t pub[WG_KEY_LEN]);
 int  wg_has_private(void);
 const wg_identity_t *wg_identity(void);
@@ -209,7 +222,8 @@ int  wg_peer_add(const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_end
 // the same at number n (a saved configuration keeps the numbers its routes
 // name): n, or -1 (n not 1 .. 63 or taken, or as wg_peer_add)
 int  wg_peer_add_at(int n, const uint8_t pub[WG_KEY_LEN], const uint8_t *psk, const wg_endpoint_t *ep);
-// 0 or -1: its routes to entry 0 (no keys: dropped), its entries cleared
+// 0, or -1 (no such peer): its routes to entry 0 (no keys: dropped), its
+// entries cleared (wg_hw_clear: also when the data plane does not drain)
 int  wg_peer_remove(int n);
 const wg_peer_t *wg_peer(int n);                 // NULL when not used
 const wg_stats_t *wg_stats(void);
@@ -264,8 +278,10 @@ int  wg_session_initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst
 //   jitter of 0 .. REKEY_JITTER_MS - 1, a new one each time (with mac2
 //   when a cookie reply came), until REKEY_ATTEMPT_TIME: then give up
 // - reject: at REJECT_AFTER_TIME or REJECT_AFTER_MESSAGES (either counter)
-//   the keys leave the data plane (wg_hw_install(e, NULL)): its data stops
-//   until a new handshake, which data to it then starts
+//   the keys leave the data plane (wg_hw_clear, never refused): its data
+//   stops until a new handshake, which data to it then starts. A next
+//   session never switched to (unconfirmed, or the switch's pause did not
+//   drain) goes at its own REJECT_AFTER_TIME too
 // - keepalive: data received and nothing sent for KEEPALIVE_TIMEOUT: an
 //   empty transport message, encrypted by the CPU with a counter from
 //   wg_hw_take_send_cnt; also every keepalive s without a packet either way
@@ -296,7 +312,10 @@ int  wg_session_initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst
 #define WG_MSG_KEEPALIVE_LEN  32      // type, receiver, counter, tag
 
 // Call often (the main loop): every WG_TIMER_POLL_MS it polls the peers and
-// sends what the timers want (wg_hw_send). The messages sent (0: none)
+// sends what the timers want (wg_hw_send; counted in wg_stats). 1 when it
+// polled (a key set), else 0: then the caller scrubs the stack, as a poll
+// may have done crypto (a keepalive, message 1, the RNG) also when nothing
+// went out
 int      wg_session_timers(void);
 // the timers' clock, ms: rtc.c's monotonic one (rtc_mono: no clock jump moves it)
 uint32_t wg_timer_ms(void);
