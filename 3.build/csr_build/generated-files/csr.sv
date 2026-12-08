@@ -1234,9 +1234,6 @@ module csr (
     end
     assign hwif_out.hw_id.PRODUCT.value = 16'hcaca;
     assign hwif_out.hw_id.VENDOR.value = 16'hccba;
-    assign hwif_out.hw_version.PATCH.value = 16'h0;
-    assign hwif_out.hw_version.MINOR.value = 8'h0;
-    assign hwif_out.hw_version.MAJOR.value = 8'h1;
     // Field: csr.dpe.fcr.pause
     always_comb begin
         automatic logic [0:0] next_c;
@@ -1997,9 +1994,9 @@ module csr (
             readback_data_var[31:16] = 16'hccba;
         end
         if(rd_mux_addr == 14'h80) begin
-            readback_data_var[15:0] = 16'h0;
-            readback_data_var[23:16] = 8'h0;
-            readback_data_var[31:24] = 8'h1;
+            readback_data_var[15:0] = hwif_in.hw_version.MINOR.next;
+            readback_data_var[23:16] = hwif_in.hw_version.MIDDLE.next;
+            readback_data_var[31:24] = hwif_in.hw_version.MAJOR.next;
         end
         if(rd_mux_addr == 14'h84) begin
             readback_data_var[0] = hwif_in.dpe.fcr.idle.next;
@@ -2044,6 +2041,7 @@ module csr (
             readback_data_var[0] = hwif_in.hw_cfg.sim.next;
             readback_data_var[7:4] = hwif_in.hw_cfg.uart_rx_awidth.next;
             readback_data_var[15:8] = hwif_in.hw_cfg.uart_tick_clks.next;
+            readback_data_var[16] = hwif_in.hw_cfg.stream_decrypt.next;
         end
         if(rd_mux_addr == 14'h100) begin
             readback_data_var[29:0] = hwif_in.rtc.nsec.nsec.next;

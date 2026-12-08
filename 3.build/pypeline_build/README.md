@@ -25,7 +25,8 @@ at a chosen payload size.
 
 Packet streams use valid/ready handshakes, 32 byte-enable bits, and a last-beat
 flag. Encryption appends a 16-byte authentication tag; decryption buffers
-plaintext until its authentication verdict is available. The supported payload
+plaintext until its authentication verdict is available. With `--decrypt-stream` it
+holds only each packet's last beat for the verdict ([options](#design-parameters)). The supported payload
 limit is 2032 bytes, with up to 32 bytes of associated data (AAD).
 
 The default profile is defined in [src/wireguard_env.py](src/wireguard_env.py).
@@ -257,7 +258,7 @@ state machines, counters. Beats offered while `rst` is high are lost, whatever
 | [src/chacha20poly1305_syn_tb.py](src/chacha20poly1305_syn_tb.py) | Fixed-vector testbench top. |
 | [src/chacha20/block_pipeline_tb.py](src/chacha20/block_pipeline_tb.py) | Native testbench of ChaCha20's [block pipeline](src/chacha20/chacha20_design.md#verification), with the RFC 8439 vectors. |
 | [src/poly1305/mac_components_tb.py](src/poly1305/mac_components_tb.py), [src/poly1305/paired_path_tb.py](src/poly1305/paired_path_tb.py) | Poly1305 component and paired-path testbenches; the MAC mode also runs the RFC 8439 vectors of [rfc8439_mac_vectors.py](src/poly1305/rfc8439_mac_vectors.py). |
-| [soc/](soc/) | The SoC's gzip'd Verilog: the shared core `top.filelist` uses, and the standalone encrypt and decrypt cores for the block benches. |
+| [soc/](soc/) | The SoC's gzip'd Verilog: the shared core `top.filelist` uses, and the standalone encrypt and decrypt cores for the block benches; the shared and decrypt cores also built with `--decrypt-stream` (`*.stream.v.gz`, streaming decrypt). |
 | [latency_hints/](latency_hints/) | Kept pipeline depths (`latency_profile.json`) of the 256-bit profile, for `--latency-hints`. The 128-bit profile has no depth to search for. |
 | [pipelinec.ref](pipelinec.ref) | Oldest PipelineC commit this design works with. |
 | `generated-files/` | Ignored local build outputs, synthesis cache, and measurements. |
@@ -319,6 +320,7 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | 256 bits only: initialization/finalization FSM latency caps; defaults `44` / `45`. The 128-bit profile keeps `64` / `64` in its name without effect. |
 | `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other profiles default to `85` when sharing both resources, otherwise `30`. |
 | `-D CHACHA20_PASSES=N` (`build.py` only) | `CHACHA20_PASSES` | Times a block goes through ChaCha20's rounds: `1` (256 bits: 20 rounds, a block per clock) or `2` (128 bits: 10 rounds, a block per two clocks). Default: by width ([block pipeline](src/chacha20/chacha20_design.md#block-pipeline)). |
+| `--decrypt-stream` (`build.py` only) | `DECRYPT_STREAM` | `0` (default): decrypt releases a packet's plaintext after its tag is checked (`wait_to_verify`). `1`: at once, every beat but the last with `is_verified_out` 0; the last beat waits for the verdict and carries it (`stream_to_verify`), the same FIFO depth. The SoC's streaming decrypt (`1.hw/top_pkg.sv` `TOP_STREAM_DECRYPT`) needs it: `soc/<core>.stream.v.gz`. Output directories end in `-stream`. |
 | `--soc` | `DATA_BITWIDTH`, `TARGET_MHZ` | SoC profile: `--data-bitwidth 128 --target-mhz 80`, the DPE stream width and clock. A different explicit value for either is an error. |
 
 Thanks to **FPGA-House-AG** for the

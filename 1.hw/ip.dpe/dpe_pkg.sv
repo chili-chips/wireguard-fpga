@@ -45,12 +45,12 @@
 package dpe_pkg;
   // The widths of the DPE stream (axis_if), in one place: its interfaces, the
   // blocks that use them and the AXI-Stream modules they instantiate
-  localparam int DPE_DATA_BYTES = 16;                  // a beat: 16 bytes
-  localparam int DPE_DATA_W     = 8 * DPE_DATA_BYTES;  // tdata, 128 bits
-  localparam int DPE_KEEP_W     = DPE_DATA_BYTES;      // tkeep, a bit per byte
-  localparam int DPE_PEERS      = 64;                  // WireGuard peers: cryptokey entries
-  localparam int DPE_ID_W       = $clog2(DPE_PEERS);   // tid, the peer index: 6 bits
-  localparam int DPE_PORTS      = 5;                   // the CPU (address 0) and Ethernet 1 to 4
+  localparam int DPE_DATA_BYTES = 16;  // a beat: 16 bytes
+  localparam int DPE_DATA_W = 8 * DPE_DATA_BYTES;  // tdata, 128 bits
+  localparam int DPE_KEEP_W = DPE_DATA_BYTES;  // tkeep, a bit per byte
+  localparam int DPE_PEERS = 64;  // WireGuard peers: cryptokey entries
+  localparam int DPE_ID_W = $clog2(DPE_PEERS);  // tid, the peer index: 6 bits
+  localparam int DPE_PORTS = 5;  // the CPU (address 0) and Ethernet 1 to 4
 
   // Build option of the WireGuard data path (dpe_switch, dpe_wg_encryptor,
   // dpe_wg_decryptor): a frame that passes (bypass) may leave before packets
@@ -68,7 +68,21 @@ package dpe_pkg;
   // (10.3 and 10.1 clocks a packet, against 18 with 4; #119). One LUT-RAM
   // queue entry each (about 320 bits in the encryptor, 210 in the decryptor).
   // At most 8: the decryptor checks it (the core's verify FIFO, VERIFY_BEATS).
-  localparam int DPE_OVERLAP    = 8;
+  localparam int DPE_OVERLAP = 8;
+
+  // The crypto core's decrypt verify FIFO, in beats: the netlist's
+  // verify_fifo_depth, 8 packets of the most plaintext (VERIFY_HELD_PACKETS
+  // in 3.build/pypeline_build/src/aead_types.py). The decryptor bounds
+  // DPE_OVERLAP by it; top_pkg's core profile names it (CORE_VERIFY_BEATS),
+  // run-lint checks it against the netlist.
+  localparam int DPE_VERIFY_BEATS = 1024;
+
+  // Each port's FIFO, in bytes (Ethernet TX and RX: eth_mac; the CPU's:
+  // cpu_fifo): 512 words of 16 bytes, all the depth of the RAMB18s their
+  // width takes (4 KB would leave half of each empty). A frame needs under
+  // 2 KB; the rest rides out longer pauses (tready low) without dropping
+  // frames, at no cost.
+  localparam int DPE_PORT_FIFO_BYTES = 8192;
 
   typedef logic [7:0] byte_t;
   typedef logic [DPE_DATA_W-1:0] dpe_data_t;  // a beat
@@ -87,14 +101,28 @@ package dpe_pkg;
     DPE_ADDR_BCAST    = 3'h7   // every port
   } dpe_addr_t;
 
-  // AXI-Stream TUSER of the DPE: TUSER[7] bypass_all, [6] bypass_stage,
-  // [5:3] src, [2:0] dst (the order of the fields)
+  // AXI-Stream TUSER of the DPE: TUSER[8] bad, [7] bypass_all, [6]
+  // bypass_stage, [5:3] src, [2:0] dst (the order of the fields).
+  // bad counts only with tlast: the frame is bad, drop it (a frame FIFO does:
+  // the Ethernet TX FIFO, the CPU's FIFO; a MAC that streams would end it with
+  // a bad FCS). Only the decryptor sets it, with streaming decrypt (top_pkg
+  // STREAM_DECRYPT), on a frame whose tag did not check out; 0 everywhere else
   typedef struct packed {
+    logic      bad;           // [8]   with tlast: the frame is bad, drop it
     logic      bypass_all;    // [7]   skip the whole DPE
     logic      bypass_stage;  // [6]   skip the next DPE stage
     dpe_addr_t src;           // [5:3] where the packet came from
     dpe_addr_t dst;           // [2:0] where it goes
   } dpe_tuser_t;
+
+  // tuser.bad alone, the rest 0: a frame FIFO's bad-frame value and mask
+  // (axis_fifo USER_BAD_FRAME_VALUE, _MASK)
+  function automatic logic [31:0] dpe_tuser_bad_mask();
+    dpe_tuser_t u;
+    u     = '0;
+    u.bad = 1'b1;
+    return 32'(u);
+  endfunction
 endpackage : dpe_pkg
 `endif
 

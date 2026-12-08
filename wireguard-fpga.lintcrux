@@ -28,6 +28,7 @@
     "1.hw/external_lib/ethernet/ssio_sdr_in.sv",
     "1.hw/external_lib/ethernet/lfsr.sv",
     "1.hw/ip.infra/soc_pkg.sv",
+    "1.hw/top_pkg.sv",
     "1.hw/ip.infra/soc_if.sv",
     "1.hw/ip.eth/gmii_if.sv",
     "3.build/csr_build/generated-files/csr_pkg.sv",

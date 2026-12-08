@@ -546,7 +546,7 @@ module tb;
           from_src.tdata[8*b+:8] = (16 * k + b < frames[f].len) ? frame_byte(f, 16 * k + b) : 8'h00;
         from_src.tkeep = keep_of(f, k);
         from_src.tlast = (k == beats - 1);
-        from_src.tuser = '{bypass_all: frames[f].bypass_all, bypass_stage: frames[f].bypass_stage,
+        from_src.tuser = '{bad: 1'b0, bypass_all: frames[f].bypass_all, bypass_stage: frames[f].bypass_stage,
                            src: f_src[f], dst: frames[f].dst};
         from_src.tid = frames[f].tid;
         do @(posedge clk); while (!from_src.tready);
@@ -798,13 +798,13 @@ module tb;
         if (ttl_exp_plain(f) && rx_beat == 0) ttl_cpu++;
         if (echo_dec(f) && rx_beat == 0) echo_cpu++;
         if (frames[f].bypass_all) begin
-          want_user = '{bypass_all: 1'b1, bypass_stage: frames[f].bypass_stage,
+          want_user = '{bad: 1'b0, bypass_all: 1'b1, bypass_stage: frames[f].bypass_stage,
                         src: f_src[f], dst: frames[f].dst};
           want_tid = frames[f].tid;
         end
         else begin
           // the encryptor next: bypassed unless the route goes through the tunnel
-          want_user = '{bypass_all: 1'b0, bypass_stage: ~r.encrypt,
+          want_user = '{bad: 1'b0, bypass_all: 1'b0, bypass_stage: ~r.encrypt,
                         src: f_src[f], dst: r.dst};
           // its peer through the tunnel; plain: 0, but a decrypted frame to
           // the CPU (#97: the echo request, a next hop without a MAC): its peer

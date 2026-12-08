@@ -37,6 +37,8 @@ ${HW_SRC}/external_lib/ethernet/lfsr.sv
 
 #---Common packages and interfaces
 ${HW_SRC}/ip.infra/soc_pkg.sv
+#---the build choices of top: version, feature switches, CPU options, core profile
+${HW_SRC}/top_pkg.sv
 ${HW_SRC}/ip.infra/soc_if.sv
 ${HW_SRC}/ip.eth/gmii_if.sv
 

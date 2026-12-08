@@ -528,6 +528,7 @@ module bfm_uart #(
       string rt5[$]   = '{"config routes", $sformatf("%0d", RT_ENC), "", "", $sformatf("%0d", CK_E), "1",
                           "", "", ""};
       bit    ck_ok;
+      bit    ver_ok;  // a boot printed the hardware version
       // the network, as config network asks for it: eth1 .. eth4 address and
       // mask (Enter: kept), a new MAC (y), WireGuard's port and UDP port
       string net[$]   = '{"config network", "", "", "192.168.50.1", "255.255.255.0", "", "", "",
@@ -616,12 +617,22 @@ module bfm_uart #(
               rd_v[1][8] === 1'b1 && rd_v[2][8] === 1'b1;
       if (!ck_ok) $display("%t UART_REBOOT_TEST: no configuration: route %0d peer_idx %h dst %h, route %0d dst %h",
                            $time, RT_ENC, rd_v[0], rd_v[1], RT_PLAIN, rd_v[2]);
-      if (set_ok && save_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok && net_ok && ck_ok)
+      // each boot prints the hardware version (csr.hw_version, 1.hw/top_pkg.sv)
+      ver_ok = 1'b0;
+      foreach (lines_q[i]) begin
+         if (lines_q[i].len() > 10 && lines_q[i].substr(0, 9) == "Hardware v") begin
+            if (!ver_ok) $display("%t UART_REBOOT_TEST: version line: %s", $time, lines_q[i]);
+            ver_ok = 1'b1;
+         end
+      end
+      if (!ver_ok) $display("%t UART_REBOOT_TEST: no version line (Hardware v...)", $time);
+      if (set_ok && save_ok && ck_cleared >= 2 && rd_ok && bad_clr == 0 && rt_ok && net_ok && ck_ok &&
+          ver_ok)
          $display("%t UART_REBOOT_TEST: PASS (entry %0d, encrypt route %0d, plain route %0d, network set, entry valid, saved, reboot, the table cleared %0t after the command: the entry read back 0 (valid clear, #105), the hand-made encrypt route a drop route (entry 0), the plain ones valid, the network as saved; then erase config, route %0d on entry %0d again, reboot: a drop route (ck_reset), route %0d valid)",
                   $time, CK_E, RT_ENC, RT_PLAIN, t_clr, RT_ENC, CK_E, RT_PLAIN);
       else
-         $display("%t UART_REBOOT_TEST: FAIL (set and read back: %0d, saved: %0d, table clears: %0d (want 3), read after: %0d, %0d words not 0, routes after: %0d, network after: %0d, no configuration: %0d)",
-                  $time, set_ok, save_ok, ck_cleared, rd_ok, bad_clr, rt_ok, net_ok, ck_ok);
+         $display("%t UART_REBOOT_TEST: FAIL (set and read back: %0d, saved: %0d, table clears: %0d (want 3), read after: %0d, %0d words not 0, routes after: %0d, network after: %0d, no configuration: %0d, version: %0d)",
+                  $time, set_ok, save_ok, ck_cleared, rd_ok, bad_clr, rt_ok, net_ok, ck_ok, ver_ok);
       reboot_done = 1'b1;
    endtask: reboot_ck
 

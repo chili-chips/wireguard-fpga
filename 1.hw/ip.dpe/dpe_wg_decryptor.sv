@@ -46,7 +46,8 @@
 //   check), not the entry it decrypted on. Dropped whole:
 //   - a frame whose tag does not check out: the core holds the plaintext
 //     until its tag is checked (wait_to_verify), then flags it with
-//     decrypt_m_verified;
+//     decrypt_m_verified. With STREAM (streaming decrypt) it is sent whole,
+//     marked bad on its last beat, not dropped here: see below;
 //   - one too short to hold a block and a tag: the core would give no
 //     plaintext for it, so it never reaches the core. A WireGuard keepalive
 //     (an empty payload: the tag alone) does not come here: the
@@ -132,6 +133,20 @@
 //   check (two 64-bit subtracts, a window bit) is registered; the window
 //   shift runs on registers a clock later.
 //
+//   STREAM (streaming decrypt, top_pkg STREAM_DECRYPT; the core built with
+//   build.py --decrypt-stream, stream_to_verify): the core releases a
+//   packet's plaintext as it decrypts it, decrypt_m_verified 0, and holds
+//   only its last beat until the tag is checked; that beat carries the
+//   verdict. Emit sends the frame on at once (the replay window and the
+//   lengths are checked before its first beat, as without STREAM) and holds
+//   the frame's last beat until the core's last beat is in: with the usual
+//   padding (to 16 bytes) the same beat, else emit takes the rest of the
+//   core's beats first (EMIT_HOLD). A frame whose tag checked out ends as
+//   usual; one whose tag did not ends with tuser.bad on its last beat, and
+//   nothing after it changes: the frame FIFO it goes to drops it (Ethernet
+//   TX, the CPU). The replay window is marked seen only with a good tag, on
+//   the core's last beat, so a forged frame never marks its counter seen.
+//
 //   The ChaCha20-Poly1305 core is outside, on the core_* ports: dpe_switch
 //   connects one core shared by both directions (decrypt_* side), the
 //   block bench (4.sim/rtl/dpe_wg_decryptor) a standalone decrypt core.
@@ -150,7 +165,7 @@ module dpe_wg_decryptor
     // (about 210 bits of LUTRAM) each; 3 reach it at 1420 B, 8 at 20 B. At
     // most 8: the core holds their plaintext until their tags are checked
     // (see VERIFY_BEATS)
-    parameter int OVERLAP    = DPE_OVERLAP,
+    parameter int OVERLAP      = DPE_OVERLAP,
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
@@ -166,7 +181,16 @@ module dpe_wg_decryptor
     //    IPv4 allows. The system bench checks it (sys_check.py flow_order).
     // 0: every frame leaves in the order it came, and mixed traffic goes one
     //    packet at a time through each block.
-    parameter bit PASS_AHEAD = DPE_PASS_AHEAD
+    parameter bit PASS_AHEAD   = DPE_PASS_AHEAD,
+    // the core's verify FIFO, in beats (DPE_VERIFY_BEATS in dpe_pkg: the
+    // netlist's verify_fifo_depth)
+    parameter int VERIFY_BEATS = DPE_VERIFY_BEATS,
+    // streaming decrypt (top_pkg STREAM_DECRYPT has the pros and cons). 1:
+    // the plaintext leaves before its tag is checked, a bad tag marks the
+    // frame (tuser.bad on its last beat); needs the core built with
+    // build.py --decrypt-stream. 0 (default): the core holds the plaintext
+    // until its tag is checked, a bad packet never leaves
+    parameter bit STREAM       = 1'b0
 ) (
     axis_if.s_axis inp,
     axis_if.m_axis outp,
@@ -193,9 +217,9 @@ module dpe_wg_decryptor
   // OVERLAP packets of the most plaintext. If not, a full FIFO stops the
   // shared ChaCha20 for both directions while the encryptor waits for its
   // packets (a bypass frame waits for them), and the egress lookup for the
-  // encryptor: a deadlock with mixed traffic. 1024: 8 such packets, the
-  // core's VERIFY_HELD_PACKETS (3.build/pypeline_build/src/aead_types.py)
-  localparam int VERIFY_BEATS = 1024;
+  // encryptor: a deadlock with mixed traffic. The streaming core holds less
+  // (a packet's last beat and what comes behind it), but the same bound
+  // keeps it from ever filling
   if ((OVERLAP < 1) ||
       (OVERLAP * ((int'(AEAD_MAX_PT_BYTES) + BEAT_BYTES - 1) / BEAT_BYTES) > VERIFY_BEATS))
   begin : g_bad_overlap
@@ -229,7 +253,9 @@ module dpe_wg_decryptor
     EMIT_WIN,    // check the counter against it
     EMIT_FIRST,  // Ethernet header and plaintext bytes 0, 1; or drop it all
     EMIT_BODY,   // the plaintext, shifted by 2
-    EMIT_DROP    // the rest of the core's beats: padding, or a bad packet
+    EMIT_DROP,   // the rest of the core's beats: padding, or a bad packet
+    EMIT_HOLD    // STREAM: the frame's last beat (held) waits for the core's
+                 // last beat, the verdict; then goes, tuser.bad if bad
   } emit_t;
 
   // a core beat: the frame beat before's last CARRY_BYTES bytes, then
@@ -300,9 +326,11 @@ module dpe_wg_decryptor
     len16_t         ip_len;     // [160:145] the plaintext IPv4 total length
     len16_t         sent;       // [144:129] IPv4 bytes out so far
     logic           core_done;  // [128]   the core's last beat is in
-    beat_t          held;       // [127:0] the plaintext beat before
+    beat_t          held;       // [127:0] the plaintext beat before (EMIT_HOLD: the frame's last)
   } emit_regs_t;
   emit_regs_t e, e_next;
+  // STREAM: the core's last beat is in (core_done) and its tag checked out
+  logic e_ok, e_ok_next;
 
   // the queue: one entry per packet fed and not yet emitting (LUTRAM, data:
   // no reset)
@@ -340,6 +368,7 @@ module dpe_wg_decryptor
 
   dpe_tuser_t tuser_out;
   assign tuser_out = '{
+          bad: 1'b0,  // STREAM: set on a bad frame's last beat (emit)
           bypass_all: 1'b0,
           bypass_stage: 1'b0,
           src: e.pkt.tuser_src,
@@ -378,8 +407,15 @@ module dpe_wg_decryptor
 
   // emit has the output: inside a frame, or starting one (the core releases
   // the packet's plaintext)
-  logic  emit_out;
-  assign emit_out = (e.emit == EMIT_BODY) | ((e.emit == EMIT_FIRST) & from_decrypt.tvalid);
+  logic emit_out;
+  assign emit_out = (e.emit           == EMIT_BODY)
+                  | ((e.emit          == EMIT_FIRST) & from_decrypt.tvalid)
+                  | (STREAM & (e.emit == EMIT_HOLD));
+
+  // the tag did not check out: the core's verdict, on every beat; STREAM
+  // (the streaming core), on its last beat only
+  logic  tag_bad;
+  assign tag_bad = STREAM ? (from_decrypt.tlast & ~verified) : ~verified;
 
   // a bypass frame may start now; it has the output (pass_now)
   logic  pass_ok, pass_now;
@@ -505,11 +541,13 @@ module dpe_wg_decryptor
       e.ip_len     <= '0;
       e.sent       <= '0;
       e.core_done  <= 1'b0;
+      e_ok         <= 1'b0;
       e.held       <= '0;
     end
     else begin
-      r <= r_next;
-      e <= e_next;
+      r    <= r_next;
+      e    <= e_next;
+      e_ok <= e_ok_next;
     end
   end
 
@@ -518,6 +556,7 @@ module dpe_wg_decryptor
     r_next              = r;
     r_next.offered      = 1'b0;
     e_next              = e;
+    e_ok_next           = e_ok;
     q_push              = 1'b0;
     q_pop               = 1'b0;
     done_pkt            = 1'b0;
@@ -751,12 +790,14 @@ module dpe_wg_decryptor
         // when the core has no plaintext for emit)
         if (!PASS_AHEAD || !pass_now) begin
           // the tag checked out, the counter is new: mark it seen (whatever
-          // the plaintext holds, as WireGuard does)
-          if (dec_out_hs && verified && e.fresh) begin
+          // the plaintext holds, as WireGuard does). STREAM: with the core's
+          // last beat, below
+          if (!STREAM && dec_out_hs && verified && e.fresh) begin
             e_next.win_wb = 1'b1;
           end
           // the feed of this packet is done: the core keeps the plaintext until the tag
-          if (!verified || !e.fresh || ip_len_first < len16_t'(IPV4_HDR_LEN) ||
+          // (STREAM: its last beat only)
+          if (tag_bad || !e.fresh || ip_len_first < len16_t'(IPV4_HDR_LEN) ||
               ip_len_first > e.pkt.core_bytes - len16_t'(POLY1305_TAG_LEN)) begin
             from_decrypt.tready = 1'b1;
             if (dec_out_hs) begin
@@ -773,6 +814,7 @@ module dpe_wg_decryptor
               e_next.ip_len    = ip_len_first;
               e_next.sent      = len16_t'(PT_HEAD_BYTES);
               e_next.core_done = from_decrypt.tlast;
+              e_ok_next        = verified;
               e_next.emit      = EMIT_BODY;
             end
           end
@@ -781,26 +823,51 @@ module dpe_wg_decryptor
 
       EMIT_BODY: begin
         if (rem <= len16_t'(BEAT_BYTES - PT_HEAD_BYTES) || e.core_done) begin
-          // the rest is in held (or the core has no more: cut there)
-          muxed.tvalid = 1'b1;
-          muxed.tdata  = beat_t'(e.held[DPE_DATA_W-1:PT_HEAD_W]);
-          muxed.tkeep  = keep_first(rem) & keep_first(len16_t'(BEAT_BYTES - PT_HEAD_BYTES));
-          muxed.tlast  = 1'b1;
-          if (muxed_hs) begin
-            done_pkt    = e.core_done;
-            e_next.emit = e.core_done ? EMIT_IDLE : EMIT_DROP;
+          if (STREAM && !e.core_done) begin
+            // STREAM: the rest is in held, but the core has more (padding
+            // past the IPv4 length): the frame's last beat waits for the
+            // core's last, the verdict
+            e_next.held = beat_t'(e.held[DPE_DATA_W-1:PT_HEAD_W]);
+            e_next.emit = EMIT_HOLD;
+          end
+          else begin
+            // the rest is in held (or the core has no more: cut there)
+            muxed.tvalid = 1'b1;
+            muxed.tdata  = beat_t'(e.held[DPE_DATA_W-1:PT_HEAD_W]);
+            muxed.tkeep  = keep_first(rem) & keep_first(len16_t'(BEAT_BYTES - PT_HEAD_BYTES));
+            muxed.tlast  = 1'b1;
+            if (STREAM) begin
+              muxed.tuser.bad = ~e_ok;  // only STREAM marks: else untouched
+            end
+            if (muxed_hs) begin
+              done_pkt    = e.core_done;
+              e_next.emit = e.core_done ? EMIT_IDLE : EMIT_DROP;
+            end
+          end
+        end
+        else if (STREAM && rem <= len16_t'(BEAT_BYTES) && !from_decrypt.tlast) begin
+          // STREAM: the frame's last beat, not the core's: take the core's
+          // beat into it and hold it for the verdict
+          from_decrypt.tready = 1'b1;
+          if (dec_out_hs) begin
+            e_next.held = {from_decrypt.tdata[PT_HEAD_W-1:0], e.held[DPE_DATA_W-1:PT_HEAD_W]};
+            e_next.emit = EMIT_HOLD;
           end
         end
         else begin
-          muxed.tvalid        = from_decrypt.tvalid;
-          muxed.tdata         = {from_decrypt.tdata[PT_HEAD_W-1:0], e.held[DPE_DATA_W-1:PT_HEAD_W]};
-          muxed.tkeep         = keep_first(rem);
-          muxed.tlast         = rem <= len16_t'(BEAT_BYTES);
+          muxed.tvalid = from_decrypt.tvalid;
+          muxed.tdata  = {from_decrypt.tdata[PT_HEAD_W-1:0], e.held[DPE_DATA_W-1:PT_HEAD_W]};
+          muxed.tkeep  = keep_first(rem);
+          muxed.tlast  = rem <= len16_t'(BEAT_BYTES);
+          if (STREAM) begin
+            muxed.tuser.bad = muxed.tlast & ~verified;
+          end
           from_decrypt.tready = muxed.tready;
           if (dec_out_hs) begin
             e_next.held      = from_decrypt.tdata;
             e_next.sent      = e.sent + len16_t'(BEAT_BYTES);
             e_next.core_done = from_decrypt.tlast;
+            e_ok_next        = verified;
             if (muxed.tlast) begin
               done_pkt    = from_decrypt.tlast;
               e_next.emit = from_decrypt.tlast ? EMIT_IDLE : EMIT_DROP;
@@ -817,8 +884,43 @@ module dpe_wg_decryptor
         end
       end
 
+      // STREAM: the frame's last beat in held; the core's beats up to its
+      // last (the padding past the IPv4 length) go first, then the beat,
+      // tuser.bad if the tag did not check out. Without STREAM never entered
+      // (as default)
+      EMIT_HOLD: begin
+        if (!STREAM) begin
+          e_next.emit = EMIT_IDLE;
+        end
+        else if (!e.core_done) begin
+          from_decrypt.tready = 1'b1;
+          if (dec_out_hs) begin
+            e_next.core_done = from_decrypt.tlast;
+            e_ok_next        = verified;
+          end
+        end
+        else begin
+          muxed.tvalid    = 1'b1;
+          muxed.tdata     = e.held;
+          muxed.tkeep     = keep_first(rem);
+          muxed.tlast     = 1'b1;
+          muxed.tuser.bad = ~e_ok;
+          if (muxed_hs) begin
+            done_pkt    = 1'b1;
+            e_next.emit = EMIT_IDLE;
+          end
+        end
+      end
+
       default: e_next.emit = EMIT_IDLE;
     endcase
+
+    // STREAM: the verdict comes with the core's last beat, in whichever
+    // state emit takes it (FIRST, BODY, DROP, HOLD): a good tag on a fresh
+    // counter marks the counter seen; a bad tag never does
+    if (STREAM && dec_out_hs && from_decrypt.tlast && verified && e.fresh) begin
+      e_next.win_wb = 1'b1;
+    end
   end
 
   assign idle = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid & emit_done;
@@ -847,6 +949,38 @@ module dpe_wg_decryptor
       assert (int'(in_core) <= OVERLAP)
       else begin
         $error("dpe_wg_decryptor: %0d packets in the core", in_core);
+      end
+    end
+  end
+
+  // the core netlist matches STREAM (top_pkg's core profile): a holding core
+  // (wait_to_verify) gives the verdict on every beat of a packet, the
+  // streaming one (build.py --decrypt-stream) on its last beat only, 0 before
+  logic sim_mid;  // a packet's beat came, not its last
+  logic sim_ver;  // the verdict on that packet's beats so far
+  always_ff @(posedge inp.clk) begin
+    if (inp.rst) begin
+      sim_mid <= 1'b0;
+      sim_ver <= 1'b0;
+    end
+    else begin
+      if (dec_out_hs) begin
+        sim_mid <= ~from_decrypt.tlast;
+        sim_ver <= verified;
+      end
+      if (STREAM) begin
+        assert (!(from_decrypt.tvalid && !from_decrypt.tlast && verified))
+        else begin
+          $error("dpe_wg_decryptor: STREAM, %s",
+                 "a verdict before a packet's last beat: a core built without --decrypt-stream");
+        end
+      end
+      else begin
+        assert (!(from_decrypt.tvalid && sim_mid && verified != sim_ver))
+        else begin
+          $error("dpe_wg_decryptor: %s",
+                 "the verdict changes within a packet: a --decrypt-stream core needs STREAM");
+        end
       end
     end
   end

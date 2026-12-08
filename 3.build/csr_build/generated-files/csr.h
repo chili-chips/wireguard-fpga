@@ -445,22 +445,22 @@ typedef union {
 } csr__hw_id_t;
 
 // reg - csr::hw_version
-#define CSR__HW_VERSION__PATCH_bm 0xffff
-#define CSR__HW_VERSION__PATCH_bp 0
-#define CSR__HW_VERSION__PATCH_bw 16
-#define CSR__HW_VERSION__PATCH_reset 0x0
-#define CSR__HW_VERSION__MINOR_bm 0xff0000
-#define CSR__HW_VERSION__MINOR_bp 16
-#define CSR__HW_VERSION__MINOR_bw 8
+#define CSR__HW_VERSION__MINOR_bm 0xffff
+#define CSR__HW_VERSION__MINOR_bp 0
+#define CSR__HW_VERSION__MINOR_bw 16
 #define CSR__HW_VERSION__MINOR_reset 0x0
+#define CSR__HW_VERSION__MIDDLE_bm 0xff0000
+#define CSR__HW_VERSION__MIDDLE_bp 16
+#define CSR__HW_VERSION__MIDDLE_bw 8
+#define CSR__HW_VERSION__MIDDLE_reset 0x0
 #define CSR__HW_VERSION__MAJOR_bm 0xff000000
 #define CSR__HW_VERSION__MAJOR_bp 24
 #define CSR__HW_VERSION__MAJOR_bw 8
-#define CSR__HW_VERSION__MAJOR_reset 0x1
+#define CSR__HW_VERSION__MAJOR_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
-        uint32_t PATCH :16;
-        uint32_t MINOR :8;
+        uint32_t MINOR :16;
+        uint32_t MIDDLE :8;
         uint32_t MAJOR :8;
     } f;
     uint32_t w;
@@ -673,13 +673,18 @@ typedef struct __attribute__ ((__packed__)) {
 #define CSR__HW_CFG__UART_TICK_CLKS_bp 8
 #define CSR__HW_CFG__UART_TICK_CLKS_bw 8
 #define CSR__HW_CFG__UART_TICK_CLKS_reset 0x0
+#define CSR__HW_CFG__STREAM_DECRYPT_bm 0x10000
+#define CSR__HW_CFG__STREAM_DECRYPT_bp 16
+#define CSR__HW_CFG__STREAM_DECRYPT_bw 1
+#define CSR__HW_CFG__STREAM_DECRYPT_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t sim :1;
         uint32_t :3;
         uint32_t uart_rx_awidth :4;
         uint32_t uart_tick_clks :8;
-        uint32_t :16;
+        uint32_t stream_decrypt :1;
+        uint32_t :15;
     } f;
     uint32_t w;
 } csr__hw_cfg_t;

@@ -17,6 +17,11 @@
 # the start: SEED=<n> repeats a run, SEED=off starts them at 0. JanusHDL
 # (4-state) runs with --xprop merge, so an if or case on X shows too
 # (XPROP=standard: as the standard has it), and --strict (JHDL_FLAGS).
+# STREAM_DECRYPT=1 (a bench with a crypto core): streaming decrypt (top_pkg
+# TOP_STREAM_DECRYPT): tb's STREAM_DECRYPT parameter 1, and every core
+# netlist the file lists name taken in its streaming build,
+# soc/<core>.stream.v (build.py --decrypt-stream: the decrypt and the shared
+# core; the encrypt core has none).
 # PLUSARGS reach the simulation (e.g. PLUSARGS=+trng_rings=1); the -G options
 # in VFLAGS set tb's parameters on every simulator. TIMESCALE is
 # 1ns/1ns unless a bench sets another: no `timescale in our HDL, the command
@@ -40,6 +45,14 @@ BLD_DIR ?= $(CURDIR)/../../../3.build
 HW_SRC  ?= $(CURDIR)/../../../1.hw
 SIM_SRC ?= $(CURDIR)/../../../4.sim
 export BLD_DIR HW_SRC SIM_SRC TB_NAME
+
+# STREAM_DECRYPT=1: the file lists as one, the cores' streaming netlists in
+STREAM_DECRYPT ?= 0
+ifeq ($(STREAM_DECRYPT),1)
+  override VFLAGS += -GSTREAM_DECRYPT=1
+  STREAM_SRC_F := $(SRC_F)
+  SRC_F      := $(OUT)/stream.filelist
+endif
 
 # The file lists with their variables expanded, for Icarus and JanusHDL
 EXPAND   = sed -e 's|$${HW_SRC}|$(HW_SRC)|g' -e 's|$${BLD_DIR}|$(BLD_DIR)|g' \
@@ -70,6 +83,10 @@ clean:
 $(OUT)/files.f: $(SRC_F)
 	@mkdir -p $(OUT)
 	@for f in $(SRC_F); do $(EXPAND) $$f; done > $@
+
+$(OUT)/stream.filelist: $(STREAM_SRC_F)
+	@mkdir -p $(OUT)
+	@sed -e 's,\(/pypeline_build/soc/chacha20poly1305_\(decrypt\|encrypt_decrypt_shared\)\)\.v$$,\1.stream.v,' $(STREAM_SRC_F) > $@
 
 # top.filelist with the DUMMY switch (the fixed crossbar) in place of the
 # WireGuard data path, for a bench that sets SRC_F = $(TOP_DUMMY_F)

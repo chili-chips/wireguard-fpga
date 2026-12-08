@@ -44,25 +44,33 @@ module top
   import csr_pkg::*;
   import soc_pkg::*;
   import dpe_pkg::*;
+  import top_pkg::*;
 #(
     // uart.sv's bus-master timeout (2**n ticks); the co-simulation sets it
     // lower to test it in a short run (4.sim/tb.sv)
-    parameter int    UART_TIMEOUT_LOG2 = 21,
+    parameter int    UART_TIMEOUT_LOG2   = TOP_UART_TIMEOUT_LOG2,
     // uart.sv's time base (clocks - 1, the 1us tick); the co-simulation runs
     // the UART faster with a lower one (0: a tick every clock, a bit in 8.68)
-    parameter int    UART_TICK_CLKS    = NUM_1US_CLKS,
+    parameter int    UART_TICK_CLKS      = NUM_1US_CLKS,
     // uart.sv's RX FIFO: 2**n bytes (sync_fifo_srl: 4 to 8; #102)
-    parameter int    UART_RX_AWIDTH    = 6,
+    parameter int    UART_RX_AWIDTH      = TOP_UART_RX_AWIDTH,
     // flash_spi's SCK: clocks per half period (4: 10 MHz, the hardware's);
     // the co-simulation runs the flash faster with a lower one (2: 20 MHz,
     // the least flash_spi takes)
-    parameter int    FLASH_HALF_CLKS   = 4,
+    parameter int    FLASH_HALF_CLKS     = TOP_FLASH_HALF_CLKS,
     // 1: a simulation bench (4.sim/tb.sv), csr.hw_cfg.sim: the firmware
     // skips its banner. 0 in hardware
-    parameter bit    SIM_BENCH         = 1'b0,
+    parameter bit    SIM_BENCH           = 1'b0,
     // the program in IMEM at time 0 (imem.sv INIT_FILE): "" is
     // imem.INIT.vh, built in; the co-simulation reads a $readmemh file
-    parameter string IMEM_INIT_FILE    = ""
+    parameter string IMEM_INIT_FILE      = "",
+    // the build choices (top_pkg has their pros and cons): streaming
+    // decrypt (it needs the core netlist built for it, top.filelist), and
+    // the CPU's options (eduBOS5's; PicoRV32 maps them)
+    parameter bit    STREAM_DECRYPT      = TOP_STREAM_DECRYPT,
+    parameter bit    CPU_USE_HW_MUL      = TOP_CPU_USE_HW_MUL,
+    parameter bit    CPU_STORE_WAITS_RDY = TOP_CPU_STORE_WAITS_RDY,
+    parameter bit    CPU_EN_COUNTERS     = TOP_CPU_EN_COUNTERS
 ) (
     input        clk_p,     //board clock positive
     input        clk_n,     //board clock negative
@@ -214,9 +222,12 @@ module top
 
   //---------------------------------
   soc_cpu #(
-      .ADDR_RESET     (32'h0000_0000),
-      .NUM_WORDS_IMEM (NUM_WORDS_IMEM),
-      .IMEM_INIT_FILE (IMEM_INIT_FILE)
+      .ADDR_RESET      (32'h0000_0000),
+      .NUM_WORDS_IMEM  (NUM_WORDS_IMEM),
+      .IMEM_INIT_FILE  (IMEM_INIT_FILE),
+      .USE_HW_MUL      (CPU_USE_HW_MUL),
+      .STORE_WAITS_RDY (CPU_STORE_WAITS_RDY),
+      .EN_COUNTERS     (CPU_EN_COUNTERS)
   ) u_cpu (
       .bus (bus_cpu),  //MST
 
@@ -318,6 +329,37 @@ module top
   assign to_csr.hw_cfg.sim.next            = SIM_BENCH;
   assign to_csr.hw_cfg.uart_rx_awidth.next = 4'(UART_RX_AWIDTH);
   assign to_csr.hw_cfg.uart_tick_clks.next = 8'(UART_TICK_CLKS);
+  assign to_csr.hw_cfg.stream_decrypt.next = STREAM_DECRYPT;
+
+  // the hardware version (csr.hw_version): top_pkg's
+  if ((REV_MAJOR > 255) || (REV_MIDDLE > 255) || (REV_MINOR > 65535)) begin : g_bad_rev
+    $error(
+        "top: version %0d.%0d.%0d, at most 255.255.65535 (csr.hw_version)",
+        REV_MAJOR,
+        REV_MIDDLE,
+        REV_MINOR
+    );
+  end
+  assign to_csr.hw_version.MAJOR.next  = 8'(REV_MAJOR);
+  assign to_csr.hw_version.MIDDLE.next = 8'(REV_MIDDLE);
+  assign to_csr.hw_version.MINOR.next  = 16'(REV_MINOR);
+
+  // the crypto core's profile (top_pkg) against this design: its beat and
+  // its clock (the netlist's design and clock port are checked by name in
+  // dpe_switch, the rest by run-lint and in simulation)
+  if ((CORE_DATA_W != DPE_DATA_W) || (CORE_MHZ * PERIOD_PS != 1_000_000) ||
+      (CORE_TAG_QUEUE < DPE_OVERLAP)) begin : g_bad_core
+    $error(
+        "top: core profile %0d bits, %0d MHz, %0d tags; %s %0d bits, %0d ps, %0d",
+        CORE_DATA_W,
+        CORE_MHZ,
+        CORE_TAG_QUEUE,
+        "the DPE's beat, clock, DPE_OVERLAP:",
+        DPE_DATA_W,
+        PERIOD_PS,
+        DPE_OVERLAP
+    );
+  end
 
   // true random number generator (csr.trng, #2): ring oscillators, health tests
   trng u_trng (
@@ -356,7 +398,9 @@ module top
   //==========================================================================
   // DPE
   //==========================================================================
-  dpe u_dpe (
+  dpe #(
+      .STREAM_DECRYPT (STREAM_DECRYPT)
+  ) u_dpe (
       .from_csr               (from_csr),                //i
       .to_csr_dpe             (to_csr.dpe),              //o
       .to_csr_routing_table   (to_csr.routing_table),    //o

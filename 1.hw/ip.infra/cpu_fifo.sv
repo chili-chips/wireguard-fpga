@@ -141,6 +141,7 @@ module cpu_fifo
   assign rx_out.tready = from_cpu.tready;
   assign from_cpu.tlast = rx_out.tlast;
   assign from_cpu.tuser = '{
+          bad: 1'b0,  // the CPU's frames are whole
           bypass_all: rx_out.tuser.bypass_all,
           bypass_stage: rx_out.tuser.bypass_stage,
           src: DPE_ADDR_CPU,
@@ -149,33 +150,39 @@ module cpu_fifo
   assign from_cpu.tid = rx_out.tid;
 
   //------------------------------------------------------------------
-  // FIFOs of 8 KB: 512 words of 16 bytes, all the depth of the RAMB18s their
-  // width takes (4 Kb would leave half of each empty). A frame needs under
-  // 2 KB, so we don't need it now, but it costs nothing and rides out longer
-  // pauses (tready low) without dropping frames. A word, bit by bit:
+  // FIFOs of DPE_PORT_FIFO_BYTES (dpe_pkg: 8 KB, why). A word, bit by bit:
   //   tdata                       128
   //   tkeep, as a byte count        4  (KEEP_AS_COUNT; 0 is a full beat)
   //   tlast                         1
-  //   tuser: rx_fifo 5, tx_fifo 8      (cpu_rx_user_t; dpe_tuser_t)
+  //   tuser: rx_fifo 5, tx_fifo 9      (cpu_rx_user_t; dpe_tuser_t)
   //   tid, a cryptokey entry        6
-  // rx_fifo: 144 bits, 4 RAMB18 of 36; tx_fifo: 147 bits, 5 RAMB18
+  // rx_fifo: 144 bits, 4 RAMB18 of 36; tx_fifo: 148 bits, 5 RAMB18
+  //
+  // Into the CPU, a frame marked bad at its tlast (tuser.bad: streaming
+  // decrypt, a tag that did not check out) is dropped whole: tx_fifo is a
+  // frame FIFO, so none of it reaches the CPU. Never set without streaming
+  // decrypt
   axis_fifo #(
-      .DEPTH          (8192),
-      .FRAME_FIFO     (1),
+      .DEPTH (DPE_PORT_FIFO_BYTES),
+      .FRAME_FIFO (1),
       .DROP_WHEN_FULL (1),
-      .KEEP_AS_COUNT  (1),     // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
-      .ID_ENABLE      (1)      // tid: the peer of a decrypted echo request (#97)
+      .DROP_BAD_FRAME (1),  // tuser.bad
+      .USER_BAD_FRAME_VALUE (dpe_tuser_bad_mask()),
+      .USER_BAD_FRAME_MASK (dpe_tuser_bad_mask()),
+      .KEEP_AS_COUNT (1),  // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
+      .ID_ENABLE (1)  // tid: the peer of a decrypted echo request (#97)
   ) tx_fifo (
       .s_axis (to_cpu),
       .m_axis (csr_tx)
   );
 
   axis_fifo #(
-      .DEPTH          (8192),
+      .DEPTH          (DPE_PORT_FIFO_BYTES),
       .FRAME_FIFO     (1),
       .DROP_WHEN_FULL (1),
-      .KEEP_AS_COUNT  (1),     // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
-      .ID_ENABLE      (1)      // tid: the peer an echo reply is for (#97)
+      // frames: tkeep contiguous (firmware: 0xFFFF >> empty)
+      .KEEP_AS_COUNT  (1),
+      .ID_ENABLE      (1)                     // tid: the peer an echo reply is for (#97)
   ) rx_fifo (
       .s_axis (csr_rx),
       .m_axis (rx_out)

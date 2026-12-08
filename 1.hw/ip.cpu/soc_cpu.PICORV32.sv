@@ -65,9 +65,14 @@
 module soc_cpu
   import soc_pkg::*;
 #(
-    parameter logic  [31:0] ADDR_RESET     = 32'h0000_0000,
-    parameter int           NUM_WORDS_IMEM = IMEM_WORDS,
-    parameter string        IMEM_INIT_FILE = ""              // imem.sv INIT_FILE
+    parameter logic  [31:0] ADDR_RESET      = 32'h0000_0000,
+    parameter int           NUM_WORDS_IMEM  = IMEM_WORDS,
+    parameter string        IMEM_INIT_FILE  = "",             // imem.sv INIT_FILE
+    // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
+    // RV32M, a store waits for ready, the Zicntr counters
+    parameter bit           USE_HW_MUL      = 1'b1,
+    parameter bit           STORE_WAITS_RDY = 1'b1,
+    parameter bit           EN_COUNTERS     = 1'b0
 ) (
     soc_if.MST       bus,
 
@@ -133,6 +138,12 @@ module soc_cpu
     end
   end
 
+  // PicoRV32 holds every store until mem_ready: what STORE_WAITS_RDY 1
+  // asks for; it has no one-cycle store
+  if (!STORE_WAITS_RDY) begin : g_store_check
+    $error("soc_cpu.PICORV32: its stores always wait for ready, STORE_WAITS_RDY must be 1");
+  end
+
   picorv32 #(
       .PROGADDR_RESET (ADDR_RESET),
       .STACKADDR      (DMEM_BASE + DMEM_BYTES), // the top of DMEM; boot_crt.s sets sp too
@@ -145,14 +156,14 @@ module soc_cpu
 
       .LATCHED_MEM_RDATA (0),
       .BARREL_SHIFTER    (0),
-      .ENABLE_MUL        (1),  // RV32M: the same firmware as eduBOS5
+      .ENABLE_MUL        (USE_HW_MUL),  // RV32M: the same firmware as eduBOS5
       .ENABLE_FAST_MUL   (0),
-      .ENABLE_DIV        (1),
+      .ENABLE_DIV        (USE_HW_MUL),
 
       .ENABLE_REGS_DUALPORT (1),
       .ENABLE_REGS_16_31    (1),
       .ENABLE_PCPI          (0),
-      .ENABLE_COUNTERS      (0),  // the firmware reads csr.cycle, not rdcycle
+      .ENABLE_COUNTERS      (EN_COUNTERS),  // the firmware reads csr.cycle, not rdcycle
       .ENABLE_COUNTERS64    (0),
 `ifdef DEBUGTRACE
       .ENABLE_TRACE        (1),

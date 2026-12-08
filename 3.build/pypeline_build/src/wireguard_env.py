@@ -390,6 +390,12 @@ _CHACHA20_PASSES = param("CHACHA20_PASSES", type=int, choices=CHACHA20_PASSES_CH
                          help="1: all 20 ChaCha20 rounds unrolled; 2: 10 rounds, each block goes "
                               "through them twice (default: 2 at 128 bits, 1 at 256)")
 CHACHA20_PASSES = _CHACHA20_PASSES or default_chacha20_passes(DATA_BITWIDTH)
+# 1: decrypt releases plaintext before its verdict (stream_to_verify): every
+# beat but a packet's last at once, the last with the verdict. 0: the whole
+# packet after it (wait_to_verify). build.py --decrypt-stream
+DECRYPT_STREAM = param("DECRYPT_STREAM", 0, type=int, choices=(0, 1),
+                       help="1: decrypt plaintext before its tag check, the last beat held "
+                            "for the verdict (default 0: after it)")
 
 
 # ─── sys.path bootstrap ─────────────────────────────────────────────────────

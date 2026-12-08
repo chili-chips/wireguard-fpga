@@ -48,7 +48,12 @@
 
 `define NULL 0
 
-module tb;
+module tb #(
+   // streaming decrypt (make STREAM_DECRYPT=1): every 3rd frame in is marked
+   // bad at its tlast (tuser.bad, as the decryptor marks a frame whose tag
+   // did not check out); its encrypted frame must leave marked, and no other
+   parameter bit STREAM_DECRYPT = 1'b0
+);
    import dpe_pkg::*;
    import net_pkg::*;
    // Inputs
@@ -128,7 +133,14 @@ module tb;
    assign to_encryptor.tdata  = replay ? rp_beat.data : from_stall.tdata;
    assign to_encryptor.tkeep  = replay ? rp_beat.keep : from_stall.tkeep;
    assign to_encryptor.tlast  = replay ? rp_beat.last : from_stall.tlast;
-   assign to_encryptor.tuser  = from_stall.tuser;  // the PCAP reader's, constant
+   // the PCAP reader's, constant; STREAM_DECRYPT: the marks (below)
+   int   in_frame = 0;  // frames into the encryptor so far (not the replays)
+   logic mark_in;
+   assign mark_in = STREAM_DECRYPT & ~replay & (in_frame % 3 == 1);
+   always_comb begin
+      to_encryptor.tuser     = from_stall.tuser;
+      to_encryptor.tuser.bad = mark_in & to_encryptor.tlast;
+   end
    assign to_encryptor.tid    = from_stall.tid;
    assign from_stall.tready   = ~replay & to_encryptor.tready;
 
@@ -143,7 +155,51 @@ module tb;
    logic [255:0] core_key;
    logic [ 95:0] core_nonce;
 
-   dpe_wg_encryptor encryptor (
+   // the marks in, in frame order, against the marks out: each frame out
+   // marked as its frame came in, on its last beat only. A frame the
+   // encryptor drops (an IPv4 length under 20 or over the core's limit, or
+   // none: it ends in beat 0) has no frame out, so its mark is not queued
+   bit   marks[256];  // the queued marks, by frame out (the PCAP has fewer)
+   int   mark_wr = 0, mark_rd = 0, in_beat = 0;
+   int   mark_bad = 0, marked_in = 0, marked_out = 0;
+   len16_t in_len;
+   logic in_keep;
+   assign in_keep = (in_beat > IPV4_TOTAL_LEN_OFFSET / BEAT_BYTES) &&
+                    (in_len >= len16_t'(IPV4_HDR_LEN)) && (in_len <= AEAD_MAX_PT_BYTES);
+   always_ff @(posedge clk) begin
+      if (!rst && !replay && to_encryptor.tvalid && to_encryptor.tready) begin
+         in_beat <= to_encryptor.tlast ? 0 : in_beat + 1;
+         if (in_beat == IPV4_TOTAL_LEN_OFFSET / BEAT_BYTES) begin
+            in_len <= be16(to_encryptor.tdata, IPV4_TOTAL_LEN_OFFSET % BEAT_BYTES);
+         end
+         if (to_encryptor.tlast) begin
+            in_frame <= in_frame + 1;
+            if (in_keep) begin
+               marks[mark_wr] <= to_encryptor.tuser.bad;
+               mark_wr <= mark_wr + 1;
+               if (to_encryptor.tuser.bad) marked_in <= marked_in + 1;
+            end
+         end
+      end
+      if (!rst && !replay && from_encryptor.tvalid && from_encryptor.tready) begin
+         if (from_encryptor.tlast) begin
+            if (mark_rd >= mark_wr || marks[mark_rd] != from_encryptor.tuser.bad) begin
+               mark_bad <= mark_bad + 1;
+               $display("%t marks: frame out %0d marked %0b, its frame in %0b", $time, mark_rd,
+                        from_encryptor.tuser.bad, marks[mark_rd]);
+            end
+            mark_rd <= mark_rd + 1;
+            if (from_encryptor.tuser.bad) marked_out <= marked_out + 1;
+         end
+         else if (from_encryptor.tuser.bad) begin
+            mark_bad <= mark_bad + 1;
+         end
+      end
+   end
+
+   dpe_wg_encryptor #(
+      .STREAM(STREAM_DECRYPT)
+   ) encryptor (
       .inp(to_encryptor),
       .outp(from_encryptor),
 
@@ -235,6 +291,16 @@ module tb;
       while (~idle) begin
 	      @(negedge clk);
 	   end
+      repeat (8) @(negedge clk);
+      if (mark_bad != 0 || mark_rd != mark_wr || marked_out != marked_in ||
+          (STREAM_DECRYPT && marked_out == 0)) begin
+         $display("RESULT: FAIL (marks: %0d frames out not marked as they came in, %0d of %0d marked out)",
+                  mark_bad, marked_out, marked_in);
+      end
+      else begin
+         $display("marks: %0d frames out marked bad (%0d marked in, of %0d), each as it came in",
+                  marked_out, marked_in, in_frame);
+      end
 
       // no session: valid clear (the key still set), then the key all zero
       repeat (2) @(negedge clk);

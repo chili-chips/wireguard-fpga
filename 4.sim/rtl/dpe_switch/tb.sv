@@ -77,7 +77,11 @@ module tb
     parameter bit PERF     = 1'b0,  // the throughput run (see above)
     // dpe_switch's: a bypass frame may leave before packets in the core
     // (sys_check.py then checks each flow's order, not all frames')
-    parameter bit PASS_AHEAD = 1'b1
+    parameter bit PASS_AHEAD = 1'b1,
+    // streaming decrypt (make STREAM_DECRYPT=1: the streaming core netlist):
+    // a frame whose tag does not check out leaves cut, marked bad on its last
+    // beat; a frame FIFO after outp drops it, as the port FIFOs do
+    parameter bit STREAM_DECRYPT = 1'b0
 );
   logic clk, rst, rst_src;  // rst_src: the source waits for the tables
   logic pcapfinished, idle;
@@ -147,7 +151,8 @@ module tb
   switch_drop_t drop;  // the switch dropped a frame, and why
 
   dpe_switch #(
-      .PASS_AHEAD (PASS_AHEAD)
+      .PASS_AHEAD     (PASS_AHEAD),
+      .STREAM_DECRYPT (STREAM_DECRYPT)
   ) dut (
       .inp    (to_dut),
       .outp   (from_dut),
@@ -183,7 +188,39 @@ module tb
   end
 
   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) throttled (.clk(clk), .rst(rst));
-  dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'h1D2C)) stall_out (.inp(from_dut), .outp(throttled));
+  // STREAM_DECRYPT: a port's frame FIFO (eth_mac's TX FIFO, cpu_fifo's)
+  // drops a frame marked bad; without it none is marked, and outp goes
+  // straight on (no FIFO: the outp hold must reach the core)
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) out_port (.clk(clk), .rst(rst));
+  int n_marked = 0, n_mark_mid = 0;  // frames out marked bad; marks not on a last beat
+  always_ff @(posedge clk) begin
+    if (!rst && from_dut.tvalid && from_dut.tready && from_dut.tuser.bad) begin
+      if (from_dut.tlast) n_marked <= n_marked + 1;
+      else n_mark_mid <= n_mark_mid + 1;
+    end
+  end
+  if (STREAM_DECRYPT) begin : g_port_fifo
+    axis_fifo #(
+        .DEPTH                (4096),
+        .FRAME_FIFO           (1),
+        .DROP_BAD_FRAME       (1),
+        .USER_BAD_FRAME_VALUE (dpe_tuser_bad_mask()),
+        .USER_BAD_FRAME_MASK  (dpe_tuser_bad_mask())
+    ) u_port_fifo (
+        .s_axis (from_dut),
+        .m_axis (out_port)
+    );
+  end
+  else begin : g_no_port_fifo
+    assign out_port.tvalid = from_dut.tvalid;
+    assign out_port.tdata  = from_dut.tdata;
+    assign out_port.tkeep  = from_dut.tkeep;
+    assign out_port.tlast  = from_dut.tlast;
+    assign out_port.tuser  = from_dut.tuser;
+    assign out_port.tid    = from_dut.tid;
+    assign from_dut.tready = out_port.tready;
+  end
+  dpe_tb_throttle #(.PASS_PCT(PASS_PCT), .SEED(16'h1D2C)) stall_out (.inp(out_port), .outp(throttled));
 
   // A long outp stall for the largest frames: from the second beat in of a
   // frame whose outer IPv4 is longer than AEAD_MAX_PT_BYTES (only the
@@ -522,9 +559,15 @@ module tb
     perf_go = 1'b1;
     do begin
       repeat (64) @(negedge clk);
-    end while (!idle || to_dut.tvalid || from_dut.tvalid || to_pcap.tvalid);
+    end while (!idle || to_dut.tvalid || from_dut.tvalid || to_pcap.tvalid || out_port.tvalid);
     repeat (2) @(negedge clk);
     $fclose(meta_fd);
+    // the bad marks: never without STREAM_DECRYPT; with it, each on a last beat
+    $display("marked bad: %0d frames out (dropped by the port FIFO)", n_marked);
+    if (n_mark_mid != 0 || (!STREAM_DECRYPT && n_marked != 0)) begin
+      $display("RESULT: FAIL (%0d frames marked bad, %0d marks not on a last beat)", n_marked,
+               n_mark_mid);
+    end
     begin
       automatic int drops_fd = $fopen("sys_drops.txt", "w");
       $fwrite(drops_fd, "%0d %0d %0d %0d %0d %0d %0d %0d %0d\n", n_drop[0], n_drop[1],
@@ -536,6 +579,15 @@ module tb
     if (PERF) begin
       perf_report("in ", t_in);
       perf_report("out", t_out);
+      // the latency, first beat in to first beat out: the first frame (no
+      // queue before it), and the mean of all (with the queue) when every
+      // frame comes out in order
+      if (t_out.size() > 0) begin
+        automatic longint sum = 0;
+        for (int k = 0; k < t_out.size() && k < t_in.size(); k++) sum += longint'(t_out[k] - t_in[k]);
+        $display("PERF: latency: first frame %0d clocks, mean %0.1f over %0d frames",
+                 t_out[0] - t_in[0], real'(sum) / t_out.size(), t_out.size());
+      end
     end
     else if (holds == 0 || dec_held == 0) begin
       $display("RESULT: FAIL (the outp hold did not reach the decrypt side)");

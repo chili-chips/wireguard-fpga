@@ -813,25 +813,25 @@ No supported members.
 - Base Offset: 0x80
 - Size: 0x4
 
-<p>Hardware Version</p>
+<p>Hardware version: MAJOR.MIDDLE.MINOR, from top (1.hw/top_pkg.sv REV_MAJOR, REV_MIDDLE, REV_MINOR)</p>
 
-| Bits|Identifier|Access|Reset|        Name        |
-|-----|----------|------|-----|--------------------|
-| 15:0|   PATCH  |   r  | 0x0 |csr.hw_version.PATCH|
-|23:16|   MINOR  |   r  | 0x0 |csr.hw_version.MINOR|
-|31:24|   MAJOR  |   r  | 0x1 |csr.hw_version.MAJOR|
-
-#### PATCH field
-
-<p>Patch version</p>
+| Bits|Identifier|Access|Reset|         Name        |
+|-----|----------|------|-----|---------------------|
+| 15:0|   MINOR  |   r  | 0x0 | csr.hw_version.MINOR|
+|23:16|  MIDDLE  |   r  | 0x0 |csr.hw_version.MIDDLE|
+|31:24|   MAJOR  |   r  | 0x0 | csr.hw_version.MAJOR|
 
 #### MINOR field
 
-<p>Minor version</p>
+<p>Minor version (top_pkg REV_MINOR)</p>
+
+#### MIDDLE field
+
+<p>Middle version (top_pkg REV_MIDDLE)</p>
 
 #### MAJOR field
 
-<p>Major version</p>
+<p>Major version (top_pkg REV_MAJOR)</p>
 
 ## dpe register file
 
@@ -1080,6 +1080,7 @@ No supported members.
 |  0 |      sim     |   r  | 0x0 |        csr.hw_cfg.sim        |
 | 7:4|uart_rx_awidth|   r  | 0x0 |csr.hw_cfg.uart_rx_awidth[3:0]|
 |15:8|uart_tick_clks|   r  | 0x0 |csr.hw_cfg.uart_tick_clks[7:0]|
+| 16 |stream_decrypt|   r  | 0x0 |   csr.hw_cfg.stream_decrypt  |
 
 #### sim field
 
@@ -1092,6 +1093,10 @@ No supported members.
 #### uart_tick_clks field
 
 <p>The UART's time base: a tick every n + 1 clocks, a bit in 8.68 ticks (top UART_TICK_CLKS; 79 in hardware: 1 us, 115200 baud)</p>
+
+#### stream_decrypt field
+
+<p>1: streaming decrypt (top STREAM_DECRYPT, top_pkg): decrypted plaintext leaves before its tag check, a frame with a bad tag is marked and dropped by the frame FIFO after. 0: the plaintext leaves only after the check</p>
 
 ## rtc register file
 

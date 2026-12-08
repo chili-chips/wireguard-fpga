@@ -57,13 +57,21 @@ class wait_to_verify_out_t(NamedTuple):
     is_verified_out: uint1_t  # plain sideband, no reverse companion
 
 
-def make_wait_to_verify(depth=128, *, sizing=None):
-    """Define a plaintext buffer with the caller's FIFO depth and sizing metadata."""
+def make_wait_to_verify(depth=128, *, sizing=None, stream=False):
+    """Define a plaintext buffer with the caller's FIFO depth and sizing metadata.
+
+    stream=False: a packet's plaintext leaves only after its verdict, the
+    verdict on every beat. stream=True (DECRYPT_STREAM): every beat but the
+    packet's last leaves at once, with is_verified_out 0; the last waits for
+    the verdict and carries it. The FIFO keeps its depth either way.
+    """
     if type(depth) is not int or depth < 2:
         raise ValueError("Verification FIFO memory depth must be an integer >= 2")
     verify_fifo_func = make_aead_fifo(
         aead_axis_frag_t, depth, "verify_fifo", "decrypt", sizing=sizing
     )
+    if stream:
+        return _make_stream_to_verify(verify_fifo_func)
     # Simulation check: each output packet must have an accepted verdict.
     checked = {"verdicts": 0, "packets": 0}
 
@@ -189,6 +197,75 @@ def make_wait_to_verify(depth=128, *, sizing=None):
         return o
 
     return wait_to_verify
+
+
+def _make_stream_to_verify(verify_fifo_func):
+    """Release plaintext before its verdict, holding each packet's last beat.
+
+    The verdict stream stays in packet order: the last beat of a packet takes
+    the oldest verdict, and the verdict is accepted with that beat. No state
+    of its own beyond the FIFO.
+    """
+    # Simulation check: a packet's last beat leaves only with its verdict.
+    @sim_output
+    def check_last_has_verdict(verdict_valid, output_valid, output_last):
+        if output_valid and output_last:
+            assert verdict_valid, "Last plaintext beat released before its verdict"
+
+    @hw_func
+    def stream_to_verify(
+        axis_in_if: aead_axis_if_t.fwd_t,
+        verify_bit_if: uint1_stream_if_t.fwd_t,
+        axis_out_if: aead_axis_if_t.fb_t,
+    ) -> wait_to_verify_out_t:
+        o: wait_to_verify_out_t
+
+        # Close the FIFO data/ready feedback through the release logic.
+        verify_fifo_in_ready: Feedback[uint1_t]
+        verify_fifo_out: Feedback[aead_axis_if_t.stream_t]
+
+        # Accept plaintext whenever the FIFO has room.
+        verify_fifo_in_s: aead_axis_if_t.stream_t = axis_in_if.stream
+        o.axis_in_if.ready = verify_fifo_in_ready
+
+        # A packet's last beat goes only with its verdict; the others at once.
+        last: uint1_t = verify_fifo_out.data.eod[0]
+        go: uint1_t = ~last | verify_bit_if.stream.valid
+        o.axis_out_if.stream = verify_fifo_out
+        o.axis_out_if.stream.valid = verify_fifo_out.valid & go
+        verify_fifo_out_ready_s: uint1_t = axis_out_if.ready & go
+        o.verify_bit_if.ready = verify_fifo_out.valid & last & axis_out_if.ready
+        o.is_verified_out = last & verify_bit_if.stream.data
+
+        fifo_result = verify_fifo_func(
+            in_stream_if=aead_axis_if_t.fwd_t(verify_fifo_in_s),
+            out_stream_if=aead_axis_if_t.fb_t(verify_fifo_out_ready_s),
+        )
+        verify_fifo_out = fifo_result.out_stream_if.stream
+        verify_fifo_in_ready = fifo_result.in_stream_if.ready
+
+        # Sample handshakes after all output assignments.
+        perf_taps.hs(
+            "wtv.axis_in",
+            axis_in_if.stream.valid,
+            o.axis_in_if.ready,
+            axis_in_if.stream.data.frag.keep,
+        )
+        perf_taps.hs(
+            "wtv.axis_out",
+            o.axis_out_if.stream.valid,
+            axis_out_if.ready,
+            o.axis_out_if.stream.data.frag.keep,
+        )
+        perf_taps.hs("wtv.verify_bit", verify_bit_if.stream.valid, o.verify_bit_if.ready)
+        check_last_has_verdict(
+            verify_bit_if.stream.valid,
+            o.axis_out_if.stream.valid,
+            o.axis_out_if.stream.data.eod[0],
+        )
+        return o
+
+    return stream_to_verify
 
 
 @enum

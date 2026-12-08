@@ -40,7 +40,10 @@
 //   Triple-Speed Ethernet Wrapper
 //==========================================================================
 
-module eth_mac (
+module eth_mac
+  import dpe_pkg::*;
+  import net_pkg::*;
+(
     input  logic       gtx_clk,
     input  logic       gtx_rst,
     gmii_if.MST        gmii,
@@ -48,20 +51,40 @@ module eth_mac (
     axis_if.s_axis     tx_fifo,
     axis_if.m_axis     rx_fifo
 );
-  // FIFOs of 8 KB: 512 words of 16 bytes, all the depth of the RAMB18s their
-  // width takes (4 Kb would leave half of each empty). A frame needs under
-  // 2 KB, so we don't need it now, but it costs nothing and rides out longer
-  // pauses (tready low) without dropping frames
+  // into the TX FIFO: tuser its bad-frame flag (1 bit), the DPE's tuser.bad
+  // (streaming decrypt: a tag that did not check out). The TX FIFO is a
+  // frame FIFO that drops a frame marked bad (axis_async_fifo: its only
+  // mode), so none of it goes out (4.sim/rtl/gmii2gmii_test checks it)
+  axis_if #(
+      .DATA_W ($bits(tx_fifo.tdata)),
+      .ID_W   (1)
+  ) tx_mac (
+      .clk (tx_fifo.clk),
+      .rst (tx_fifo.rst)
+  );
+
+  assign tx_mac.tdata   = tx_fifo.tdata;
+  assign tx_mac.tkeep   = tx_fifo.tkeep;
+  assign tx_mac.tvalid  = tx_fifo.tvalid;
+  assign tx_fifo.tready = tx_mac.tready;
+  assign tx_mac.tlast   = tx_fifo.tlast;
+  assign tx_mac.tuser   = tx_fifo.tuser.bad;
+  assign tx_mac.tid     = '0;
+
+  // the inter-frame gap, in bytes
+  localparam logic [7:0] CFG_IFG = 8'(ETH_IFG_BYTES);
+
+  // FIFOs of DPE_PORT_FIFO_BYTES (dpe_pkg: 8 KB, why)
   eth_mac_1g_gmii_fifo #(
       .ENABLE_PADDING   (1),
-      .MIN_FRAME_LENGTH (64),
-      .TX_FIFO_DEPTH    (8192),
-      .RX_FIFO_DEPTH    (8192)
+      .MIN_FRAME_LENGTH (ETH_MIN_FRAME_LEN),
+      .TX_FIFO_DEPTH    (DPE_PORT_FIFO_BYTES),
+      .RX_FIFO_DEPTH    (DPE_PORT_FIFO_BYTES)
   ) eth (
       .gtx_clk (gtx_clk),
       .gtx_rst (gtx_rst),
 
-      .tx_axis (tx_fifo),
+      .tx_axis (tx_mac),
       .rx_axis (rx_fifo),
 
       .gmii_rx_clk (gmii.rx_clk),
@@ -76,7 +99,7 @@ module eth_mac (
 
       .speed (speed),
 
-      .cfg_ifg       (8'd12),
+      .cfg_ifg       (CFG_IFG),
       .cfg_tx_enable (1'b1),
       .cfg_rx_enable (1'b1)
   );

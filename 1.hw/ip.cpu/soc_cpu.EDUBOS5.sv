@@ -37,9 +37,14 @@ module soc_cpu
   import edubos5_pkg::*;
   import soc_pkg::*;
 #(
-    parameter logic  [31:0] ADDR_RESET     = 32'h0000_0000,
-    parameter int           NUM_WORDS_IMEM = IMEM_WORDS,
-    parameter string        IMEM_INIT_FILE = ""              // imem.sv INIT_FILE
+    parameter logic  [31:0] ADDR_RESET      = 32'h0000_0000,
+    parameter int           NUM_WORDS_IMEM  = IMEM_WORDS,
+    parameter string        IMEM_INIT_FILE  = "",             // imem.sv INIT_FILE
+    // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
+    // RV32M, a store waits for ready, the Zicntr counters
+    parameter bit           USE_HW_MUL      = 1'b1,
+    parameter bit           STORE_WAITS_RDY = 1'b1,
+    parameter bit           EN_COUNTERS     = 1'b0
 ) (
     soc_if.MST       bus,
 
@@ -146,8 +151,9 @@ module soc_cpu
 
   edubos5 #(
       .EN_WAIT4REGS    (EDUBOS5_WAIT4REGS),
-      .STORE_WAITS_RDY (1'b1),               // the UART can hold the bus (#61)
-      .USE_HW_MUL      (1'b1),               // RV32M: mul, div, rem
+      .STORE_WAITS_RDY (STORE_WAITS_RDY),    // the UART can hold the bus (#61)
+      .EN_COUNTERS     (EN_COUNTERS),        // Zicntr (rdcycle, ...)
+      .USE_HW_MUL      (USE_HW_MUL),         // RV32M: mul, div, rem
       .USE_DSP48E1     (EDUBOS5_DSP48E1)
   ) u_cpu (
       .clk    (bus.clk),

@@ -29,6 +29,8 @@ package net_pkg;
   //------------------------------------------------------------------
   // Header sizes (bytes)
   localparam int ETH_HDR_LEN = 14;  // dst MAC, src MAC, EtherType
+  localparam int ETH_MIN_FRAME_LEN = 64;  // the shortest frame, FCS included (padded up to it)
+  localparam int ETH_IFG_BYTES = 12;  // the inter-frame gap, in byte times
   localparam int IPV4_HDR_LEN = 20;  // IHL 5: no options
   localparam int UDP_HDR_LEN = 8;
   localparam int WG_DATA_HDR_LEN = 16;  // type, receiver, counter

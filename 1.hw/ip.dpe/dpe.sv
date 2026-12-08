@@ -44,7 +44,10 @@ module dpe
   import csr_pkg::*;
   import dpe_pkg::*;
   import lkup_pkg::*;
-(
+#(
+    // dpe_switch's: streaming decrypt (top_pkg TOP_STREAM_DECRYPT)
+    parameter bit STREAM_DECRYPT = 1'b0
+) (
     input  csr__out_t           from_csr,
     output csr__dpe__in_t       to_csr_dpe,
     output rt_sta_t             to_csr_routing_table,
@@ -97,7 +100,9 @@ module dpe
 
   // DPE switch: the fixed crossbar (dpe_switch.DUMMY.sv) or the WireGuard
   // data path (dpe_switch.sv), as top.filelist lists; each owns the tables
-  dpe_switch u_dpe_switch (
+  dpe_switch #(
+      .STREAM_DECRYPT (STREAM_DECRYPT)
+  ) u_dpe_switch (
       .inp      (muxed_1),
       .outp     (muxed_2),
       .idle     (switch_idle),

@@ -114,7 +114,8 @@ def make_decrypt_dataflow_core(
     else:
         verify_sizing = {"method": "explicit"}
     verify_func = verify_decrypt.make_wait_to_verify(
-        verify_fifo_depth, sizing=verify_sizing
+        verify_fifo_depth, sizing=verify_sizing,
+        stream=bool(wireguard_env.DECRYPT_STREAM),
     )
 
     # Queue received tags so the stripper can start another packet while the
@@ -217,7 +218,8 @@ def make_decrypt_dataflow_core(
         )
 
         # Release plaintext after the verdict, with that bit on every valid beat,
-        # including packets whose authentication failed.
+        # including packets whose authentication failed; or (DECRYPT_STREAM)
+        # at once, only the last beat waiting for the verdict and carrying it.
         verified = verify_func(
             axis_in_if=chacha.axis_out_if, verify_bit_if=compare.tags_match_if
         )

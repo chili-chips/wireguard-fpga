@@ -283,6 +283,20 @@ So the engine keeps up with wire speed in every measured case, small packets and
 - **Tunnel overhead:** encryption adds about 60 B a packet, so a WAN port cannot carry a LAN port's full rate of small packets. That is the protocol's cost, not the engine's.
 - **Handshakes** go through the CPU's CSR FIFO (about 200 Mb/s, by design): control traffic, not wire speed.
 
+**Streaming decrypt** (`1.hw/top_pkg.sv` `TOP_STREAM_DECRYPT`, off by default; [risks](1.hw/README.md#build-choices-top_pkg)): the plaintext leaves before the tag check, only the last beat waits. Measured with the same bench, off / on:
+
+| Case | Latency, one packet alone (clocks, first beat in to first beat out) | Clocks per packet |
+|---|---:|---:|
+| decrypt 1420 B | 190 / 117 | 100.9 / 100.1 |
+| decrypt 100 B | 109 / 57 | 18.8 / 18.8 |
+| decrypt 20 B | 84 / 82 | 10.1 / 10.3 |
+| encrypt, any size | unchanged | unchanged |
+| mixed 1420 B | | 98.2 / 98.2 |
+| mixed 100 B | | 15.8 / 25.8 |
+| mixed 20 B | | 7.9 / 10.3 |
+
+Decrypt alone reaches its port sooner; mixed traffic gets slower, because the decryptor holds its output from a frame's first beat until its tag is checked, and the frames passing it wait. Mixed 100 B then goes over the budget above, so the switch stays off.
+
 How the core got there (packet overlap, the MAC's Finish overlap, the encryptor's frame FIFO, the decrypt tag queue): [3.build/pypeline_build/README.md](3.build/pypeline_build/README.md), and issues [#40](https://github.com/chili-chips/wireguard-fpga/issues/40) and [#119](https://github.com/chili-chips/wireguard-fpga/issues/119).
 
 ---

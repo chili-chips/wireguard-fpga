@@ -43,6 +43,7 @@ Although the DPE (green domain) transfers packets at approximately 10 Gbps, the 
 ![DPEInterfaces](../0.doc/Wireguard/wireguard-fpga-muxed-Interfaces.webp)
 
 The cores within the DPE transmit packets via the AXI4-Stream interface with standard signals (`TREADY`, `TVALID`, `TDATA`, `TKEEP`, `TLAST`, `TUSER`, and `TID`). Although data transfer on the `TDATA` bus is organized as little-endian, it is important to note that the internal organization of fields within the headers of Ethernet, IP, and UDP protocols follows big-endian format (also known as network byte order). On the other hand, the fields within the headers of the WireGuard protocol are transmitted in little-endian format. In this setup, `TUSER` is used to carry instructions for internal packet routing:
+- `TUSER[8:8] = bad` – Valid with `TLAST` only: the frame is bad, drop it. Only the decryptor sets it, with [streaming decrypt](#build-choices-top_pkg) on, when a frame's tag does not check out; the frame FIFOs at the ports (Ethernet TX, the CPU's) drop such a frame whole. 0 everywhere else.
 - `TUSER[7:7] = bypass_all` – Instructs that the packet should not be routed through the DPE but sent directly to the ETH interface or the CPU (and vice versa).
 - `TUSER[6:6] = bypass_stage` – Instructs the packet to skip the next stage within the DPE (used internally within the DPE).
 - `TUSER[5:3] = src` – Internal source address of the packet (0 - _CPU_, 1 - _eth1_, 2 - _eth2_, 3 - _eth3_, 4 - _eth4_).
@@ -288,6 +289,18 @@ We use [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.
 - **openXC7 check (2026-11-26, Yosys and nextpnr main):** an 8-bit, 1024-sample ELA (`fcapz_ela_xilinx7`) takes one BSCANE2 and one RAMB18E1, routes, meets 100 MHz on its sample clock (134 MHz) and assembles to a bitstream. Not yet tried on the board.
 - **Host:** OpenOCD or Vivado's hw_server; captures export to VCD, which opens in WaveCrux.
 - **Use:** instantiate `fcapz_ela_xilinx7` on the signals of interest, with a `create_clock` on its JTAG clock; it is not in `top.sv` by default.
+
+### Build Choices: top_pkg
+
+[`top_pkg.sv`](top_pkg.sv) holds the choices a build makes, and `top.sv`'s parameters default from it (a bench can still set them, `-G`). `soc_pkg` stays the shared infrastructure contract with the other repositories; `dpe_pkg` keeps the DPE's own options (`DPE_PASS_AHEAD`, `DPE_OVERLAP`, `DPE_VERIFY_BEATS`).
+
+- **Version:** `REV_MAJOR.REV_MIDDLE.REV_MINOR`, read back in `csr.hw_version`; the firmware prints it at boot and with `version`.
+- **Feature switches**, the safe setting by default, with their pros and cons at the declaration:
+  - `TOP_STREAM_DECRYPT` (off): streaming decrypt. The decryptor sends a packet's plaintext as the core decrypts it, before the Poly1305 tag is checked; only the frame's last beat waits for the verdict. A bad-tag frame is sent whole, marked `tuser.bad` on its last beat, and every exit drops it: the Ethernet TX FIFO and the CPU's FIFO are frame FIFOs, and a frame routed back into the tunnel leaves the encryptor marked too, so a forged packet never gets a valid tag. The replay window moves only on a good tag. Gain: lower latency (see the [Performance Analysis](../README.md#performance-analysis)). Risks: plaintext of an unauthenticated packet travels the data path; an exit that streams (a cut-through FIFO, a new port) would send the whole unauthenticated plaintext, ended with GMII TX_ER (`4.sim/rtl/gmii2gmii_test`, `TX_FRAME_FIFO=0`), which cut-through switches forward, sniffers see and the link partner counts as a receive error; mixed traffic gets slower (the decryptor holds its output until each tag is checked); it deviates from WireGuard's reference behaviour. It needs the core built with `build.py --decrypt-stream` (`soc/chacha20poly1305_encrypt_decrypt_shared.stream.v.gz`) in `top.filelist` and, for Vivado, `hw_build.Vivado/wireguard.xpr`; `csr.hw_cfg.stream_decrypt` tells the firmware.
+  - fCAPZ: no switch, as nothing selects the ELA today ([On-Chip Debug](#on-chip-debug-fpgacapzero)).
+- **CPU options:** `TOP_CPU_USE_HW_MUL`, `TOP_CPU_STORE_WAITS_RDY`, `TOP_CPU_EN_COUNTERS` (eduBOS5's; `soc_cpu.PICORV32.sv` maps them).
+- **Peripherals:** the UART's timeout and RX FIFO, the flash's SCK.
+- **Crypto core profile:** what the netlist in `top.filelist` was built with (128 bits, 80 MHz, 8 queued tags; the verify FIFO is `dpe_pkg`'s `DPE_VERIFY_BEATS`). Checked at elaboration (the instance's name and clock port, `top`'s width and clock check), by run-lint's tags phase (`check-core-profile.py` reads the netlist's module names, which carry its build arguments, also streaming or not) and in simulation (the decryptor checks the core's verdict pattern against `STREAM`).
 
 ### RTL coding rules
 

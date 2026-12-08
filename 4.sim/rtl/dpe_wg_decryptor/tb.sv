@@ -23,7 +23,11 @@ module tb
   import dpe_pkg::*;
   import net_pkg::*;
 #(
-    parameter bit LOOPBACK = 1
+    parameter bit LOOPBACK = 1,
+    // streaming decrypt (make STREAM_DECRYPT=1: the streaming core netlist):
+    // the corrupted frame comes out cut, tuser.bad on its last beat, and the
+    // frame FIFO after the decryptor (as the Ethernet TX FIFO) drops it
+    parameter bit STREAM_DECRYPT = 1'b0
 );
 
   localparam int CORRUPT_FRAME = 3;  // the Makefile's check knows it too
@@ -183,7 +187,9 @@ module tb
   logic [ 95:0] core_nonce;
   logic         core_verified;
 
-  dpe_wg_decryptor decryptor (
+  dpe_wg_decryptor #(
+      .STREAM (STREAM_DECRYPT)
+  ) decryptor (
       .inp           (to_dec),
       .outp          (from_dec),
       .idle          (dec_idle),
@@ -217,7 +223,38 @@ module tb
       .decrypt_m_verified    (core_verified)
   );
 
-  dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'h1D2C)) stall_out (.inp(from_dec), .outp(to_pcap));
+  // a frame FIFO that drops a frame marked bad at its tlast, as the Ethernet
+  // TX FIFO (eth_mac) and the CPU's (cpu_fifo) do: with STREAM_DECRYPT the
+  // corrupted frame ends there; without it none is marked
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) dropped (.clk(clk), .rst(rst));
+  axis_fifo #(
+      .DEPTH                (8192),
+      .FRAME_FIFO           (1),
+      .DROP_BAD_FRAME       (1),
+      .USER_BAD_FRAME_VALUE (dpe_tuser_bad_mask()),
+      .USER_BAD_FRAME_MASK  (dpe_tuser_bad_mask())
+  ) mac_fifo (
+      .s_axis (from_dec),
+      .m_axis (dropped)
+  );
+
+  // the frames out of the decryptor, those marked bad, and where: only on a
+  // last beat, and only the corrupted frame
+  int dec_frames = 0, bad_frames = 0, bad_at = -1, bad_mid = 0;
+  always_ff @(posedge clk) begin
+    if (!rst && from_dec.tvalid && from_dec.tready) begin
+      if (from_dec.tuser.bad && !from_dec.tlast) bad_mid <= bad_mid + 1;
+      if (from_dec.tlast) begin
+        dec_frames <= dec_frames + 1;
+        if (from_dec.tuser.bad) begin
+          bad_frames <= bad_frames + 1;
+          bad_at     <= dec_frames;
+        end
+      end
+    end
+  end
+
+  dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'h1D2C)) stall_out (.inp(dropped), .outp(to_pcap));
 
   dpe_pcapwriter #(
       .PCAP_FILENAME("decrypted_mix.pcap")  // in output/
@@ -269,7 +306,21 @@ module tb
     while (!pcapfinished) @(negedge clk);
     do begin
       repeat (64) @(negedge clk);
-    end while (!enc_idle || !dec_idle || to_dec.tvalid || from_enc.tvalid || to_pcap.tvalid);
+    end while (!enc_idle || !dec_idle || to_dec.tvalid || from_enc.tvalid || to_pcap.tvalid ||
+               dropped.tvalid);
+    // the marks: with STREAM_DECRYPT the corrupted frame alone (LOOPBACK: the
+    // frames before it all decrypt, so it is the CORRUPT_FRAME-th out; the
+    // reference frames drop some before the core), on its last beat; without
+    // it none
+    if (bad_mid != 0 || (STREAM_DECRYPT ? (bad_frames != 1 ||
+        (LOOPBACK && bad_at != CORRUPT_FRAME)) : (bad_frames != 0))) begin
+      $display("RESULT: FAIL (marked bad: %0d frames, the last frame %0d of %0d out, %0d not on a last beat)",
+               bad_frames, bad_at, dec_frames, bad_mid);
+    end
+    else begin
+      $display("marked bad: %0d frame(s) of %0d out (frame %0d), each on its last beat only",
+               bad_frames, dec_frames, bad_at);
+    end
     // no session: valid clear (the key still set), then the key all zero
     replay = 1'b1;
     dec_peer.valid = 1'b0;

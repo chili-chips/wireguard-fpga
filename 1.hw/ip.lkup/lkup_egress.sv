@@ -471,6 +471,8 @@ module lkup_egress
   } buf_beat_t;
 
   buf_beat_t beat_buf   [BUF_BEATS];  // the buffered beats (no reset)
+  // their tuser.bad: with last, the frame is bad (streaming decrypt; no reset)
+  logic      beat_bad   [BUF_BEATS];
   logic      beat_valid [BUF_BEATS];  // which of them hold a beat
   buf_idx_t  buf_rd_ptr;
 
@@ -1032,6 +1034,7 @@ module lkup_egress
       beat_buf[0].data <= inp.tdata;
       beat_buf[0].keep <= inp.tkeep;
       beat_buf[0].last <= inp.tlast;
+      beat_bad[0]      <= inp.tuser.bad;
     end
     // to a neighbor: its MAC the destination, the port's the source (frame
     // bytes 0 to 5 and 6 to 11, network order)
@@ -1042,6 +1045,7 @@ module lkup_egress
       beat_buf[in_beat].data <= inp.tdata;
       beat_buf[in_beat].keep <= inp.tkeep;
       beat_buf[in_beat].last <= inp.tlast;
+      beat_bad[in_beat]      <= inp.tuser.bad;
     end
     // the TTL 1 lower and the checksum to match, from beat 1 as it comes in
     if (!inp.rst && state == COLLECT && in_hs && in_beat == TTL_BEAT) begin
@@ -1073,8 +1077,10 @@ module lkup_egress
   assign outp.tkeep = (state == FLUSH) ? flush_tkeep : (state == FWD) ? inp.tkeep : '0;
   assign outp.tlast = (state == FLUSH) ? flush_tlast : (state == FWD) ? inp.tlast : 1'b0;
 
-  // the encryptor after this stage takes bypass_stage: clear to encrypt
+  // the encryptor after this stage takes bypass_stage: clear to encrypt;
+  // bad (with tlast: the frame is bad, streaming decrypt) goes on with its beat
   assign outp.tuser = '{
+          bad: (state == FLUSH) ? beat_bad[buf_rd_ptr] : (state == FWD) & inp.tuser.bad,
           bypass_all: frame_bypass_all,
           bypass_stage: ~decided.encrypt,
           src: frame_src,

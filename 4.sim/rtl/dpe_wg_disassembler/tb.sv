@@ -146,7 +146,7 @@ module tb;
                kind == HS_3 ? 32'd3 :
                kind == BAD_TYPE ? 32'd7 : WG_TYPE_DATA);
       put_le32(p, WG_RECEIVER_OFFSET, rcv);
-      user_in[p] = '{bypass_all: 1'b0, bypass_stage: 1'b0, src: DPE_ADDR_ETH_1, dst: DPE_ADDR_CPU};
+      user_in[p] = '{bad: 1'b0, bypass_all: 1'b0, bypass_stage: 1'b0, src: DPE_ADDR_ETH_1, dst: DPE_ADDR_CPU};
       tid_in[p]   = dpe_peer_idx_t'('hA0 + p);
       exp_peer[p] = 1'b0;
       peer[p]     = '0;

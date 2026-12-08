@@ -9,8 +9,10 @@
 # limited semantic checks with a set of opensource tools, run in this order:
 #
 #   tags       every /*LINT:OK*/ sits on an output port, every unique and
-#              priority case of our RTL has a default, and our RTL has no
-#              `timescale, timeunit or timeprecision (no tool needed)
+#              priority case of our RTL has a default, our RTL has no
+#              `timescale, timeunit or timeprecision, and the crypto core
+#              netlist top.filelist lists matches top_pkg's core profile
+#              (check-core-profile.py) (no tool needed)
 #   verilator  Verilator --lint-only -Wall: unused/undriven signals, widths,
 #              implicit nets, multiple drivers, blocking vs non-blocking, case
 #   yosys      Yosys check on the read_slang netlist: combinational loops,
@@ -181,7 +183,7 @@ W=$(cd "$W" && pwd)
 # (iob reads reset's netlist when both run)
 rm -rf "$W/1.hw" "$W/bld" "$W/bb.sv" "$W/pypeline" "$W/pypeline.failed" "$W/ghdl.work" \
   "$W"/reset*.json "$W"/ram*.json
-(cd "$REPO" && cp -r --parents 1.hw/top.filelist 1.hw/top.sv 1.hw/fpgatech_lib 1.hw/external_lib \
+(cd "$REPO" && cp -r --parents 1.hw/top.filelist 1.hw/top.sv 1.hw/top_pkg.sv 1.hw/fpgatech_lib 1.hw/external_lib \
    1.hw/ip.* 1.hw/constraints "$W/")
 mkdir -p "$W/bld/csr_build/generated-files" "$W/bld/sw_build"
 cp "$REPO"/3.build/csr_build/generated-files/{csr_pkg,csr}.sv "$W/bld/csr_build/generated-files/"
@@ -237,6 +239,14 @@ found() {  # $1 phase; one finding per line on stdin (not a pipe: RESULT must st
   echo "-- $1: $n finding(s), $((t - n)) waived ($((t - i)) inline)"
 }
 
+# a generated core's gzip'd netlist: the one top.filelist lists (the default
+# one, or the streaming decrypt one, soc/<core>.stream.v.gz)
+core_gz() {
+  local f
+  f=$(design_rtl "$REPO/1.hw" "$REPO/3.build" | grep -E "/pypeline_build/soc/$1\.[a-z.]*v$" | head -1)
+  echo "${f:-$REPO/3.build/pypeline_build/soc/$1.v}.gz"
+}
+
 # Xilinx primitive stubs and the generated cores as black boxes, for the
 # tags, Verilator, Yosys and slang phases
 bb() {
@@ -244,7 +254,7 @@ bb() {
   have "$YOSYS_CONFIG" || return 1
   "$PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.tmp $PRIMS >/dev/null &&
     for c in $CORES; do
-      "$PYTHON" "$HERE/gen_core_bb.py" "$REPO/3.build/pypeline_build/soc/$c.v.gz" $c >> bb.tmp ||
+      "$PYTHON" "$HERE/gen_core_bb.py" "$(core_gz $c)" $c >> bb.tmp ||
         return 1
     done && mv bb.tmp bb.sv
 }
@@ -341,6 +351,9 @@ for f in dict.fromkeys(files + os.environ.get('CASE_RTL', '').split()):
 EOF
   local rc=$?
   [ $rc -eq 0 ] || { failed tags "exit $rc"; return; }
+  # the core netlist listed against top_pkg's core profile
+  "$PYTHON" "$HERE/check-core-profile.py" 1.hw/top_pkg.sv 1.hw/top.filelist "$REPO/3.build" \
+    >> tags.log || { failed tags "check-core-profile.py exit $?"; return; }
   found tags < tags.log
 }
 
@@ -431,7 +444,7 @@ run_reset() {
   # the generated cores, black boxes everywhere else, from their tracked netlist
   local c
   for c in $CORES; do
-    gunzip -c "$REPO/3.build/pypeline_build/soc/$c.v.gz" > $c.v &&
+    gunzip -c "$(core_gz $c)" > $c.v &&
     "$YOSYS" $YOSYS_ARGS -q -l reset.$c.log -p "read_verilog $c.v; hierarchy -check -top $c; \
         proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.$c.json" >/dev/null 2>&1
     rc=$?
@@ -687,7 +700,7 @@ vivado_run() {
   local c
   : > core_bb.tmp
   for c in $CORES; do
-    "$PYTHON" "$HERE/gen_core_bb.py" "$REPO/3.build/pypeline_build/soc/$c.v.gz" $c >> core_bb.tmp ||
+    "$PYTHON" "$HERE/gen_core_bb.py" "$(core_gz $c)" $c >> core_bb.tmp ||
       { VIVADO_RC=2; echo "core black box" > vivado.err; return 2; }
   done
   sed 's/(\* blackbox \*)/(* black_box *)/' core_bb.tmp > core_bb.sv

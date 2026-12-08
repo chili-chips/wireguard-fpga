@@ -168,6 +168,24 @@ package csr_pkg;
     } csr__ethernet__in_t;
 
     typedef struct packed {
+        logic [15:0] next;
+    } csr__hw_version__MINOR__in_t;
+
+    typedef struct packed {
+        logic [7:0] next;
+    } csr__hw_version__MIDDLE__in_t;
+
+    typedef struct packed {
+        logic [7:0] next;
+    } csr__hw_version__MAJOR__in_t;
+
+    typedef struct packed {
+        csr__hw_version__MINOR__in_t MINOR;
+        csr__hw_version__MIDDLE__in_t MIDDLE;
+        csr__hw_version__MAJOR__in_t MAJOR;
+    } csr__hw_version__in_t;
+
+    typedef struct packed {
         logic next;
     } csr__dpe__fcr__idle__in_t;
 
@@ -284,9 +302,14 @@ package csr_pkg;
     } csr__hw_cfg__uart_tick_clks__in_t;
 
     typedef struct packed {
+        logic next;
+    } csr__hw_cfg__stream_decrypt__in_t;
+
+    typedef struct packed {
         csr__hw_cfg__sim__in_t sim;
         csr__hw_cfg__uart_rx_awidth__in_t uart_rx_awidth;
         csr__hw_cfg__uart_tick_clks__in_t uart_tick_clks;
+        csr__hw_cfg__stream_decrypt__in_t stream_decrypt;
     } csr__hw_cfg__in_t;
 
     typedef struct packed {
@@ -457,6 +480,7 @@ package csr_pkg;
         csr__uart__in_t uart;
         csr__gpio__in_t gpio;
         csr__ethernet__in_t [3:0] ethernet;
+        csr__hw_version__in_t hw_version;
         csr__dpe__in_t dpe;
         csr__cycle__in_t cycle;
         csr__trng__in_t trng;
@@ -656,24 +680,6 @@ package csr_pkg;
     } csr__hw_id__out_t;
 
     typedef struct packed {
-        logic [15:0] value;
-    } csr__hw_version__PATCH__out_t;
-
-    typedef struct packed {
-        logic [7:0] value;
-    } csr__hw_version__MINOR__out_t;
-
-    typedef struct packed {
-        logic [7:0] value;
-    } csr__hw_version__MAJOR__out_t;
-
-    typedef struct packed {
-        csr__hw_version__PATCH__out_t PATCH;
-        csr__hw_version__MINOR__out_t MINOR;
-        csr__hw_version__MAJOR__out_t MAJOR;
-    } csr__hw_version__out_t;
-
-    typedef struct packed {
         logic value;
     } csr__dpe__fcr__pause__out_t;
 
@@ -856,7 +862,6 @@ package csr_pkg;
         csr__gpio__out_t gpio;
         csr__ethernet__out_t [3:0] ethernet;
         csr__hw_id__out_t hw_id;
-        csr__hw_version__out_t hw_version;
         csr__dpe__out_t dpe;
         csr__trng__out_t trng;
         csr__rtc__out_t rtc;

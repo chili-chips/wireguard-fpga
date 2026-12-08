@@ -132,7 +132,7 @@ package lkup_pkg;
   localparam int CK_ENTRIES = DPE_PEERS;           // one per peer (dpe_pkg), 64
   localparam int CK_ENTRY_W = $clog2(CK_ENTRIES);  // 6: addr[12:7]
   localparam int CK_WORDS   = 32;
-  localparam int CK_WORD_W  = 5;                   // addr[6:2]
+  localparam int CK_WORD_W  = $clog2(CK_WORDS);    // 5: addr[6:2]
 
   // its words, in csr.rdl order
   typedef enum logic [CK_WORD_W-1:0] {

@@ -75,7 +75,13 @@
 module dpe_switch
   import dpe_pkg::*;
   import lkup_pkg::*;
-(
+#(
+    // dpe_switch.sv's, so dpe.sv sets it either way: not used, the
+    // crossbar has no crypto
+    // verilator lint_off UNUSEDPARAM
+    parameter bit STREAM_DECRYPT = 1'b0
+    // verilator lint_on UNUSEDPARAM
+) (
     axis_if.s_axis              inp,
     axis_if.m_axis              outp,
     output logic                idle,      // nothing to wait for: the crossbar decides at once
@@ -118,6 +124,7 @@ module dpe_switch
     outp_sbuff.tkeep              = inp.tkeep;
     outp_sbuff.tlast              = inp.tlast;
     outp_sbuff.tid                = inp.tid;
+    outp_sbuff.tuser.bad          = inp.tuser.bad;
     outp_sbuff.tuser.bypass_all   = inp.tuser.bypass_all;
     outp_sbuff.tuser.bypass_stage = 1'b0;
     outp_sbuff.tuser.src          = inp.tuser.src;
@@ -218,7 +225,7 @@ module dpe_switch
   assign       ck_we = ck_cfg.req & ck_cfg.req_is_wr;
 
   tdp_ram #(
-      .ADDR_WIDTH (11)
+      .ADDR_WIDTH (CK_ENTRY_W + CK_WORD_W)  // addr[12:2]
   ) u_cryptokey_table (
       .clk    (inp.clk),
       .we_a   (ck_we),

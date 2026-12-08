@@ -167,7 +167,8 @@ def check_out():
     accepted_in = _src.commit(ready)
     out = decrypt_dataflow.port_axis_out_if.stream
     # Include the verdict in stalled-beat checks. PERF compares its expected
-    # value when the packet completes; otherwise every accepted beat must carry it.
+    # value when the packet completes; otherwise every accepted beat must carry it
+    # (DECRYPT_STREAM: the last beat; the others carry 0).
     got_verified = decrypt_dataflow.port_is_verified_out
     accepted_out = int(out.valid) and int(decrypt_dataflow.port_axis_out_if.ready)
     if not common.PERF and accepted_out:
@@ -177,6 +178,8 @@ def check_out():
         if idx < len(dec_state["gen_log"]):
             dec_state["verdict_beats"] += 1
             expected_verified = dec_state["gen_log"][idx][1]
+            if wireguard_env.DECRYPT_STREAM and not int(out.data.eod[0]):
+                expected_verified = 0
             if int(got_verified) != expected_verified:
                 dec_state["errors"] += 1
                 sim_print(

@@ -109,6 +109,17 @@
 //   its first core beat goes in 2 clocks after its first frame beat. Else
 //   idx is the packet's own (the send_cnt write-back).
 //
+//   STREAM (streaming decrypt, top_pkg STREAM_DECRYPT): a frame to encrypt
+//   may end with tuser.bad (the decryptor sent its plaintext before the tag
+//   check, and the tag did not check out; routed back into the tunnel, a
+//   hairpin). Its encrypted frame then ends with tuser.bad too, so the frame
+//   FIFO after it drops it: a forged packet never leaves with a valid tag
+//   for another peer. Its counter is used. The frame's mark is known only
+//   at its tlast, which may come after the packet's last core beat (bytes
+//   past the IPv4 length): each queued packet's mark goes into a queue of
+//   its own (vq), in packet order, once both are in, and emit's last beat
+//   waits for it.
+//
 //   The ChaCha20-Poly1305 core is outside, on the core_* ports: dpe_switch
 //   connects one core shared by both directions (encrypt_* side), the
 //   block bench (4.sim/rtl/dpe_wg_encryptor) a standalone encrypt core.
@@ -142,7 +153,11 @@ module dpe_wg_encryptor
     //    checks exactly that (sys_check.py flow_order).
     // 0: every frame leaves in the order it came, and mixed traffic goes one
     //    packet at a time through each block.
-    parameter bit PASS_AHEAD = DPE_PASS_AHEAD
+    parameter bit PASS_AHEAD = DPE_PASS_AHEAD,
+    // streaming decrypt (top_pkg STREAM_DECRYPT): 1, a frame marked bad at
+    // its tlast (tuser.bad) leaves encrypted with the mark (see the header).
+    // 0 (default): no frame in is marked, nothing to carry
+    parameter bit STREAM     = 1'b0
 ) (
     axis_if.s_axis               inp,
     axis_if.m_axis               outp,
@@ -333,8 +348,13 @@ module dpe_wg_encryptor
   hdr_tail_t hdr_tail;
   assign hdr_tail = hdr_tail_t'(hdr_beat(hdr, WG_FRAME_HDR_LEN / BEAT_BYTES));
 
+  // STREAM: the mark of emit's packet (g_stream, below)
+  logic       v_any;  // emit's packet has its mark (always without STREAM)
+  logic       v_bad;  // ... and it is bad
+
   dpe_tuser_t tuser_out;
   assign tuser_out = '{
+          bad: 1'b0,  // STREAM: the frame's mark, on its last beat (EMIT_LAST)
           bypass_all: 1'b0,
           bypass_stage: 1'b0,
           src: e.pkt.tuser_src,
@@ -670,13 +690,19 @@ module dpe_wg_encryptor
       end
 
       EMIT_LAST: begin
-        muxed.tvalid = 1'b1;
-        muxed.tdata  = beat_t'(e.held[DPE_DATA_W-1:PAYLOAD_HEAD_W]);
-        muxed.tkeep  = keep_first(len16_t'(WG_HDR_TAIL_BYTES));
-        muxed.tlast  = 1'b1;
-        if (muxed_hs) begin
-          e_next.pass_turn = 1'b1;
-          e_next.emit      = EMIT_IDLE;
+        // STREAM: once the frame's mark is in (v_any; always without STREAM)
+        if (v_any) begin
+          muxed.tvalid = 1'b1;
+          muxed.tdata  = beat_t'(e.held[DPE_DATA_W-1:PAYLOAD_HEAD_W]);
+          muxed.tkeep  = keep_first(len16_t'(WG_HDR_TAIL_BYTES));
+          muxed.tlast  = 1'b1;
+          if (STREAM) begin
+            muxed.tuser.bad = v_bad;  // only STREAM marks: else untouched
+          end
+          if (muxed_hs) begin
+            e_next.pass_turn = 1'b1;
+            e_next.emit      = EMIT_IDLE;
+          end
         end
       end
 
@@ -716,6 +742,74 @@ module dpe_wg_encryptor
   // to_encrypt/from_encrypt)
   assign core_key = r.peer_cfg.key;
   assign core_nonce = {r.peer_cfg.send_cnt, 32'd0};
+
+  // STREAM: the marks of the queued packets (see the header), one each in
+  // packet order: in once the packet is queued (its first core beat) and its
+  // frame's tlast is in, whichever comes last; out with emit's last beat.
+  // Packets queued and the one emitting: at most OVERLAP + 1
+  if (STREAM) begin : g_stream
+    localparam int VQ   = OVERLAP + 1;
+    localparam int VA_W = $clog2(VQ);
+    typedef logic [VA_W-1:0] v_addr_t;
+    typedef logic [$clog2(VQ+1)-1:0] v_cnt_t;  // 0 to VQ
+
+    function automatic v_addr_t v_next(v_addr_t a);
+      return (int'(a) == VQ - 1) ? '0 : a + 1'b1;
+    endfunction
+
+    logic vq[VQ];  // the marks (data: no reset)
+    v_addr_t v_wr, v_rd;
+    v_cnt_t v_cnt;
+    logic   in_end;  // the fed frame's tlast goes in now
+    logic v_push, v_in, v_pop;
+
+    assign in_end = piped_hs & piped.tlast & (r.state == FEED);
+    // queued now with its tlast going in, or its tlast after it was queued.
+    // Its tlast is never in before it is queued: a frame whose tlast came
+    // with its first beat has no IPv4 length, so it is dropped, never queued
+    assign v_push = (q_push & r_next.in_done) | (in_end & r.have_len);
+    assign v_in   = piped.tuser.bad;
+    assign v_pop  = (e.emit == EMIT_LAST) & muxed_hs;
+    assign v_any  = (v_cnt != '0);
+    assign v_bad  = vq[v_rd];
+
+    always_ff @(posedge inp.clk) begin
+      if (inp.rst) begin
+        v_wr  <= '0;
+        v_rd  <= '0;
+        v_cnt <= '0;
+      end
+      else begin
+        if (v_push) begin
+          v_wr <= v_next(v_wr);
+        end
+        if (v_pop) begin
+          v_rd <= v_next(v_rd);
+        end
+        v_cnt <= v_cnt + v_cnt_t'(v_push) - v_cnt_t'(v_pop);
+      end
+    end
+    always_ff @(posedge inp.clk) begin
+      if (v_push) begin
+        vq[v_wr] <= v_in;
+      end
+    end
+
+`ifdef SIM_ONLY
+    always_ff @(posedge inp.clk) begin
+      if (!inp.rst) begin
+        assert (!(v_push && !v_pop && int'(v_cnt) == VQ))
+        else begin
+          $error("dpe_wg_encryptor: mark queue overflow");
+        end
+      end
+    end
+`endif
+  end
+  else begin : g_no_stream
+    assign v_any = 1'b1;
+    assign v_bad = 1'b0;
+  end
 
   // the core's beats to emit: through the frame buffer (PASS_AHEAD), or
   // straight

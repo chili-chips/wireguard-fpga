@@ -486,28 +486,28 @@ addrmap csr {
 
    reg {
       name = "csr.hw_version";
-      desc = "Hardware Version";
+      desc = "Hardware version: MAJOR.MIDDLE.MINOR, from top (1.hw/top_pkg.sv REV_MAJOR, REV_MIDDLE, REV_MINOR)";
 
       field {
          name = "csr.hw_version.MAJOR";
-         desc = "Major version";
+         desc = "Major version (top_pkg REV_MAJOR)";
          sw = r;
-         hw = r;
-      } MAJOR[31:24] = 0x01;
+         hw = w;
+      } MAJOR[31:24] = 0;
+
+      field {
+         name = "csr.hw_version.MIDDLE";
+         desc = "Middle version (top_pkg REV_MIDDLE)";
+         sw = r;
+         hw = w;
+      } MIDDLE[23:16] = 0;
 
       field {
          name = "csr.hw_version.MINOR";
-         desc = "Minor version";
+         desc = "Minor version (top_pkg REV_MINOR)";
          sw = r;
-         hw = r;
-      } MINOR[23:16] = 0x00;
-
-      field {
-         name = "csr.hw_version.PATCH";
-         desc = "Patch version";
-         sw = r;
-         hw = r;
-      } PATCH[15:0] = 0x0000;
+         hw = w;
+      } MINOR[15:0] = 0;
    } hw_version;
 
    regfile dpe {
@@ -738,6 +738,13 @@ addrmap csr {
          sw = r;
          hw = w;
       } uart_tick_clks[15:8] = 0;
+
+      field {
+         name = "csr.hw_cfg.stream_decrypt";
+         desc = "1: streaming decrypt (top STREAM_DECRYPT, top_pkg): decrypted plaintext leaves before its tag check, a frame with a bad tag is marked and dropped by the frame FIFO after. 0: the plaintext leaves only after the check";
+         sw = r;
+         hw = w;
+      } stream_decrypt[16:16] = 0;
    } hw_cfg @ 0x00A8;
 
    // 0x00AC to 0x00FF: free

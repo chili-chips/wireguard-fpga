@@ -2128,6 +2128,23 @@ static void cmd_wg_peer_remove(const char *) {
    uart_send("  Removed.\r\n");
 }
 
+// the hardware's version and build options (csr.hw_version, csr.hw_cfg:
+// 1.hw/top_pkg.sv), one line
+static void show_version(void) {
+   uart_send("Hardware v");
+   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MAJOR));
+   uart_send_char('.');
+   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MIDDLE));
+   uart_send_char('.');
+   uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MINOR));
+   uart_send(CSR_GET(hw_cfg, CSR__HW_CFG__STREAM_DECRYPT) ? ", streaming decrypt on\r\n"
+                                                          : ", streaming decrypt off\r\n");
+}
+
+static void cmd_version(const char *) {
+   show_version();
+}
+
 static void cmd_debug(const char *) {
    debug_enabled = !debug_enabled;
    uart_send("Debug mode ");
@@ -2169,6 +2186,7 @@ static const struct {
    {"save",                  "Save the configuration to the flash",             cmd_save},
    {"show config",           "Where the configuration came from, the copies",   cmd_show_config},
    {"erase config",          "Erase the saved configuration (both copies)",     cmd_erase_config},
+   {"version",               "Hardware version and build options",              cmd_version},
    {"debug",                 "Toggle debug mode",                               cmd_debug},
    {"reboot",                "Reboot the system",                               cmd_reboot},
    {"help",                  "Show this help message",                          cmd_help},
@@ -2370,15 +2388,11 @@ int main(void) {
    const bool sim = CSR_GET(hw_cfg, CSR__HW_CFG__SIM) != 0;
    if (!sim) {
       uart_send("\r\n==========================================\r\n");
-      uart_send("          WireGuard FPGA v");
-      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MAJOR));
-      uart_send_char('.');
-      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__MINOR));
-      uart_send_char('.');
-      uart_send_dec(CSR_GET(hw_version, CSR__HW_VERSION__PATCH));
-      uart_send("\r\n   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
+      uart_send("              WireGuard FPGA\r\n");
+      uart_send("   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
       uart_send("==========================================\r\n");
    }
+   show_version();  // also in a simulation bench
    {
       const cfg_state_t *c = cfg_state();
       if (c->source == CFG_SRC_FLASH) {

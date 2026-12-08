@@ -33,7 +33,7 @@ PROFILE_PARAMS = (
     "DESIGN", "DATA_BITWIDTH", "POLY1305_IMPL", "POLY1305_BLOCKS_PER_CYCLE",
     "POLY1305_MULT_IMPL", "POLY1305_COMPUTE_IMPL",
     "POLY1305_PROLOGUE_MAX_LATENCY", "POLY1305_EPILOGUE_MAX_LATENCY",
-    "SHARE", "TARGET_MHZ",
+    "SHARE", "TARGET_MHZ", "DECRYPT_STREAM",
 )
 
 
@@ -93,6 +93,11 @@ def main():
                         help="AUTO_FSM finalization cap (default: published QoR profile; fsm only)")
     parser.add_argument("--target-mhz", type=selected_target,
                         help="Clock goal (default: 256-bit inferred_body 80 MHz; other profiles retain their clock)")
+    parser.add_argument("--decrypt-stream", action="store_true",
+                        help="Decrypt releases plaintext before its tag is checked, holding each "
+                             "packet's last beat until the verdict, which that beat carries "
+                             "(DECRYPT_STREAM; the SoC's top_pkg STREAM_DECRYPT). Output "
+                             "directories end in -stream")
     parser.add_argument("--sim", action="store_true",
                         help="Simulate instead of building the hardware; a pipelined native run "
                              "simulates the hardware already built for this profile")
@@ -187,13 +192,17 @@ def main():
         f"POLY1305_EPILOGUE_MAX_LATENCY={args.poly1305_epilogue_cap}",
         f"SHARE={share_name_for(sharing)}",
         f"TARGET_MHZ={args.target_mhz}",
+        f"DECRYPT_STREAM={int(args.decrypt_stream)}",
     ] + args.define
     if args.sim and not args.syn_tb:
         defines.append(f"PERF={int(args.perf)}")
 
     pypelinec_bin = os.environ.get("PYPELINEC") or "pypelinec"
     check_pipelinec_ref(here, pypelinec_bin)
-    hardware_name = profile_name("hardware-" + design_short, resolved)
+    if args.decrypt_stream and args.enc:
+        parser.error("--decrypt-stream changes the decrypt direction: --dec or the shared top")
+    stream_suffix = "-stream" if args.decrypt_stream else ""
+    hardware_name = profile_name("hardware-" + design_short, resolved) + stream_suffix
     out_dir = args.out_dir or os.path.join(".", GENERATED_FILES, hardware_name)
     if not args.out_dir and os.path.isfile(os.path.join(out_dir, BUILT_HARDWARE_FILE)):
         args.continue_build = True
@@ -207,7 +216,7 @@ def main():
         if args.native:
             dir_parts.append("native")
         if not on_built_hardware and not args.out_dir:
-            sim_name = profile_name("-".join(dir_parts), resolved)
+            sim_name = profile_name("-".join(dir_parts), resolved) + stream_suffix
             out_dir = os.path.join(".", GENERATED_FILES, sim_name)
         options = ["--sim"]
         if args.comb:
@@ -260,6 +269,8 @@ def main():
           + (f" (initialization/finalization caps {args.poly1305_prologue_cap}/{args.poly1305_epilogue_cap})"
              if args.poly1305_compute == "fsm" else ""))
     print(f"--> Shared resources: {sharing_name(sharing)}")
+    if args.decrypt_stream:
+        print("--> Decrypt: plaintext before the verdict, the last beat held for it (stream)")
     if on_built_hardware:
         print(f"--> Simulating the hardware built in {out_dir}")
     else:

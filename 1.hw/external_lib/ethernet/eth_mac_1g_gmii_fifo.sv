@@ -88,7 +88,7 @@ module eth_mac_1g_gmii_fifo #(
   assign tx_logic_axis.tvalid = tx_axis.tvalid;
   assign tx_axis.tready       = tx_logic_axis.tready;
   assign tx_logic_axis.tlast  = tx_axis.tlast;
-  assign tx_logic_axis.tuser  = 1'b0;  // no bad-frame marking
+  assign tx_logic_axis.tuser  = tx_axis.tuser;  // the bad-frame flag (1 bit, at tlast)
   assign tx_logic_axis.tid    = '0;
 
   assign rx_axis.tdata        = rx_logic_axis.tdata;

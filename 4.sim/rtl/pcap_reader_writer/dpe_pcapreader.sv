@@ -62,6 +62,7 @@ module dpe_pcapreader
    assign outp.tlast = axis_int.tlast;
    assign outp.tkeep = axis_int.tkeep;
    assign axis_int.tready = outp.tready;
+   assign outp.tuser.bad = 1'b0;  // a frame from a file is whole
    assign outp.tuser.bypass_all = TUSER_BYPASS_ALL;
    assign outp.tuser.bypass_stage = TUSER_BYPASS_STAGE;
    assign outp.tuser.src = TUSER_SRC;

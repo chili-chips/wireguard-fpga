@@ -87,7 +87,12 @@ module dpe_switch
     // packets still in the core (frames of one flow keep their order); 0, it
     // waits. Default: DPE_PASS_AHEAD in dpe_pkg (dpe_wg_encryptor has the pros
     // and cons)
-    parameter bit PASS_AHEAD = DPE_PASS_AHEAD
+    parameter bit PASS_AHEAD     = DPE_PASS_AHEAD,
+    // streaming decrypt (top_pkg STREAM_DECRYPT, its pros and cons): the
+    // decryptor sends plaintext before the tag check, a bad tag marks the
+    // frame (tuser.bad), the encryptor carries the mark. Needs the core
+    // built with build.py --decrypt-stream (top.filelist). 0: off
+    parameter bit STREAM_DECRYPT = 1'b0
 ) (
     axis_if.s_axis       inp,
     axis_if.m_axis       outp,
@@ -224,7 +229,8 @@ module dpe_switch
   );
 
   dpe_wg_decryptor #(
-      .PASS_AHEAD (PASS_AHEAD)
+      .PASS_AHEAD (PASS_AHEAD),
+      .STREAM     (STREAM_DECRYPT)
   ) u_decryptor (
       .inp            (disassembled),
       .outp           (decrypted),
@@ -255,7 +261,8 @@ module dpe_switch
   );
 
   dpe_wg_encryptor #(
-      .PASS_AHEAD (PASS_AHEAD)
+      .PASS_AHEAD (PASS_AHEAD),
+      .STREAM     (STREAM_DECRYPT)
   ) u_encryptor (
       .inp            (routed),
       .outp           (outp),
@@ -303,6 +310,7 @@ module dpe_switch
   assign core_enc_out.tuser = '0;
   assign core_enc_out.tid = '0;
   assign core_dec_out.tuser = '{
+          bad: 1'b0,
           bypass_all: 1'b0,
           bypass_stage: ~core_verified,
           src: DPE_ADDR_CPU,
