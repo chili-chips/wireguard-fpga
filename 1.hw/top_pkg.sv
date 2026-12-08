@@ -17,7 +17,7 @@ package top_pkg;
   // 1. Hardware version: csr.hw_version (MAJOR, MIDDLE, MINOR). The firmware
   //    prints it at boot and with the `version` command
   //--------------------------------------------------------------------------
-  localparam int REV_MAJOR               = 1;
+  localparam int REV_MAJOR               = 2;
   localparam int REV_MIDDLE              = 0;
   localparam int REV_MINOR               = 0;
 
