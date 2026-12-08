@@ -28,13 +28,13 @@ $(OUT)/sys_in.pcap: sys_check.py ../wg_check.py $(PLAIN)
 # order (PASS_AHEAD 1: each flow in order, sys_check.py flow; SAME=overtake:
 # and some frame passed another flow's). PERF_PCT: the throttles (stalls).
 #   make perf CASE=mix100 PERF_PCT=60
-#   make perf CASE=dec1420      CASE: enc|dec|mix|ena|dea|alt|rpl|byp, inner IPv4 bytes
+#   make perf CASE=dec1420      CASE: enc|dec|mix|ena|dea|alt|rpl|byp|bye, inner IPv4 bytes
 #   PASS_AHEAD=0                bypass frames wait: frames out in arrival order
 # It leaves a PERF build in $(OUT)/; make sim builds the normal bench again.
 CASE ?= enc1420
 N    ?= 24
-# in order, but where a case has bypass frames that may pass (mix, byp, alt)
-SAME ?= $(if $(filter mix% byp% alt%,$(CASE)),$(ORDER),)
+# in order, but where a case has bypass frames that may pass (mix, byp, bye, alt)
+SAME ?= $(if $(filter mix% byp% bye% alt%,$(CASE)),$(ORDER),)
 PERF_PCT ?= 100
 .PHONY: perf
 perf: unpack
@@ -52,8 +52,11 @@ perf: unpack
 # of other peers back to back and overlapping in the core, each direction
 # (ena, dea), both directions interleaved (alt), and a replay in the core
 # together with its original (rpl, #79). Then bypass frames passing packets
-# in the core, each flow in order (byp, mix; PASS_AHEAD), also with stalls
-# on both sides. Each a perf run, checked byte for byte.
+# in the core, each flow in order (byp: the decryptor's, bye: the
+# encryptor's; PASS_AHEAD), mixed traffic (mix: since the encryptor sends a
+# frame only once its tag is in, both directions take about as long, so
+# mixed frames leave in order), also with stalls on both sides. Each a perf
+# run, checked byte for byte.
 .PHONY: overlap
 overlap:
 	$(MAKE) perf CASE=ena1420
@@ -63,8 +66,10 @@ overlap:
 	$(MAKE) perf CASE=alt300
 	$(MAKE) perf CASE=rpl200
 	$(MAKE) perf CASE=byp1420 SAME=overtake
-	$(MAKE) perf CASE=mix20 SAME=overtake
-	$(MAKE) perf CASE=mix1420 SAME=overtake
+	$(MAKE) perf CASE=bye20 SAME=overtake
+	$(MAKE) perf CASE=bye1420 SAME=overtake
+	$(MAKE) perf CASE=mix20
+	$(MAKE) perf CASE=mix1420
 	$(MAKE) perf CASE=byp100 PERF_PCT=60
 	$(MAKE) perf CASE=mix100 PERF_PCT=60
 	$(MAKE) perf CASE=mix20 PASS_AHEAD=0

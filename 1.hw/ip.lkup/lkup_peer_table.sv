@@ -35,8 +35,9 @@
 //  CPU requests are clocks apart, so a posted write never meets the next
 //  one.
 //  The posted write orders only the same clock. A packet in flight on an
-//  entry read it at PEER_RSP and writes its window (words 28 to 31) back
-//  after its tag check, clocks later (send_cnt likewise, after its frame):
+//  entry read it at its peer table answer and writes its window (words 28
+//  to 31) back after its tag check, clocks later (send_cnt: in the clock
+//  after the answer):
 //  that write-back overwrites a CPU write made between the two. So the CPU
 //  installs or rewrites an entry only under the pause/drain handshake
 //  (CLAUDE.md: csr.dpe.fcr.pause, wait for csr.dpe.fcr.idle, write, clear

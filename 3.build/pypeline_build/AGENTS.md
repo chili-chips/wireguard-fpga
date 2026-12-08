@@ -423,6 +423,13 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   | --- | ---: | ---: | ---: | ---: |
   | The core, in the SoC | 23,927 → 26,342 | 12,409 → 13,927 | 16 + 5 → 18 + 5 | 164 |
   | The SoC | 47,702 (36%) → 50,191 (38%) | 32,527 → 34,056 | 74 + 7 → 76 + 7 | 165 |
+
+  The encryptor's frame buffer (2026-12-07, no core change; mixed traffic
+  [Throughput in the SoC](README.md#throughput-in-the-soc)): routed SoC
+  (Vivado 2026.2) 50,191 → 50,212 LUT, 34,056 → 33,866 FF, 79.5 → 81.5
+  BRAM tiles (the buffer: 2 RAMB36), every constraint met. The 80 MHz clock
+  has +0.079 ns (was +0.316; the worst path now CPU to the UART), the
+  encryptor's worst +0.534 ns.
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then
@@ -512,13 +519,14 @@ wrapper reads the verdict at the packet's first output beat.
   ciphertext byte: the core gives nothing for a decrypt packet of the tag
   alone, and its parameters would stay queued, so every later packet would
   take the one before's (the DPE never sends one).
-- Encryptor: the peer table answers at `PEER_RSP`, before the packet's first
-  beat, and `send_cnt + 1` is written back in the next clock, so the next
-  packet of the peer has its own counter. So `send_cnt` counts packets
-  started, not sent, and a frame the encryptor then drops for a bad IPv4
-  length has used a counter (accepted 2026-12-06: counters need only be
-  unique and rising). Key and counter stay on the core's ports until the
-  next packet's `PEER_RSP`.
+- Encryptor: the peer table is read as the frame's first beat (the Ethernet
+  header) is taken and answers in the next clock (`peer_rd`), before the
+  packet's first core beat; `send_cnt + 1` is written back in the clock
+  after, so the next packet of the peer has its own counter. So `send_cnt`
+  counts packets started, not sent, and a frame the encryptor then drops for
+  a bad IPv4 length has used a counter (accepted 2026-12-06: counters need
+  only be unique and rising). Key and counter stay on the core's ports until
+  the next packet's answer.
 - Decryptor: the key comes from the peer table, the counter from the
   WireGuard header (`FEED_WG`), both before the first ciphertext beat; they
   stay until the next packet's.

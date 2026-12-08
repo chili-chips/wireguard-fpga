@@ -151,11 +151,11 @@ module dpe_wg_decryptor
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
-    //    decrypt packets alternating) overlaps too: 130 clocks a frame at
-    //    1420 B, 14 at 20 B, against 185
-    //    and 41. Safe: the packets decrypted keep their order among
-    //    themselves, and so do the passing frames; an inner IPv4 flow
-    //    (5-tuple) comes in the tunnel or outside it, so it keeps its order.
+    //    decrypt packets alternating) overlaps too: 100 clocks a frame at
+    //    1420 B, 8.4 at 20 B, against 184 and 41. Safe: the packets
+    //    decrypted keep their order among themselves, and so do the
+    //    passing frames; an inner IPv4 flow (5-tuple) comes in the tunnel
+    //    or outside it, so it keeps its order.
     //    On a peer's outer UDP flow, handshakes and keepalives (to the CPU)
     //    may pass data still in the core (see the header): WireGuard takes
     //    them in any order (counters, the replay window, timers), as UDP may

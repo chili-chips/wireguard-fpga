@@ -660,6 +660,8 @@ overlap in it: the DPE's encryptor and decryptor keep up to 8 each in the core
 (their `OVERLAP`, `DPE_OVERLAP` in `dpe_pkg`), the next one fed while the last
 waits for its tag. The MAC interleaves the Starts and Finishes of up to four
 packets ([#119](https://github.com/chili-chips/wireguard-fpga/issues/119)).
+The encryptor sends a frame only once its tag is in (a frame buffer), so a
+frame that passes it never waits for a tag.
 
 Measured 2026-12-07 on the real `dpe_switch` (shared `--soc` core with the
 [whole MAC on one pipeline](#time-domain-multiplexing-of-the-poly1305-loop) and
@@ -668,16 +670,17 @@ ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 output always ready, every output byte-exact. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
 CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
-| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Encrypt, 1420 B | 170 | 101 | 101 | 9.00 | 33 MHz |
-| Decrypt, 1420 B | 269 | 101 | 101 | 9.00 | 33 MHz |
-| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 6.97 | 43 MHz |
-| Encrypt, 100 B | | 28.5 | 18.7 | 3.4 | 47 MHz |
-| Decrypt, 100 B | | 28.4 | 18.8 | 3.4 | 47 MHz |
-| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 1.16 | 66 MHz |
-| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 1.04 | 73 MHz |
-| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | | |
+| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Encrypt, 1420 B | 170 | 101 | 101 | 100.8 | 9.02 | 33 MHz |
+| Decrypt, 1420 B | 269 | 101 | 101 | 100.9 | 9.01 | 33 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 99.6 (183.5) | 9.12 | 33 MHz |
+| Encrypt, 100 B | | 28.5 | 18.7 | 18.6 | 3.44 | 47 MHz |
+| Decrypt, 100 B | | 28.4 | 18.8 | 18.8 | 3.40 | 47 MHz |
+| Encrypt and decrypt alternating, 100 B | | | 18.2 | 16.1 (59.5) | 3.98 | 41 MHz |
+| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 10.3 | 1.24 | 61 MHz |
+| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 12.3 | 1.04 | 73 MHz |
+| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | 8.4 (41.0) | 1.52 | 50 MHz |
 
 Measured with the parameter FIFOs as block RAM (2026-12-06, before the LUTRAM
 FIFOs, which took 2 clocks off at 1420 B): `OVERLAP` 3 gives the same as 4; 2
@@ -689,8 +692,8 @@ finalization, took 206, 305, 201.5, 119 and 126 clocks one at a time.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
 frames, 5.95 Mpacket/s. So at 80 MHz, either direction alone carries 1420-byte
-packets at 2.4x line rate, and 20-byte packets at 7.3 (encrypt) and 6.5
-(decrypt) Mpacket/s, 1.2x and 1.1x line rate.
+packets at 2.4x line rate, and 20-byte packets at 7.8 (encrypt) and 6.5
+(decrypt) Mpacket/s, 1.3x and 1.1x line rate.
 
 Where the clocks go:
 
@@ -698,35 +701,47 @@ Where the clocks go:
   per clock: the packet's 90 blocks (89 and the lengths) and the 11 of Start
   and Finish, so 101 clocks a packet.
 - **100 B:** the MAC too: 8 blocks and 11 operations, 19 clocks.
-- **20 B:** no longer the core. The MAC needs 10 clocks a packet (3 blocks, 4
-  for Start, 3 for a short Finish). The encryptor takes a frame every 11
-  clocks: it waits 4 clocks in `IDLE` for the next frame, reads the peer
-  table (2), and feeds the frame (5, of which the core holds the first beat
-  2). It keeps 6 to 7 packets in the core then, below its 8.
+- **20 B, encrypt:** the MAC, which needs 10 clocks a packet (3 blocks, 4
+  for Start, 3 for a short Finish): 10.3. The encryptor takes a frame's
+  first beat as it reads the peer table, and its first core beat 2 clocks
+  later, so it feeds a 4-beat frame in 5 clocks (it took 11: 4 in `IDLE`
+  for the next frame, 2 for the peer table, 5 to feed). Now it keeps its 8
+  packets in the core and waits for a tag (an `OVERLAP` of 12 gives the
+  same 10.3: the core binds).
+- **20 B, decrypt:** the core. Its queue of received tags (2,
+  `tag_fifo_depth` in [decrypt_dataflow.py](src/chacha20poly1305/decrypt_dataflow.py))
+  is full: a packet's tag goes in when the MAC has the tag of the one two
+  before it, and the next packets wait behind it at the core's input, so the
+  MAC works on 3 packets, not its 4. The decryptor's own steps do not bind:
+  a decryptor that reads the peer table with the first header beat, as the
+  encryptor does, was slower (13.2 against 12.6 clocks at 96 frames: the
+  core stalls at the tag more often), so it stays as it was.
 - **Mixed:** a frame that passes a block (bypass) leaves between two frames
   of the block's emit, ahead of packets still in its core (`PASS_AHEAD`,
   `dpe_switch`, on by default); frames of one flow (an IPv4 5-tuple) keep
   their order, and a peer's packets take their counters in the order they
-  are encrypted. 1420 B alternating: 130.3 clocks a frame, 20 B 13.9. With
+  are encrypted. The encryptor puts the core's ciphertext and tag into a
+  frame buffer (two packets of the most ciphertext, 256 beats) and starts a
+  frame only once its tag is in, so a decrypted frame that passes it waits
+  at most for one frame going out, never for a tag still in the MAC (it
+  waited up to 30 clocks for one before). 1420 B alternating: 99.6 clocks a
+  frame (130.3 before), 100 B 16.1 (18.2), 20 B 8.4 (15.3): each direction
+  at its own rate. Both then take about as long, so mixed frames leave in
+  the order they came; `make perf CASE=bye20` (plain frames passing encrypt
+  packets) checks that the encryptor still lets frames pass. With
   `PASS_AHEAD=0` a bypass frame waits until the packets in the core are
-  out, so frames leave in the order they came: 184.5 and 41, as one at a
-  time. What is left: the encryptor holds its output from a frame's first
-  ciphertext beat to its tag, which comes up to the MAC's Finish later. At
-  20 B that now binds (15.3 clocks a frame, was 13.9): with more packets in
-  the core, the encryptor emits almost all the time, so a decrypted frame
-  that has to pass it waits for an encrypt tag, and the decryptor's output
-  with it (measured: the decrypt core's plaintext waits up to 30 clocks).
+  out, so frames leave in the order they came: 183.5 and 41, as one at a
+  time; the encryptor then has no frame buffer and starts a frame with its
+  first ciphertext beat.
 - **Counters:** the encryptor writes `send_cnt + 1` back when a packet starts,
   so the CSR's `send_cnt` counts packets started, and a frame dropped later
   for a bad IPv4 length has used a counter.
 
 What would change it, biggest first:
 
-1. **Mixed traffic: let the encryptor send a frame only when it is
-   whole** (its tag in), so a passing frame never waits for a tag: a
-   buffer of one frame (2 RAMB36), or a sign from the
-   core that the tag is in. Estimated about 95 clocks a frame at 1420 B;
-   at 20 B it would undo the mixed-traffic loss above.
+1. **Small decrypt packets: a deeper queue of received tags in the core**
+   (2 today, see above), so the MAC gets its 4 packets at 20 B: toward its
+   10 clocks a packet. A core change.
 2. **A shorter fixed tag latency** (about 72 clocks): one at a time, it set the
    small-packet rate; with overlap it only sets the latency. The MAC's share
    is 29. What binds the rest (measured 2026-12-05):
@@ -740,9 +755,10 @@ What would change it, biggest first:
    - So computing the keystream ahead of the data gains at most 3 clocks
      (encrypt, 20 B), one packet at a time. Shortening the key's path
      (Start, the key block) is the lever.
-3. **Small packets: the wrappers' per-frame steps** (done: Finishes that
-   overlap, #119). The encryptor's 11 clocks a frame are its `IDLE` wait, the
-   peer table read and the feed; the MAC would take 10.
+3. **Done: mixed traffic** (the encryptor sends a frame only when it is
+   whole) **and the encryptor's per-frame steps** (Finishes that overlap,
+   #119; the peer table read with the first beat, no clock between two
+   frames). At 20 B the core binds now, in both directions.
 4. **The clock** is not the lever: either direction meets line rate at
    33 MHz for 1420-byte packets.
 

@@ -662,7 +662,9 @@ def perf_frames(plain_path, case, n):
                 is a replay, in the core with the first, and dropped (#79)
       byp       decrypt from peer 1 and plain frames routed to the LAN (one
                 flow, its IPv4 id counting), alternating: the plain frames
-                pass the decrypt packets in the core, each flow in order"""
+                pass the decrypt packets in the core, each flow in order
+      bye       the same with encrypt to peer 1: the plain frames pass the
+                encrypt packets in the core (the encryptor's PASS_AHEAD)"""
     kind, size, n = case[:3], int(case[3:]), int(n)
     base = wg.packets(plain_path)[0][:34]  # Ethernet and IPv4 headers
 
@@ -694,7 +696,7 @@ def perf_frames(plain_path, case, n):
             (enc if kind == 'ena' else dec)(1 + k % 2, lengths[k % 4])
         elif kind == 'alt':
             (enc if k % 2 == 0 else dec)(1 + (k // 2) % 2, lengths[(k // 2) % 4])
-        elif kind == 'byp' and k % 2 == 1:
+        elif kind in ('byp', 'bye') and k % 2 == 1:
             f = bytearray(inner(ip(192, 168, 1, 77), LAN, 64))
             f[18:20] = k.to_bytes(2, 'big')  # the IPv4 id: the frame's place in its flow
             ipv4_fix(f)

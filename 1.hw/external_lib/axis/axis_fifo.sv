@@ -217,11 +217,21 @@ module axis_fifo #(
         assign s_axis_word[KEEP_OFFSET+:KEEP_WIDTH] = s_axis_tkeep;
       end
     end
+    else begin : g_no_keep
+      // Chili.CHIPS: not stored (KEEP_ENABLE 0), read as all ones
+      logic [KEEP_WIDTH-1:0] NC_keep;
+      assign                 NC_keep = s_axis_tkeep;
+    end
     if (LAST_ENABLE) begin : g_last
       assign s_axis_word[LAST_OFFSET] = s_axis_tlast;
     end
     if (ID_ENABLE) begin : g_id
       assign s_axis_word[ID_OFFSET+:ID_WIDTH] = s_axis_tid;
+    end
+    else begin : g_no_id
+      // Chili.CHIPS: not stored (ID_ENABLE 0), read as 0
+      logic [ID_WIDTH-1:0] NC_id;
+      assign               NC_id = s_axis_tid;
     end
     if (USER_ENABLE) begin : g_user
       assign s_axis_word[USER_OFFSET+:USER_WIDTH] = s_axis_tuser;
@@ -249,14 +259,32 @@ module axis_fifo #(
       assign m_axis_tkeep_pipe = m_axis_word[KEEP_OFFSET+:KEEP_WIDTH];
     end
   endgenerate
-  logic m_axis_tlast_pipe;
-  assign m_axis_tlast_pipe = LAST_ENABLE ? m_axis_word[LAST_OFFSET] : 1'b1;
-  logic [ID_WIDTH-1:0] m_axis_tid_pipe;
-  assign m_axis_tid_pipe = ID_ENABLE ? m_axis_word[ID_OFFSET+:ID_WIDTH] : {ID_WIDTH{1'b0}};
+  logic                  m_axis_tlast_pipe;
+  // Chili.CHIPS: tlast, tid and tuser read in generate branches, as the write
+  // side does: without them the word has no bits for them (no select out of
+  // range)
+  logic [  ID_WIDTH-1:0] m_axis_tid_pipe;
   logic [USER_WIDTH-1:0] m_axis_tuser_pipe;
-  assign m_axis_tuser_pipe = USER_ENABLE
-                           ? m_axis_word[USER_OFFSET+:USER_WIDTH]
-                           : {USER_WIDTH{1'b0}};
+  generate
+    if (LAST_ENABLE) begin : g_rd_last
+      assign m_axis_tlast_pipe = m_axis_word[LAST_OFFSET];
+    end
+    else begin : g_rd_last_none
+      assign m_axis_tlast_pipe = 1'b1;
+    end
+    if (ID_ENABLE) begin : g_rd_id
+      assign m_axis_tid_pipe = m_axis_word[ID_OFFSET+:ID_WIDTH];
+    end
+    else begin : g_rd_id_none
+      assign m_axis_tid_pipe = {ID_WIDTH{1'b0}};
+    end
+    if (USER_ENABLE) begin : g_rd_user
+      assign m_axis_tuser_pipe = m_axis_word[USER_OFFSET+:USER_WIDTH];
+    end
+    else begin : g_rd_user_none
+      assign m_axis_tuser_pipe = {USER_WIDTH{1'b0}};
+    end
+  endgenerate
 
   // the tuser of a beat marks a bad frame
   logic s_axis_tuser_bad;

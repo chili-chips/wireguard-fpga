@@ -171,7 +171,7 @@ preload() { job "$1" 1 do_preload "$@"; }
 # (.times): so the longest start first on a fresh copy too. Not listed: 30
 declare -A EST=([cosim-e2e]=800 [sanity]=340 [cosim-pcap]=300 [cosim-stress]=220
   [cosim-vproc]=150 [cosim-reboot]=620 [cosim-preload]=300 [cosim-preload-full]=400 [dpe-switch]=80 [perf-enc]=80 [perf-dec]=70 [perf-mix]=50
-  [perf-enc20]=40 [perf-dec20]=40 [flash-janushdl]=40 [trng-janushdl]=35 [trng-rings]=2100)
+  [perf-enc20]=40 [perf-dec20]=40 [perf-mix20]=40 [flash-janushdl]=40 [trng-janushdl]=35 [trng-rings]=2100)
 
 sanity
 bench chacha20poly1305 chacha20poly1305_encrypt
@@ -181,11 +181,12 @@ bench dpe-demux        dpe_demux
 bench dpe-switch       dpe_switch
 # throughput, 1420- and 20-byte packets back to back (3.build/pypeline_build/
 # README.md, "Throughput in the SoC"): fail when a change makes the DPE slower
-perf  perf-enc         enc1420 102
-perf  perf-dec         dec1420 102
-perf  perf-mix         mix1420 131
-perf  perf-enc20       enc20   12
-perf  perf-dec20       dec20   13
+perf  perf-enc         enc1420 101
+perf  perf-dec         dec1420 101
+perf  perf-mix         mix1420 100
+perf  perf-enc20       enc20   10.5
+perf  perf-dec20       dec20   12.5
+perf  perf-mix20       mix20   8.5
 bench gmii2gmii        gmii2gmii_test
 bench pcap-rw          pcap_reader_writer
 bench trng-icarus      trng SIM=icarus
