@@ -9,6 +9,8 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: the width checks are elaboration-time ($fatal in generate
+// blocks), not initial blocks
 
 /*
  * AXI4-Stream GMII frame transmitter (AXI in, GMII out)
@@ -64,15 +66,11 @@ module axis_gmii_tx #(
   localparam int MIN_LEN_WIDTH = $clog2(MIN_FRAME_LENGTH - 4 - 1 + 1);
 
   // bus width assertions
-  initial begin
-    if (DATA_WIDTH != 8) begin
-      $error("Error: Interface width must be 8");
-      $finish;
-    end
-    if ($bits(s_axis.tdata) != DATA_WIDTH) begin
-      $error("Error: s_axis tdata must be DATA_WIDTH wide (Chili.CHIPS)");
-      $finish;
-    end
+  if (DATA_WIDTH != 8) begin : g_check_data_width
+    $fatal(1, "Error: Interface width must be 8");
+  end
+  if ($bits(s_axis.tdata) != DATA_WIDTH) begin : g_check_tdata_width
+    $fatal(1, "Error: s_axis tdata must be DATA_WIDTH wide (Chili.CHIPS)");
   end
 
   localparam logic [7:0] ETH_PRE = 8'h55, ETH_SFD = 8'hD5;

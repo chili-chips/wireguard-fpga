@@ -9,6 +9,8 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: the configuration checks are elaboration-time ($fatal in
+// generate blocks), not initial blocks
 
 /*
  * AXI4-Stream FIFO
@@ -112,37 +114,29 @@ module axis_fifo #(
   localparam logic [USER_WIDTH-1:0] USER_BAD_MASK = USER_WIDTH'(USER_BAD_FRAME_MASK);
 
   // check configuration
-  initial begin
-    if (FRAME_FIFO && !LAST_ENABLE) begin
-      $error("Error: FRAME_FIFO set requires LAST_ENABLE set (instance %m)");
-      $finish;
-    end
+  if (FRAME_FIFO && !LAST_ENABLE) begin : g_check_frame_fifo
+    $fatal(1, "Error: FRAME_FIFO set requires LAST_ENABLE set (instance %m)");
+  end
 
-    if (DROP_OVERSIZE_FRAME && !FRAME_FIFO) begin
-      $error("Error: DROP_OVERSIZE_FRAME set requires FRAME_FIFO set (instance %m)");
-      $finish;
-    end
+  if (DROP_OVERSIZE_FRAME && !FRAME_FIFO) begin : g_check_drop_oversize
+    $fatal(1, "Error: DROP_OVERSIZE_FRAME set requires FRAME_FIFO set (instance %m)");
+  end
 
-    if (DROP_BAD_FRAME && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin
-      $error("Error: DROP_BAD_FRAME needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
-      $finish;
-    end
+  if (DROP_BAD_FRAME && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin : g_check_drop_bad
+    $fatal(1, "Error: DROP_BAD_FRAME needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
+  end
 
-    if (DROP_WHEN_FULL && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin
-      $error("Error: DROP_WHEN_FULL needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
-      $finish;
-    end
+  if (DROP_WHEN_FULL && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin : g_check_drop_when_full
+    $fatal(1, "Error: DROP_WHEN_FULL needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
+  end
 
-    if (DROP_BAD_FRAME && USER_BAD_MASK == '0) begin
-      $error("Error: Invalid USER_BAD_FRAME_MASK value (instance %m)");
-      $finish;
-    end
+  if (DROP_BAD_FRAME && USER_BAD_MASK == '0) begin : g_check_bad_mask
+    $fatal(1, "Error: Invalid USER_BAD_FRAME_MASK value (instance %m)");
+  end
 
-    if (USER_WIDTH > 32) begin  // Chili.CHIPS: USER_BAD_FRAME_VALUE and _MASK hold 32
-      $error("Error: tuser over 32 bits (instance %m)");
-      $finish;
-    end
-
+  // Chili.CHIPS: USER_BAD_FRAME_VALUE and _MASK hold 32
+  if (USER_WIDTH > 32) begin : g_check_user_width
+    $fatal(1, "Error: tuser over 32 bits (instance %m)");
   end
 
   // KEEP_AS_COUNT (Chili.CHIPS): tkeep as a byte count in the FIFO word, and

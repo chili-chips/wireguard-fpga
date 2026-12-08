@@ -15,7 +15,8 @@
 // Removed: the plain (non-frame) FIFO mode, the parameters KEEP_ENABLE,
 // KEEP_AS_COUNT, LAST_ENABLE, USER_ENABLE, RAM_PIPELINE, FRAME_FIFO,
 // USER_BAD_FRAME_VALUE, USER_BAD_FRAME_MASK, DROP_OVERSIZE_FRAME and
-// DROP_BAD_FRAME, and the send-oversize-frame logic
+// DROP_BAD_FRAME, and the send-oversize-frame logic. The configuration checks
+// are elaboration-time ($fatal in generate blocks), not initial blocks
 
 /*
  * AXI4-Stream asynchronous frame FIFO
@@ -82,28 +83,24 @@ module axis_async_fifo #(
   localparam int ADDR_WIDTH = $clog2(DEPTH / KEEP_WIDTH);
 
   // check configuration
-  initial begin
-    if ((KEEP_WIDTH < 2) || (DATA_WIDTH != 8 * KEEP_WIDTH) ||
-        (KEEP_WIDTH & (KEEP_WIDTH - 1)) != 0) begin
-      $error("Error: tdata must be 2**n bytes, n > 0, a tkeep bit each (instance %m)");
-      $finish;
-    end
+  if ((KEEP_WIDTH < 2) || (DATA_WIDTH != 8 * KEEP_WIDTH) ||
+      (KEEP_WIDTH & (KEEP_WIDTH - 1)) != 0) begin : g_check_data_width
+    $fatal(1, "Error: tdata must be 2**n bytes, n > 0, a tkeep bit each (instance %m)");
+  end
 
-    if (($bits(m_axis.tdata) != DATA_WIDTH) || ($bits(m_axis.tkeep) != KEEP_WIDTH)) begin
-      $error("Error: s_axis and m_axis must have the same widths (instance %m)");
-      $finish;
-    end
+  localparam int M_DATA_WIDTH = $bits(m_axis.tdata);
+  localparam int M_KEEP_WIDTH = $bits(m_axis.tkeep);
+  if ((M_DATA_WIDTH != DATA_WIDTH) || (M_KEEP_WIDTH != KEEP_WIDTH)) begin : g_check_same_width
+    $fatal(1, "Error: s_axis and m_axis must have the same widths (instance %m)");
+  end
 
-    if ((USER_WIDTH != 1) || ($bits(m_axis.tuser) != 1)) begin
-      $error("Error: tuser must be 1 bit, the bad-frame flag (instance %m)");
-      $finish;
-    end
+  if ((USER_WIDTH != 1) || ($bits(m_axis.tuser) != 1)) begin : g_check_user_width
+    $fatal(1, "Error: tuser must be 1 bit, the bad-frame flag (instance %m)");
+  end
 
-    if ((DEPTH % KEEP_WIDTH != 0) || (2 ** ADDR_WIDTH != DEPTH / KEEP_WIDTH) ||
-        (ADDR_WIDTH < 2)) begin
-      $error("Error: DEPTH must be a power of 2 words, 4 or more (instance %m)");
-      $finish;
-    end
+  if ((DEPTH % KEEP_WIDTH != 0) || (2 ** ADDR_WIDTH != DEPTH / KEEP_WIDTH) ||
+      (ADDR_WIDTH < 2)) begin : g_check_depth
+    $fatal(1, "Error: DEPTH must be a power of 2 words, 4 or more (instance %m)");
   end
 
   // Chili.CHIPS: tkeep as a byte count in the FIFO word, and

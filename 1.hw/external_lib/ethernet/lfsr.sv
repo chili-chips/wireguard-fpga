@@ -9,6 +9,9 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001
+// Chili.CHIPS: the configuration and style checks are elaboration-time
+// ($fatal in generate blocks), not procedural; lfsr_mask keeps its own
+// configuration check, which g_check_config makes unreachable
 
 /*
  * Parametrizable combinatorial parallel LFSR/CRC
@@ -344,6 +347,10 @@ PRBS31      Fibonacci, inverted    31     31'h10000001   any
   localparam string STYLE_INT = (STYLE == "AUTO") ? "LOOP" : STYLE;
 `endif
 
+  if ((LFSR_CONFIG != "FIBONACCI") && (LFSR_CONFIG != "GALOIS")) begin : g_check_config
+    $fatal(1, "Error: unknown configuration setting!");
+  end
+
   genvar n;
 
   generate
@@ -429,10 +436,7 @@ PRBS31      Fibonacci, inverted    31     31'h10000001   any
     end
     else begin : g_unknown_style
 
-      initial begin
-        $error("Error: unknown style setting!");
-        $finish;
-      end
+      $fatal(1, "Error: unknown style setting!");
 
     end
 

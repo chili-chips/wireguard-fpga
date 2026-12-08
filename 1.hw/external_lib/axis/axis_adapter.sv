@@ -12,7 +12,9 @@
 // Chili.CHIPS: trimmed to what the Ethernet FIFOs use: a byte stream on one
 // side, a wide stream with tkeep on the other, tuser always passed. Removed:
 // the same-width bypass and the S_KEEP_ENABLE, M_KEEP_ENABLE and USER_ENABLE
-// parameters (the widths of the two sides select what they did)
+// parameters (the widths of the two sides select what they did). The
+// configuration checks are elaboration-time ($fatal in generate blocks), not
+// initial blocks
 
 /*
  * AXI4-Stream bus width adapter
@@ -71,16 +73,12 @@ module axis_adapter (
   localparam int WIDE_LANES = UPSIZE ? M_KEEP_WIDTH : S_KEEP_WIDTH;
 
   // bus width assertions
-  initial begin
-    if (BYTE_WIDTH != 8) begin
-      $error("Error: one side must be 8 bits, the other wider (instance %m)");
-      $finish;
-    end
+  if (BYTE_WIDTH != 8) begin : g_check_byte_side
+    $fatal(1, "Error: one side must be 8 bits, the other wider (instance %m)");
+  end
 
-    if ((WIDE_LANES < 2) || (WIDE_WIDTH != 8 * WIDE_LANES)) begin
-      $error("Error: the wide side must be 2 bytes or more, a tkeep bit each (instance %m)");
-      $finish;
-    end
+  if ((WIDE_LANES < 2) || (WIDE_WIDTH != 8 * WIDE_LANES)) begin : g_check_wide_side
+    $fatal(1, "Error: the wide side must be 2 bytes or more, a tkeep bit each (instance %m)");
   end
 
   generate
