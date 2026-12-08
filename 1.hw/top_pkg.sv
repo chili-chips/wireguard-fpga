@@ -83,6 +83,19 @@ package top_pkg;
   // Zicntr (rdcycle, rdtime, rdinstret). The firmware reads csr.cycle
   // instead: 0 saves the counters' flops; 1 only for code that uses them
   localparam bit TOP_CPU_EN_COUNTERS     = 1'b0;
+  // eduBOS5's pipeline (its EN_WAIT4REGS; PicoRV32 has its own: 1 is an error there).
+  // 0: 2 stages, fetch and execute: the register file is read in the
+  //    execute clock. About 2 clocks an instruction (4.sim's ISS timing
+  //    table, measured on this SoC); closes timing at 80 MHz.
+  // 1: 3 stages: the register file is read in a clock of its own (WAIT4REGS).
+  //    Pros: shorter paths through the core, for a faster clock (with the
+  //    eduBOS5 repository's multicycle constraints, edubos5.3STG-ONLY.mcp.tcl,
+  //    not in this build); eduBOS5's RF_SYNC_READ (a register file in block
+  //    RAM, for an FPGA without LUT RAM; not used here) needs it.
+  //    Cons: a clock more for most instructions: the firmware runs slower
+  //    (RTL simulation, CPU=rtl, the firmware's boot: 2.24 -> 3.60 ms),
+  //    with no gain at the 80 MHz the SoC runs at.
+  localparam bit TOP_CPU_WAIT4REGS       = 1'b0;
 
   //--------------------------------------------------------------------------
   // 5. Peripherals (top's UART_*, FLASH_*; the co-simulation sets them lower)

@@ -72,6 +72,7 @@ module soc_cpu
    parameter bit      USE_HW_MUL      = 1'b1,              // Unused: the RTL CPU's options
    parameter bit      STORE_WAITS_RDY = 1'b1,              // Unused
    parameter bit      EN_COUNTERS     = 1'b0,              // Unused
+   parameter bit      WAIT4REGS       = 1'b0,              // Unused (ISS: rv32_timing_config.h)
    parameter [3:0]    NODE           = 0                // CPU defaults to VProc node 0
 )(
    soc_if.MST         bus,

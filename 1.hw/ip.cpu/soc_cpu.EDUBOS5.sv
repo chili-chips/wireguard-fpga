@@ -29,8 +29,6 @@
 //   (STACKADDR), does not set sp at reset: 2.sw/boot_crt.s does. It is pure
 //   RV32I: any SYSTEM instruction (ecall, ebreak, csr*) halts it, so the
 //   firmware reads csr.cycle instead of rdcycle; its ebreak error stops halt.
-//
-//   `define SOC_EDUBOS5_3STG selects the 3-stage pipeline (default 2-stage).
 //==========================================================================
 
 module soc_cpu
@@ -41,10 +39,12 @@ module soc_cpu
     parameter int           NUM_WORDS_IMEM  = IMEM_WORDS,
     parameter string        IMEM_INIT_FILE  = "",             // imem.sv INIT_FILE
     // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
-    // RV32M, a store waits for ready, the Zicntr counters
+    // RV32M, a store waits for ready, the Zicntr counters, the pipeline
+    // (0: 2 stages, 1: 3 stages, eduBOS5 EN_WAIT4REGS)
     parameter bit           USE_HW_MUL      = 1'b1,
     parameter bit           STORE_WAITS_RDY = 1'b1,
-    parameter bit           EN_COUNTERS     = 1'b0
+    parameter bit           EN_COUNTERS     = 1'b0,
+    parameter bit           WAIT4REGS       = 1'b0
 ) (
     soc_if.MST       bus,
 
@@ -56,12 +56,6 @@ module soc_cpu
   if (ADDR_RESET != 32'h0000_0000) begin : g_addr_reset_check
     $error("soc_cpu.EDUBOS5: eduBOS5 starts at address 0, ADDR_RESET must be 0");
   end
-
-`ifdef SOC_EDUBOS5_3STG
-  localparam int EDUBOS5_WAIT4REGS = 1;  // 3-stage pipeline
-`else
-  localparam int EDUBOS5_WAIT4REGS = 0;  // 2-stage pipeline
-`endif
 
   // RV32M (USE_HW_MUL): the firmware is built for rv32im (3.build/MakefileSW).
   // The build multiplies in one DSP48E1; a simulation in plain RTL, with the
@@ -150,10 +144,10 @@ module soc_cpu
   end
 
   edubos5 #(
-      .EN_WAIT4REGS    (EDUBOS5_WAIT4REGS),
-      .STORE_WAITS_RDY (STORE_WAITS_RDY),    // the UART can hold the bus (#61)
-      .EN_COUNTERS     (EN_COUNTERS),        // Zicntr (rdcycle, ...)
-      .USE_HW_MUL      (USE_HW_MUL),         // RV32M: mul, div, rem
+      .EN_WAIT4REGS    (int'(WAIT4REGS)),  // 1: 3-stage pipeline
+      .STORE_WAITS_RDY (STORE_WAITS_RDY),  // the UART can hold the bus (#61)
+      .EN_COUNTERS     (EN_COUNTERS),      // Zicntr (rdcycle, ...)
+      .USE_HW_MUL      (USE_HW_MUL),       // RV32M: mul, div, rem
       .USE_DSP48E1     (EDUBOS5_DSP48E1)
   ) u_cpu (
       .clk    (bus.clk),

@@ -412,6 +412,8 @@ Note that the disassembled output is a mixture of 32-bit and compressed 16-bit i
 
 All `MakefileVProc.mk` variables apply, e.g. `make sim TIMEOUTUS=7000`.
 
+The RTL eduBOS5 runs the pipeline `top_pkg` sets (`TOP_CPU_WAIT4REGS`, 0: 2 stages); `make sim USRSIMOPTS="-GCPU_WAIT4REGS=1"` runs the 3-stage one (a `tb.sv` parameter; like any `-G`, after `make clean`; with `SIM=janushdl`: `-gCPU_WAIT4REGS=1`).
+
 #### UART bus master test (`UART_BUS_STRESS`)
 
 The UART can master the bus (`busw`/`busr`, [5.test](../5.test)) while the CPU runs, so the two share `soc_fabric`. Before the fix, eduBOS5 stores did not wait for ready and were lost, and a waiting CPU request reached DMEM/CSR with the UART's address. The test drives that collision:

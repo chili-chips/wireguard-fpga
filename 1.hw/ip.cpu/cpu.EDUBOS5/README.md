@@ -31,7 +31,7 @@ eduBOS5 is the default CPU, PicoRV32 the alternative; the hardware check is pend
 - **`halt`, `halted`** (new): an agent that needs the CPU's memories stops the core between two instructions ([rules](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md#stopping-the-cpu-halt-halted)). Not used here: `halt` is tied low, `halted` open. A program reload holds the CPU in reset.
 - **`MUL_33X33`** (new, off): the multiply in one 33x33 multiplier, for Gowin. On Xilinx the one DSP48E1 stays.
 - **Reset.** The PC starts at 0. sp is not set by hardware: `2.sw/boot_crt.s` sets it.
-- `` `define SOC_EDUBOS5_3STG `` selects the 3-stage pipeline (default 2-stage).
+- **Pipeline:** 2 stages (`EN_WAIT4REGS=0`), set by `top_pkg`'s `TOP_CPU_WAIT4REGS` (its pros and cons there); 1 selects the 3-stage pipeline.
 
 QA: `bash 3.build/hw_build.openXC7/run-lint.sh` lints the default CPU (eduBOS5), `CPU=picorv32 bash 3.build/hw_build.openXC7/run-lint.sh` PicoRV32.
 

@@ -69,10 +69,12 @@ module soc_cpu
     parameter int           NUM_WORDS_IMEM  = IMEM_WORDS,
     parameter string        IMEM_INIT_FILE  = "",             // imem.sv INIT_FILE
     // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
-    // RV32M, a store waits for ready, the Zicntr counters
+    // RV32M, a store waits for ready, the Zicntr counters; eduBOS5's
+    // pipeline (WAIT4REGS): PicoRV32 has its own, 1 is an error
     parameter bit           USE_HW_MUL      = 1'b1,
     parameter bit           STORE_WAITS_RDY = 1'b1,
-    parameter bit           EN_COUNTERS     = 1'b0
+    parameter bit           EN_COUNTERS     = 1'b0,
+    parameter bit           WAIT4REGS       = 1'b0
 ) (
     soc_if.MST       bus,
 
@@ -142,6 +144,12 @@ module soc_cpu
   // asks for; it has no one-cycle store
   if (!STORE_WAITS_RDY) begin : g_store_check
     $error("soc_cpu.PICORV32: its stores always wait for ready, STORE_WAITS_RDY must be 1");
+  end
+
+  // WAIT4REGS 1 asks for eduBOS5's 3-stage pipeline: PicoRV32 has its own
+  // (multi-cycle) pipeline, with no such choice
+  if (WAIT4REGS) begin : g_wait4regs_check
+    $error("soc_cpu.PICORV32: WAIT4REGS selects eduBOS5's 3-stage pipeline, it must be 0");
   end
 
   picorv32 #(

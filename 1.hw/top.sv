@@ -70,7 +70,8 @@ module top
     parameter bit    STREAM_DECRYPT      = TOP_STREAM_DECRYPT,
     parameter bit    CPU_USE_HW_MUL      = TOP_CPU_USE_HW_MUL,
     parameter bit    CPU_STORE_WAITS_RDY = TOP_CPU_STORE_WAITS_RDY,
-    parameter bit    CPU_EN_COUNTERS     = TOP_CPU_EN_COUNTERS
+    parameter bit    CPU_EN_COUNTERS     = TOP_CPU_EN_COUNTERS,
+    parameter bit    CPU_WAIT4REGS       = TOP_CPU_WAIT4REGS
 ) (
     input        clk_p,     //board clock positive
     input        clk_n,     //board clock negative
@@ -227,7 +228,8 @@ module top
       .IMEM_INIT_FILE  (IMEM_INIT_FILE),
       .USE_HW_MUL      (CPU_USE_HW_MUL),
       .STORE_WAITS_RDY (CPU_STORE_WAITS_RDY),
-      .EN_COUNTERS     (CPU_EN_COUNTERS)
+      .EN_COUNTERS     (CPU_EN_COUNTERS),
+      .WAIT4REGS       (CPU_WAIT4REGS)
   ) u_cpu (
       .bus (bus_cpu),  //MST
 
