@@ -30,6 +30,13 @@ lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "S
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_rw'"
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Bits of signal are not used: 'decoded_addr'*"
+lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Bits of signal are not used: 'decoded_reg_strb'*"
+
+// The CSR structs are packed (csr_build/pack-structs.pl): each block takes a
+// whole CSR struct (from_csr, lkup_egress' nb_cfg) and reads only its own
+// fields
+lint_off -rule UNUSEDSIGNAL -file "*/1.hw/*" -match "Bits of signal are not used: 'from_csr'*"
+lint_off -rule UNUSEDSIGNAL -file "*/1.hw/*" -match "Bits of signal are not used: 'nb_cfg'*"
 lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_combo'"
 lint_off -rule MULTIDRIVEN -file "*/csr_build/generated-files/csr.sv" -match "*'field_storage'"
 lint_off -rule GENUNNAMED -file "*/csr_build/generated-files/csr.sv" -match "Unnamed generate block 'genblk*'*"
