@@ -67,39 +67,6 @@ To make the hardware Wireguard truly accessible in the genuine spirit of open-so
   <img width="50%" src="0.doc/Alinx/ALINX7201x2.jpg">
 </div>
 
-## References
-
-**[Ref1]** Wireguard implementations in software:
-  - [Netbird](https://github.com/netbirdio/netbird)
-  - [Tailscale](https://tailscale.com/blog/more-throughput)
-  - [Linux Kernel](https://thenewstack.io/Wireguard-vpn-protocol-coming-to-a-linux-kernel-near-you)
-  
-**[Ref2]** 100Gbps [_Blackwire_](https://github.com/brightai-nl/BrightAI-Blackwire) Wireguard 
-  
-**[Ref3]** [Corundum](https://github.com/corundum/corundum), open-source FPGA-NIC platform 
-  
-**[Ref4]** [ChaCha20-Poly1305](https://github.com/mrdcvlsc/ChaCha20-Poly1305) open-source Crypto RTL 
-  
-**[Ref5]** Cookie Cutter [SOC](https://github.com/chili-chips/openXC7-TetriSaraj)
-
-**[Ref6]** [RISC-V ISS](https://github.com/wyvernSemi/riscV/tree/main/iss)
-
-**[Ref7]** [10Gbps Ethernet Switch](https://github.com/ZipCPU/eth10g)
-  
-**[Ref8]** [OpenXC7](https://github.com/openXC7) open-source tools for Xilinx Series7
-
-**[Ref9]** [Alex's Ethernet Stack](https://github.com/alexforencich/verilog-ethernet)
-
-**[Ref10]** [High-performance Switches and Routers](https://books.google.ba/books?id=kzstoFdvZ2sC&printsec=frontcover&redir_esc=y#v=onepage&q&f=false)
-
-**[Ref11]** [Amina's ADASEC-SDN](https://github.com/etf-tk-sdn/ADASEC-SDN)
-
-**[Ref12]** [opencryptohw](https://github.com/IObundle/iob-soc-opencryptohw)
-
-**[Ref13]** [Pypeline Native Sim](https://github.com/JulianKemmerer/PipelineC/blob/master/examples/pypeline/chacha20poly1305/pypeline_sim_and_wireguard.md)
-
-**[Ref14]** [fpgacapZero](https://github.com/lcapossio/fpgacapZero), open-source on-chip logic analyzer (our ChipScope ILA replacement)
-
 # Project Outline
 
 ## Scope
@@ -296,6 +263,27 @@ The figure shows the test topology: hosts A and B, each on its own LAN subnet, c
   <img width="70%" src="0.doc/Wireguard/wireguard-fpga-Test-Topology.png">
 </div>
 
+## Performance Analysis
+
+The Data Plane Engine against 4 x 1GbE, measured in simulation (`dpe_switch` perf bench, `4.sim/rtl`, the real switch, lookup, crypto wrappers and core at 80 MHz, byte-exact). The four ports bring in at most 4 Gb/s in all, and each packet is encrypted or decrypted once, so the engine has one wire time per packet: (frame + 20 B of preamble and gap) x 0.16 clocks. That is 13.4 clocks for a 64 B frame and 243 for a 1420 B packet.
+
+| Case | Clocks per packet | Budget | Load |
+|---|---:|---:|---:|
+| encrypt / decrypt 20 B (64 B frames) | 10.3 / 10.1 | 13.4 | 77% / 75% |
+| mixed 20 B | 7.9 | 13.4 | 59% |
+| encrypt / decrypt 100 B | 18.6 / 18.8 | 19.2 or more | 98% at most |
+| mixed 100 B | 15.8 | 19.2 or more | 82% at most |
+| encrypt / decrypt 1420 B | 100.8 / 100.9 | 243 | 41% |
+| mixed 1420 B | 98.2 | 243 | 40% |
+
+So the engine keeps up with wire speed in every measured case, small packets and mixed traffic included. The 100 B budget takes a bare 100 B frame; WireGuard framing makes it larger, so the real load is lower. Caveats:
+
+- **Simulation only:** to be confirmed on the board.
+- **Tunnel overhead:** encryption adds about 60 B a packet, so a WAN port cannot carry a LAN port's full rate of small packets. That is the protocol's cost, not the engine's.
+- **Handshakes** go through the CPU's CSR FIFO (about 200 Mb/s, by design): control traffic, not wire speed.
+
+How the core got there (packet overlap, the MAC's Finish overlap, the encryptor's frame FIFO, the decrypt tag queue): [3.build/pypeline_build/README.md](3.build/pypeline_build/README.md), and issues [#40](https://github.com/chili-chips/wireguard-fpga/issues/40) and [#119](https://github.com/chili-chips/wireguard-fpga/issues/119).
+
 ---
 # Project Execution Plan / Tracking
 
@@ -402,6 +390,39 @@ The objective of this optional deliverable is to ensure stable and efficient lin
 
 - [ ] Develop software components for management of data flow within VPN tunnels
 
+
+## References
+
+**[Ref1]** Wireguard implementations in software:
+  - [Netbird](https://github.com/netbirdio/netbird)
+  - [Tailscale](https://tailscale.com/blog/more-throughput)
+  - [Linux Kernel](https://thenewstack.io/Wireguard-vpn-protocol-coming-to-a-linux-kernel-near-you)
+  
+**[Ref2]** 100Gbps [_Blackwire_](https://github.com/brightai-nl/BrightAI-Blackwire) Wireguard 
+  
+**[Ref3]** [Corundum](https://github.com/corundum/corundum), open-source FPGA-NIC platform 
+  
+**[Ref4]** [ChaCha20-Poly1305](https://github.com/mrdcvlsc/ChaCha20-Poly1305) open-source Crypto RTL 
+  
+**[Ref5]** Cookie Cutter [SOC](https://github.com/chili-chips/openXC7-TetriSaraj)
+
+**[Ref6]** [RISC-V ISS](https://github.com/wyvernSemi/riscV/tree/main/iss)
+
+**[Ref7]** [10Gbps Ethernet Switch](https://github.com/ZipCPU/eth10g)
+  
+**[Ref8]** [OpenXC7](https://github.com/openXC7) open-source tools for Xilinx Series7
+
+**[Ref9]** [Alex's Ethernet Stack](https://github.com/alexforencich/verilog-ethernet)
+
+**[Ref10]** [High-performance Switches and Routers](https://books.google.ba/books?id=kzstoFdvZ2sC&printsec=frontcover&redir_esc=y#v=onepage&q&f=false)
+
+**[Ref11]** [Amina's ADASEC-SDN](https://github.com/etf-tk-sdn/ADASEC-SDN)
+
+**[Ref12]** [opencryptohw](https://github.com/IObundle/iob-soc-opencryptohw)
+
+**[Ref13]** [Pypeline Native Sim](https://github.com/JulianKemmerer/PipelineC/blob/master/examples/pypeline/chacha20poly1305/pypeline_sim_and_wireguard.md)
+
+**[Ref14]** [fpgacapZero](https://github.com/lcapossio/fpgacapZero), open-source on-chip logic analyzer (our ChipScope ILA replacement)
 
 ### Acknowledgements
 We are grateful to **NLnet Foundation** for their sponsorship of this development activity.
