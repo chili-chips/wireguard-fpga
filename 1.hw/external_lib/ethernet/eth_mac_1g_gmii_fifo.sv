@@ -9,25 +9,18 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001 (AXIS ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: the FIFOs are frame FIFOs that drop oversize and bad frames (the
+// only mode the design uses); removed: the parameters TX_ and RX_FIFO_RAM_PIPELINE,
+// _FRAME_FIFO, _DROP_OVERSIZE_FRAME, _DROP_BAD_FRAME and _DROP_WHEN_FULL
 
 /*
  * 1G Ethernet MAC with GMII interface and TX and RX FIFOs
  */
 module eth_mac_1g_gmii_fifo #(
-    parameter bit ENABLE_PADDING         = 1,
-    parameter int MIN_FRAME_LENGTH       = 64,
-    parameter int TX_FIFO_DEPTH          = 4096,
-    parameter int TX_FIFO_RAM_PIPELINE   = 1,
-    parameter int TX_FRAME_FIFO          = 1,
-    parameter int TX_DROP_OVERSIZE_FRAME = TX_FRAME_FIFO,
-    parameter int TX_DROP_BAD_FRAME      = TX_DROP_OVERSIZE_FRAME,
-    parameter int TX_DROP_WHEN_FULL      = 0,
-    parameter int RX_FIFO_DEPTH          = 4096,
-    parameter int RX_FIFO_RAM_PIPELINE   = 1,
-    parameter int RX_FRAME_FIFO          = 1,
-    parameter int RX_DROP_OVERSIZE_FRAME = RX_FRAME_FIFO,
-    parameter int RX_DROP_BAD_FRAME      = RX_DROP_OVERSIZE_FRAME,
-    parameter int RX_DROP_WHEN_FULL      = RX_DROP_OVERSIZE_FRAME
+    parameter bit ENABLE_PADDING   = 1,
+    parameter int MIN_FRAME_LENGTH = 64,
+    parameter int TX_FIFO_DEPTH    = 4096,  // bytes
+    parameter int RX_FIFO_DEPTH    = 4096   // bytes
 ) (
     input  logic       gtx_clk,
     input  logic       gtx_rst,
@@ -63,9 +56,8 @@ module eth_mac_1g_gmii_fifo #(
 );
 
   // Chili.CHIPS: the AXIS side is axis_if, its widths the interface's
-  localparam int AXIS_DATA_WIDTH  = $bits(tx_axis.tdata);
-  localparam bit AXIS_KEEP_ENABLE = 1;
-  localparam int AXIS_KEEP_WIDTH  = $bits(tx_axis.tkeep);
+  localparam int AXIS_DATA_WIDTH = $bits(tx_axis.tdata);
+  localparam int AXIS_KEEP_WIDTH = $bits(tx_axis.tkeep);
 
   logic  logic_clk;
   assign logic_clk = tx_axis.clk;
@@ -182,37 +174,19 @@ module eth_mac_1g_gmii_fifo #(
       .cfg_rx_enable (cfg_rx_enable)
   );
 
+  // TX: the logic side waits for room (tready low when full)
   axis_async_fifo_adapter #(
-      .DEPTH                (TX_FIFO_DEPTH),
-      .S_KEEP_ENABLE        (AXIS_KEEP_ENABLE),
-      .M_KEEP_ENABLE        (0),
-      .KEEP_AS_COUNT        (1),                       // frames: tkeep contiguous
-      .USER_ENABLE          (1),
-      .RAM_PIPELINE         (TX_FIFO_RAM_PIPELINE),
-      .FRAME_FIFO           (TX_FRAME_FIFO),
-      .USER_BAD_FRAME_VALUE (32'd1),
-      .USER_BAD_FRAME_MASK  (32'd1),
-      .DROP_OVERSIZE_FRAME  (TX_DROP_OVERSIZE_FRAME),
-      .DROP_BAD_FRAME       (TX_DROP_BAD_FRAME),
-      .DROP_WHEN_FULL       (TX_DROP_WHEN_FULL)
+      .DEPTH          (TX_FIFO_DEPTH),
+      .DROP_WHEN_FULL (0)
   ) tx_fifo (
       .s_axis (tx_logic_axis),
       .m_axis (tx_fifo_axis)
   );
 
+  // RX: the MAC cannot wait, so a frame that finds the FIFO full is dropped
   axis_async_fifo_adapter #(
-      .DEPTH                (RX_FIFO_DEPTH),
-      .S_KEEP_ENABLE        (0),
-      .M_KEEP_ENABLE        (AXIS_KEEP_ENABLE),
-      .KEEP_AS_COUNT        (1),                       // frames: tkeep contiguous
-      .USER_ENABLE          (1),
-      .RAM_PIPELINE         (RX_FIFO_RAM_PIPELINE),
-      .FRAME_FIFO           (RX_FRAME_FIFO),
-      .USER_BAD_FRAME_VALUE (32'd1),
-      .USER_BAD_FRAME_MASK  (32'd1),
-      .DROP_OVERSIZE_FRAME  (RX_DROP_OVERSIZE_FRAME),
-      .DROP_BAD_FRAME       (RX_DROP_BAD_FRAME),
-      .DROP_WHEN_FULL       (RX_DROP_WHEN_FULL)
+      .DEPTH          (RX_FIFO_DEPTH),
+      .DROP_WHEN_FULL (1)
   ) rx_fifo (
       .s_axis (rx_fifo_axis),
       .m_axis (rx_logic_axis)

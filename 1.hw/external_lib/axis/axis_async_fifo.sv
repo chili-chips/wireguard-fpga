@@ -8,55 +8,31 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS; the widths
-// come from the interfaces, so the *KEEP_ENABLE defaults are 1, not DATA_WIDTH > 8)
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: trimmed to what the Ethernet FIFOs use: a frame FIFO that
+// drops oversize frames and frames marked bad, tkeep stored as a byte count,
+// tlast and a 1-bit tuser (the bad-frame flag), one RAM pipeline register.
+// Removed: the plain (non-frame) FIFO mode, the parameters KEEP_ENABLE,
+// KEEP_AS_COUNT, LAST_ENABLE, USER_ENABLE, RAM_PIPELINE, FRAME_FIFO,
+// USER_BAD_FRAME_VALUE, USER_BAD_FRAME_MASK, DROP_OVERSIZE_FRAME and
+// DROP_BAD_FRAME, and the send-oversize-frame logic
 
 /*
- * AXI4-Stream asynchronous FIFO
+ * AXI4-Stream asynchronous frame FIFO
  */
 module axis_async_fifo #(
-    // FIFO depth in words
-    // KEEP_WIDTH words per cycle if KEEP_ENABLE set
-    // Rounded up to nearest power of 2 cycles
-    parameter int          DEPTH                = 4096,
-    // Propagate tkeep signal
-    // If disabled, tkeep assumed to be 1'b1
-    // (Chili.CHIPS: was DATA_WIDTH > 8 by default, which a parameter cannot
-    // take from an interface port: set it)
-    parameter bit          KEEP_ENABLE          = 1,
-    // Chili.CHIPS: store tkeep as a byte count, $clog2(KEEP_WIDTH) bits
-    // instead of KEEP_WIDTH (4, not 16; see KEEP_CNT_W). tkeep must be
-    // contiguous from byte 0 and not empty (only a last beat partial), as on
-    // our Ethernet and DPE streams; SIM_ONLY asserts it
-    parameter bit          KEEP_AS_COUNT        = 0,
-    // Propagate tlast signal
-    parameter bit          LAST_ENABLE          = 1,
-    // Propagate tuser signal
-    parameter bit          USER_ENABLE          = 1,
-    // number of RAM pipeline registers
-    parameter int          RAM_PIPELINE         = 1,
-    // Frame FIFO mode - operate on frames instead of cycles
-    // When set, m_axis_tvalid will not be deasserted within a frame
-    // Requires LAST_ENABLE set
-    parameter bit          FRAME_FIFO           = 0,
-    // tuser value for bad frame marker
-    // (Chili.CHIPS: 32 bits, cut to the width of tuser)
-    parameter logic [31:0] USER_BAD_FRAME_VALUE = 32'd1,
-    // tuser mask for bad frame marker
-    parameter logic [31:0] USER_BAD_FRAME_MASK  = 32'd1,
-    // Drop frames larger than FIFO
-    // Requires FRAME_FIFO set
-    parameter bit          DROP_OVERSIZE_FRAME  = FRAME_FIFO,
-    // Drop frames marked bad
-    // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit          DROP_BAD_FRAME       = 0,
+    // FIFO depth in bytes, KEEP_WIDTH a word: a power of 2 words, 4 or more
+    parameter int DEPTH          = 4096,
     // Drop incoming frames when full
-    // When set, s_axis_tready is always asserted
-    // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit          DROP_WHEN_FULL       = 0
+    // When clear, s_axis_tready goes low when full; when set, it stays high
+    parameter bit DROP_WHEN_FULL = 0
 ) (
     // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
-    // reset are the interfaces' (axis_if)
+    // reset are the interfaces' (axis_if). tdata is 8 bits a tkeep bit, at
+    // least 2 bytes, tkeep contiguous from byte 0 and not empty (only a
+    // frame's last beat partial; SIM_ONLY asserts it); tuser is 1 bit, set on
+    // a frame's last beat to drop the frame, and set on the last beat out of
+    // a frame the write side's reset cut short
     axis_if.s_axis s_axis,  // AXI input
     axis_if.m_axis m_axis   // AXI output
 );
@@ -86,7 +62,7 @@ module axis_async_fifo #(
   assign                 s_axis.tready = s_axis_tready;
   logic                  s_axis_tlast;
   assign                 s_axis_tlast  = s_axis.tlast;
-  logic [USER_WIDTH-1:0] s_axis_tuser;
+  logic                  s_axis_tuser;
   assign                 s_axis_tuser  = s_axis.tuser;
 
   logic [DATA_WIDTH-1:0] m_axis_tdata;
@@ -95,7 +71,7 @@ module axis_async_fifo #(
   logic                  m_axis_tready;
   assign                 m_axis_tready = m_axis.tready;
   logic                  m_axis_tlast;
-  logic [USER_WIDTH-1:0] m_axis_tuser;
+  logic                  m_axis_tuser;
   assign                 m_axis.tdata  = m_axis_tdata;
   assign                 m_axis.tkeep  = m_axis_tkeep;
   assign                 m_axis.tvalid = m_axis_tvalid;
@@ -103,59 +79,41 @@ module axis_async_fifo #(
   assign                 m_axis.tuser  = m_axis_tuser;
   assign                 m_axis.tid    = '0;  // no tid
 
-  localparam int ADDR_WIDTH = ((KEEP_ENABLE != 0) & (KEEP_WIDTH > 1)) ? $clog2(
-      DEPTH / KEEP_WIDTH
-  ) : $clog2(
-      DEPTH
-  );
-
-  // Chili.CHIPS: the bad-frame value and mask cut to the width of tuser
-  localparam logic [USER_WIDTH-1:0] USER_BAD_VALUE = USER_WIDTH'(USER_BAD_FRAME_VALUE);
-  localparam logic [USER_WIDTH-1:0] USER_BAD_MASK = USER_WIDTH'(USER_BAD_FRAME_MASK);
+  localparam int ADDR_WIDTH = $clog2(DEPTH / KEEP_WIDTH);
 
   // check configuration
   initial begin
-    if (FRAME_FIFO && !LAST_ENABLE) begin
-      $error("Error: FRAME_FIFO set requires LAST_ENABLE set (instance %m)");
+    if ((KEEP_WIDTH < 2) || (DATA_WIDTH != 8 * KEEP_WIDTH) ||
+        (KEEP_WIDTH & (KEEP_WIDTH - 1)) != 0) begin
+      $error("Error: tdata must be 2**n bytes, n > 0, a tkeep bit each (instance %m)");
       $finish;
     end
 
-    if (DROP_OVERSIZE_FRAME && !FRAME_FIFO) begin
-      $error("Error: DROP_OVERSIZE_FRAME set requires FRAME_FIFO set (instance %m)");
+    if (($bits(m_axis.tdata) != DATA_WIDTH) || ($bits(m_axis.tkeep) != KEEP_WIDTH)) begin
+      $error("Error: s_axis and m_axis must have the same widths (instance %m)");
       $finish;
     end
 
-    if (DROP_BAD_FRAME && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin
-      $error("Error: DROP_BAD_FRAME needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
+    if ((USER_WIDTH != 1) || ($bits(m_axis.tuser) != 1)) begin
+      $error("Error: tuser must be 1 bit, the bad-frame flag (instance %m)");
       $finish;
     end
 
-    if (DROP_WHEN_FULL && !(FRAME_FIFO && DROP_OVERSIZE_FRAME)) begin
-      $error("Error: DROP_WHEN_FULL needs FRAME_FIFO and DROP_OVERSIZE_FRAME (instance %m)");
+    if ((DEPTH % KEEP_WIDTH != 0) || (2 ** ADDR_WIDTH != DEPTH / KEEP_WIDTH) ||
+        (ADDR_WIDTH < 2)) begin
+      $error("Error: DEPTH must be a power of 2 words, 4 or more (instance %m)");
       $finish;
     end
-
-    if (DROP_BAD_FRAME && USER_BAD_MASK == '0) begin
-      $error("Error: Invalid USER_BAD_FRAME_MASK value (instance %m)");
-      $finish;
-    end
-
-    if (USER_WIDTH > 32) begin  // Chili.CHIPS: USER_BAD_FRAME_VALUE and _MASK hold 32
-      $error("Error: tuser over 32 bits (instance %m)");
-      $finish;
-    end
-
   end
 
-  // KEEP_AS_COUNT (Chili.CHIPS): tkeep as a byte count in the FIFO word, and
+  // Chili.CHIPS: tkeep as a byte count in the FIFO word, and
   // back. A beat carries 1 to KEEP_WIDTH bytes, never 0, so the count needs
   // no extra bit for a full beat: $clog2(KEEP_WIDTH) bits, 0 standing for
   // KEEP_WIDTH. At 16 bytes that is 4 bits, not 5 ($clog2(KEEP_WIDTH + 1)):
   // the bit that keeps a 128-bit word and its sideband within 4 RAMB18 of 36
-  // bits (cpu_fifo's axis_fifo; the same here, one meaning per parameter). An
-  // improvement over storing tkeep whole, as Alex's IP does
-  localparam int KEEP_CNT_W = (KEEP_WIDTH > 1) ? $clog2(KEEP_WIDTH) : 1;
-  localparam int KEEP_MEM_W = KEEP_AS_COUNT ? KEEP_CNT_W : KEEP_WIDTH;    // tkeep's bits in a word
+  // bits (cpu_fifo's axis_fifo; the same here). An improvement over storing
+  // tkeep whole, as Alex's IP does
+  localparam int KEEP_CNT_W = $clog2(KEEP_WIDTH);
 
   function automatic logic [KEEP_CNT_W-1:0] keep2cnt(logic [KEEP_WIDTH-1:0] keep);
     int cnt;
@@ -174,20 +132,14 @@ module axis_async_fifo #(
     return keep;
   endfunction
 
+  // the FIFO word: tdata, the byte count, tlast, tuser
   localparam int KEEP_OFFSET = DATA_WIDTH;
-  localparam int LAST_OFFSET = KEEP_OFFSET + (KEEP_ENABLE ? KEEP_MEM_W : 0);
-  localparam int USER_OFFSET = LAST_OFFSET + (LAST_ENABLE ? 1 : 0);
-  localparam int WIDTH       = USER_OFFSET + (USER_ENABLE ? USER_WIDTH : 0);
+  localparam int LAST_OFFSET = KEEP_OFFSET + KEEP_CNT_W;
+  localparam int USER_OFFSET = LAST_OFFSET + 1;
+  localparam int WIDTH       = USER_OFFSET + 1;
 
   function automatic [ADDR_WIDTH:0] bin2gray(input logic [ADDR_WIDTH:0] b);
     bin2gray = b ^ (b >> 1);
-  endfunction
-
-  function automatic [ADDR_WIDTH:0] gray2bin(input logic [ADDR_WIDTH:0] g);
-    integer i;
-    for (i = 0; i <= ADDR_WIDTH; i = i + 1) begin
-      gray2bin[i] = ^(g >> i);
-    end
   endfunction
 
   logic [ADDR_WIDTH:0] wr_ptr_reg;
@@ -206,58 +158,56 @@ module axis_async_fifo #(
   // Chili.CHIPS: ASYNC_REG on each synchronizer stage in the receiving domain (as
   // Alex's axis_async_fifo.tcl sets it); wr_ptr_commit_sync_reg samples a bus held
   // stable by the update/ack handshake, and the *_rst_sync1 flops launch in the
-  // other domain, so neither is a synchronizer stage
-  (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic [  ADDR_WIDTH:0] wr_ptr_gray_sync2_reg;
+  // other domain, so neither is a synchronizer stage. The write pointer crosses
+  // only as the committed one (wr_ptr_sync_commit_reg, a whole frame at a time)
   (* SHREG_EXTRACT = "NO" *)
-  logic [  ADDR_WIDTH:0] wr_ptr_commit_sync_reg;
+  logic [ADDR_WIDTH:0] wr_ptr_commit_sync_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic [  ADDR_WIDTH:0] rd_ptr_gray_sync1_reg;
+  logic [ADDR_WIDTH:0] rd_ptr_gray_sync1_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic [  ADDR_WIDTH:0] rd_ptr_gray_sync2_reg;
+  logic [ADDR_WIDTH:0] rd_ptr_gray_sync2_reg;
 
-  logic                  wr_ptr_update_valid_reg;
-  logic                  wr_ptr_update_reg;
+  logic                wr_ptr_update_valid_reg;
+  logic                wr_ptr_update_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  wr_ptr_update_sync1_reg;
+  logic                wr_ptr_update_sync1_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  wr_ptr_update_sync2_reg;
+  logic                wr_ptr_update_sync2_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  wr_ptr_update_sync3_reg;
+  logic                wr_ptr_update_sync3_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  wr_ptr_update_ack_sync1_reg;
+  logic                wr_ptr_update_ack_sync1_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  wr_ptr_update_ack_sync2_reg;
+  logic                wr_ptr_update_ack_sync2_reg;
 
   (* SHREG_EXTRACT = "NO" *)
-  logic                  s_rst_sync1_reg;
+  logic                s_rst_sync1_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  s_rst_sync2_reg;
+  logic                s_rst_sync2_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  s_rst_sync3_reg;
+  logic                s_rst_sync3_reg;
   (* SHREG_EXTRACT = "NO" *)
-  logic                  m_rst_sync1_reg;
+  logic                m_rst_sync1_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  m_rst_sync2_reg;
+  logic                m_rst_sync2_reg;
   (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-  logic                  m_rst_sync3_reg;
+  logic                m_rst_sync3_reg;
 
   (* ramstyle = "no_rw_check" *)
-  logic [     WIDTH-1:0] mem                         [ 2**ADDR_WIDTH];
+  logic [   WIDTH-1:0] mem                         [2**ADDR_WIDTH];
 
+  // the read pipeline: [0] the RAM output register, [1] the output register
   (* shreg_extract = "no" *)
-  logic [     WIDTH-1:0] m_axis_pipe_reg             [RAM_PIPELINE+1];
-  logic [RAM_PIPELINE:0] m_axis_tvalid_pipe_reg;
+  logic [   WIDTH-1:0] m_axis_pipe_reg             [            2];
+  logic [         1:0] m_axis_tvalid_pipe_reg;
 
   // full when first TWO MSBs do NOT match, but rest matches
   // (gray code equivalent of first MSB different but rest same)
   logic  full;
-  assign full = wr_ptr_gray_reg == (rd_ptr_gray_sync2_reg ^ {2'b11, {ADDR_WIDTH - 1{1'b0}}});
-  // empty when pointers match exactly
+  assign full    = wr_ptr_gray_reg == (rd_ptr_gray_sync2_reg ^ {2'b11, {ADDR_WIDTH - 1{1'b0}}});
+  // empty when the read pointer reaches the last committed frame
   logic  empty;
-  assign empty = FRAME_FIFO
-               ? (rd_ptr_reg == wr_ptr_commit_sync_reg)
-               : (rd_ptr_gray_reg == wr_ptr_gray_sync2_reg);
+  assign empty   = rd_ptr_reg == wr_ptr_commit_sync_reg;
   // overflow within packet
   logic  full_wr;
   assign full_wr = wr_ptr_reg == (wr_ptr_commit_reg ^ {1'b1, {ADDR_WIDTH{1'b0}}});
@@ -268,68 +218,35 @@ module axis_async_fifo #(
   logic m_frame_reg;
 
   logic drop_frame_reg;
-  logic send_frame_reg;
 
   logic m_drop_frame_reg;
   logic m_terminate_frame_reg;
 
-  // ready by the FIFO's fill, before the reset
-  logic s_axis_ready_fifo;
-  assign s_axis_ready_fifo = FRAME_FIFO
-                         ? (~full | (full_wr & (DROP_OVERSIZE_FRAME != 0)) | (DROP_WHEN_FULL != 0))
-                         : ~full;
-  assign s_axis_tready = s_axis_ready_fifo & ~s_rst_sync3_reg;
+  // ready by the FIFO's fill, before the reset: an oversize frame and, with
+  // DROP_WHEN_FULL, a frame that finds the FIFO full are taken in and dropped
+  logic  s_axis_ready_fifo;
+  assign s_axis_ready_fifo = ~full | full_wr | (DROP_WHEN_FULL != 0);
+  assign s_axis_tready     = s_axis_ready_fifo & ~s_rst_sync3_reg;
 
   logic [WIDTH-1:0] s_axis_word;
-
-  generate
-    assign s_axis_word[DATA_WIDTH-1:0] = s_axis_tdata;
-    if (KEEP_ENABLE) begin : g_keep
-      if (KEEP_AS_COUNT) begin : g_count
-        assign s_axis_word[KEEP_OFFSET+:KEEP_CNT_W] = keep2cnt(s_axis_tkeep);
-      end
-      else begin : g_mask
-        assign s_axis_word[KEEP_OFFSET+:KEEP_WIDTH] = s_axis_tkeep;
-      end
-    end
-    if (LAST_ENABLE) begin : g_last
-      assign s_axis_word[LAST_OFFSET] = s_axis_tlast;
-    end
-    if (USER_ENABLE) begin : g_user
-      assign s_axis_word[USER_OFFSET+:USER_WIDTH] = s_axis_tuser;
-    end
-  endgenerate
+  assign s_axis_word = {s_axis_tuser, s_axis_tlast, keep2cnt(s_axis_tkeep), s_axis_tdata};
 
   logic [WIDTH-1:0] m_axis_word;
-  assign            m_axis_word = m_axis_pipe_reg[RAM_PIPELINE+1-1];
+  assign            m_axis_word = m_axis_pipe_reg[1];
 
   logic  m_axis_tready_pipe;
   logic  m_axis_tvalid_pipe;
-  assign m_axis_tvalid_pipe = m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1];
+  assign m_axis_tvalid_pipe = m_axis_tvalid_pipe_reg[1];
 
   logic [DATA_WIDTH-1:0] m_axis_tdata_pipe;
   assign                 m_axis_tdata_pipe = m_axis_word[DATA_WIDTH-1:0];
   logic [KEEP_WIDTH-1:0] m_axis_tkeep_pipe;
-  generate
-    if (!KEEP_ENABLE) begin : g_rd_keep_none
-      assign m_axis_tkeep_pipe = {KEEP_WIDTH{1'b1}};
-    end
-    else if (KEEP_AS_COUNT) begin : g_rd_keep_count
-      assign m_axis_tkeep_pipe = cnt2keep(m_axis_word[KEEP_OFFSET+:KEEP_CNT_W]);
-    end
-    else begin : g_rd_keep_mask
-      assign m_axis_tkeep_pipe = m_axis_word[KEEP_OFFSET+:KEEP_WIDTH];
-    end
-  endgenerate
-  logic m_axis_tlast_pipe;
-  assign m_axis_tlast_pipe = LAST_ENABLE ? m_axis_word[LAST_OFFSET] | m_terminate_frame_reg : 1'b1;
-  logic [USER_WIDTH-1:0] m_axis_tuser_fifo;  // tuser from the FIFO, or the bad-frame value
-  assign m_axis_tuser_fifo = m_terminate_frame_reg
-                           ? USER_BAD_VALUE
-                           : m_axis_word[USER_OFFSET +: USER_WIDTH];
-
-  logic [USER_WIDTH-1:0] m_axis_tuser_pipe;
-  assign                 m_axis_tuser_pipe = USER_ENABLE ? m_axis_tuser_fifo : {USER_WIDTH{1'b0}};
+  assign                 m_axis_tkeep_pipe = cnt2keep(m_axis_word[KEEP_OFFSET+:KEEP_CNT_W]);
+  // a frame the write side's reset cut short ends here, marked bad
+  logic                  m_axis_tlast_pipe;
+  assign                 m_axis_tlast_pipe = m_axis_word[LAST_OFFSET] | m_terminate_frame_reg;
+  logic                  m_axis_tuser_pipe;
+  assign                 m_axis_tuser_pipe = m_axis_word[USER_OFFSET] | m_terminate_frame_reg;
 
   // reset synchronization
   always_ff @(posedge m_clk or posedge m_rst) begin
@@ -372,14 +289,9 @@ module axis_async_fifo #(
     end
   end
 
-  // the tuser of a beat marks a bad frame
-  logic s_axis_tuser_bad;
-  assign s_axis_tuser_bad =
-      (DROP_BAD_FRAME != 0) & |(USER_BAD_MASK & ~(s_axis_tuser ^ USER_BAD_VALUE));
-
   // Write logic
   always_ff @(posedge s_clk) begin
-    if (FRAME_FIFO && wr_ptr_update_valid_reg) begin
+    if (wr_ptr_update_valid_reg) begin
       // have updated pointer to sync
       if (wr_ptr_update_reg == wr_ptr_update_ack_sync2_reg) begin
         // no sync in progress; sync update
@@ -389,12 +301,12 @@ module axis_async_fifo #(
       end
     end
 
-    if (s_axis_tready && s_axis_tvalid && LAST_ENABLE) begin
+    if (s_axis_tready && s_axis_tvalid) begin
       // track input frame status
       s_frame_reg <= ~s_axis_tlast;
     end
 
-    if (s_rst_sync3_reg && LAST_ENABLE) begin
+    if (s_rst_sync3_reg) begin
       // if sink side is reset during transfer, drop partial frame
       if (s_frame_reg && !(s_axis_tready && s_axis_tvalid && s_axis_tlast)) begin
         drop_frame_reg <= 1'b1;
@@ -404,89 +316,47 @@ module axis_async_fifo #(
       end
     end
 
-    if (FRAME_FIFO) begin
-      // frame FIFO mode
-      if (s_axis_tready && s_axis_tvalid) begin
-        // transfer in
-        if ((full && DROP_WHEN_FULL) || (full_wr && DROP_OVERSIZE_FRAME) || drop_frame_reg) begin
-          // full, packet overflow, or currently dropping frame
-          // drop frame
-          drop_frame_reg <= 1'b1;
-          if (s_axis_tlast) begin
-            // end of frame, reset write pointer
+    if (s_axis_tready && s_axis_tvalid) begin
+      // transfer in
+      if ((full && (DROP_WHEN_FULL != 0)) || full_wr || drop_frame_reg) begin
+        // full, packet overflow, or currently dropping frame
+        // drop frame
+        drop_frame_reg <= 1'b1;
+        if (s_axis_tlast) begin
+          // end of frame, reset write pointer
+          wr_ptr_reg      <= wr_ptr_commit_reg;
+          wr_ptr_gray_reg <= bin2gray(wr_ptr_commit_reg);
+          drop_frame_reg  <= 1'b0;
+        end
+      end
+      else begin
+        mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
+        wr_ptr_reg                      <= wr_ptr_inc;
+        wr_ptr_gray_reg                 <= bin2gray(wr_ptr_inc);
+        if (s_axis_tlast) begin
+          // end of frame
+          if (s_axis_tuser) begin
+            // bad packet, reset write pointer
             wr_ptr_reg      <= wr_ptr_commit_reg;
             wr_ptr_gray_reg <= bin2gray(wr_ptr_commit_reg);
-            drop_frame_reg  <= 1'b0;
           end
-        end
-        else begin
-          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
-          wr_ptr_reg                      <= wr_ptr_inc;
-          wr_ptr_gray_reg                 <= bin2gray(wr_ptr_inc);
-          if (s_axis_tlast || (!DROP_OVERSIZE_FRAME && (full_wr || send_frame_reg))) begin
-            // end of frame or send frame
-            send_frame_reg <= ~s_axis_tlast;
-            if (s_axis_tlast && s_axis_tuser_bad) begin
-              // bad packet, reset write pointer
-              wr_ptr_reg      <= wr_ptr_commit_reg;
-              wr_ptr_gray_reg <= bin2gray(wr_ptr_commit_reg);
+          else begin
+            // good packet, update write pointer
+            wr_ptr_reg        <= wr_ptr_inc;
+            wr_ptr_commit_reg <= wr_ptr_inc;
+            wr_ptr_gray_reg   <= bin2gray(wr_ptr_inc);
+
+            if (wr_ptr_update_reg == wr_ptr_update_ack_sync2_reg) begin
+              // no sync in progress; sync update
+              wr_ptr_update_valid_reg <= 1'b0;
+              wr_ptr_sync_commit_reg  <= wr_ptr_inc;
+              wr_ptr_update_reg       <= ~wr_ptr_update_ack_sync2_reg;
             end
             else begin
-              // good packet or packet overflow, update write pointer
-              wr_ptr_reg        <= wr_ptr_inc;
-              wr_ptr_commit_reg <= wr_ptr_inc;
-              wr_ptr_gray_reg   <= bin2gray(wr_ptr_inc);
-
-              if (wr_ptr_update_reg == wr_ptr_update_ack_sync2_reg) begin
-                // no sync in progress; sync update
-                wr_ptr_update_valid_reg <= 1'b0;
-                wr_ptr_sync_commit_reg  <= wr_ptr_inc;
-                wr_ptr_update_reg       <= ~wr_ptr_update_ack_sync2_reg;
-              end
-              else begin
-                // sync in progress; flag it for later
-                wr_ptr_update_valid_reg <= 1'b1;
-              end
+              // sync in progress; flag it for later
+              wr_ptr_update_valid_reg <= 1'b1;
             end
           end
-        end
-      end
-      else if (s_axis_tvalid && full_wr && FRAME_FIFO && !DROP_OVERSIZE_FRAME) begin
-        // data valid with packet overflow
-        // update write pointer
-        send_frame_reg    <= 1'b1;
-        wr_ptr_reg        <= wr_ptr_reg;
-        wr_ptr_commit_reg <= wr_ptr_reg;
-        wr_ptr_gray_reg   <= bin2gray(wr_ptr_reg);
-
-        if (wr_ptr_update_reg == wr_ptr_update_ack_sync2_reg) begin
-          // no sync in progress; sync update
-          wr_ptr_update_valid_reg <= 1'b0;
-          wr_ptr_sync_commit_reg  <= wr_ptr_reg;
-          wr_ptr_update_reg       <= ~wr_ptr_update_ack_sync2_reg;
-        end
-        else begin
-          // sync in progress; flag it for later
-          wr_ptr_update_valid_reg <= 1'b1;
-        end
-      end
-    end
-    else begin
-      // normal FIFO mode
-      if (s_axis_tready && s_axis_tvalid) begin
-        if (drop_frame_reg && LAST_ENABLE) begin
-          // dropping a frame the sink side reset cut: to its end (also in
-          // normal mode, unlike upstream, so no half frame reaches the sink)
-          if (s_axis_tlast) begin
-            drop_frame_reg <= 1'b0;
-          end
-        end
-        else begin
-          // transfer in
-          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
-          wr_ptr_reg                      <= wr_ptr_inc;
-          wr_ptr_commit_reg               <= wr_ptr_inc;
-          wr_ptr_gray_reg                 <= bin2gray(wr_ptr_inc);
         end
       end
     end
@@ -513,7 +383,6 @@ module axis_async_fifo #(
       s_frame_reg             <= 1'b0;
 
       drop_frame_reg          <= 1'b0;
-      send_frame_reg          <= 1'b0;
     end
   end
 
@@ -532,31 +401,8 @@ module axis_async_fifo #(
     end
   end
 
-  // Chili.CHIPS: a frame FIFO reads the committed pointer, never the gray one, so
-  // only a plain FIFO synchronizes it (ASYNC_REG would keep the dead flops)
-  generate
-    if (FRAME_FIFO) begin : g_wr_gray_none
-      assign wr_ptr_gray_sync2_reg = {ADDR_WIDTH + 1{1'b0}};
-    end
-    else begin : g_wr_gray_sync
-      (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
-      logic [ADDR_WIDTH:0] wr_ptr_gray_sync1_reg;
-
-      always_ff @(posedge m_clk) begin
-        if (m_rst) begin
-          wr_ptr_gray_sync1_reg <= {ADDR_WIDTH + 1{1'b0}};
-          wr_ptr_gray_sync2_reg <= {ADDR_WIDTH + 1{1'b0}};
-        end
-        else begin
-          wr_ptr_gray_sync1_reg <= wr_ptr_gray_reg;
-          wr_ptr_gray_sync2_reg <= wr_ptr_gray_sync1_reg;
-        end
-      end
-    end
-  endgenerate
-
   always_ff @(posedge m_clk) begin
-    if (FRAME_FIFO && wr_ptr_update_sync2_reg ^ wr_ptr_update_sync3_reg) begin
+    if (wr_ptr_update_sync2_reg ^ wr_ptr_update_sync3_reg) begin
       wr_ptr_commit_sync_reg <= wr_ptr_sync_commit_reg;
     end
     wr_ptr_update_sync1_reg <= wr_ptr_update_reg;
@@ -579,20 +425,18 @@ module axis_async_fifo #(
   always_ff @(posedge m_clk) begin
     if (m_axis_tready_pipe) begin
       // output ready; invalidate stage
-      m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1] <= 1'b0;
-      m_terminate_frame_reg                    <= 1'b0;
+      m_axis_tvalid_pipe_reg[1] <= 1'b0;
+      m_terminate_frame_reg     <= 1'b0;
     end
 
-    for (int j = RAM_PIPELINE + 1 - 1; j > 0; j = j - 1) begin
-      if (m_axis_tready_pipe || |((~m_axis_tvalid_pipe_reg) >> j)) begin
-        // output ready or bubble in pipeline; transfer down pipeline
-        m_axis_tvalid_pipe_reg[j]   <= m_axis_tvalid_pipe_reg[j-1];
-        m_axis_pipe_reg[j]          <= m_axis_pipe_reg[j-1];
-        m_axis_tvalid_pipe_reg[j-1] <= 1'b0;
-      end
+    if (m_out_ready) begin
+      // output ready or output stage empty; transfer down pipeline
+      m_axis_tvalid_pipe_reg[1] <= m_axis_tvalid_pipe_reg[0];
+      m_axis_pipe_reg[1]        <= m_axis_pipe_reg[0];
+      m_axis_tvalid_pipe_reg[0] <= 1'b0;
     end
 
-    if (m_axis_tready_pipe || |(~m_axis_tvalid_pipe_reg)) begin
+    if (m_out_ready || !m_axis_tvalid_pipe_reg[0]) begin
       // output ready or bubble in pipeline; read new data from FIFO
       m_axis_tvalid_pipe_reg[0] <= 1'b0;
       if (!empty && !m_rst_sync3_reg && !m_drop_frame_reg) begin
@@ -605,7 +449,7 @@ module axis_async_fifo #(
       end
     end
 
-    if (m_axis_tvalid_pipe && LAST_ENABLE) begin
+    if (m_axis_tvalid_pipe) begin
       // track output frame status
       if (m_axis_tlast_pipe && m_axis_tready_pipe) begin
         m_frame_reg <= 1'b0;
@@ -615,21 +459,19 @@ module axis_async_fifo #(
       end
     end
 
-    if (m_drop_frame_reg && m_out_ready && LAST_ENABLE) begin
+    if (m_drop_frame_reg && m_out_ready) begin
       // terminate frame
       // (only for frame transfers interrupted by source reset)
-      m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1] <= 1'b1;
-      m_terminate_frame_reg                    <= 1'b1;
-      m_drop_frame_reg                         <= 1'b0;
+      m_axis_tvalid_pipe_reg[1] <= 1'b1;
+      m_terminate_frame_reg     <= 1'b1;
+      m_drop_frame_reg          <= 1'b0;
     end
 
-    if (m_rst_sync3_reg && LAST_ENABLE) begin
+    if (m_rst_sync3_reg) begin
       // if source side is reset during transfer, drop partial frame
 
       // empty output pipeline, except for last stage
-      if (RAM_PIPELINE > 0) begin
-        m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-2:0] <= 0;
-      end
+      m_axis_tvalid_pipe_reg[0] <= 1'b0;
 
       if (m_frame_reg && (!m_axis_tvalid_pipe || (m_axis_tvalid_pipe && !m_axis_tlast_pipe)) &&
                 !(m_drop_frame_reg || m_terminate_frame_reg)) begin
@@ -646,7 +488,7 @@ module axis_async_fifo #(
     if (m_rst) begin
       rd_ptr_reg             <= {ADDR_WIDTH + 1{1'b0}};
       rd_ptr_gray_reg        <= {ADDR_WIDTH + 1{1'b0}};
-      m_axis_tvalid_pipe_reg <= 0;
+      m_axis_tvalid_pipe_reg <= '0;
       m_axis_pipe_reg        <= '{default: '0};  // no X out, also before the first word
       m_frame_reg            <= 1'b0;
       m_drop_frame_reg       <= 1'b0;
@@ -662,16 +504,15 @@ module axis_async_fifo #(
   assign m_axis_tuser       = m_axis_tuser_pipe;
 
 `ifdef SIM_ONLY
-  // KEEP_AS_COUNT keeps only a byte count: tkeep must be contiguous from byte
-  // 0, and not empty (a count of 0 reads back as a full beat)
+  // the FIFO keeps only a byte count: tkeep must be contiguous from byte 0,
+  // and not empty (a count of 0 reads back as a full beat)
   // verilog_format: off
   a_keep_contiguous :
   assert property (@(posedge s_clk) disable iff (s_rst)
-      ((KEEP_AS_COUNT != 0) & (KEEP_ENABLE != 0) & s_axis_tvalid & s_axis_tready)
+      (s_axis_tvalid & s_axis_tready)
       |-> (((s_axis_tkeep & (s_axis_tkeep + 1'b1)) == '0) & (s_axis_tkeep != '0)))
   else begin $error("tkeep %b empty or not contiguous from byte 0 (%m)", s_axis_tkeep); end
   // verilog_format: on
 `endif
 
 endmodule
-

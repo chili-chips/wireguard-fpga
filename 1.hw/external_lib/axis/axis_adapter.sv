@@ -8,26 +8,20 @@
 //
 // SPDX-License-Identifier: MIT
 
-// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS; the widths
-// come from the interfaces, so the *KEEP_ENABLE defaults are 1, not DATA_WIDTH > 8)
+// Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: trimmed to what the Ethernet FIFOs use: a byte stream on one
+// side, a wide stream with tkeep on the other, tuser always passed. Removed:
+// the same-width bypass and the S_KEEP_ENABLE, M_KEEP_ENABLE and USER_ENABLE
+// parameters (the widths of the two sides select what they did)
 
 /*
  * AXI4-Stream bus width adapter
  */
-module axis_adapter #(
-    // Chili.CHIPS: the widths (data, keep, user) are the interfaces' (axis_if)
-    // Propagate tkeep signal on input interface
-    // If disabled, tkeep assumed to be 1'b1
-    // (Chili.CHIPS: was S_DATA_WIDTH > 8 by default, which a parameter
-    // cannot take from an interface port: set it)
-    parameter bit S_KEEP_ENABLE = 1,
-    // Propagate tkeep signal on output interface
-    // If disabled, tkeep assumed to be 1'b1
-    // (Chili.CHIPS: was M_DATA_WIDTH > 8 by default: set it)
-    parameter bit M_KEEP_ENABLE = 1,
-    // Propagate tuser signal
-    parameter bit USER_ENABLE   = 1
-) (
+module axis_adapter (
+    // Chili.CHIPS: the widths (data, keep, user) are the interfaces' (axis_if).
+    // One side is a byte a beat (8-bit tdata; its tkeep is not read on input,
+    // all ones on output), the other 8 bits a tkeep bit: upsize when m_axis is
+    // the wide one, downsize when s_axis is
     axis_if.s_axis s_axis,  // AXI input
     axis_if.m_axis m_axis   // AXI output, in the clock of s_axis
 );
@@ -47,8 +41,6 @@ module axis_adapter #(
 
   logic [S_DATA_WIDTH-1:0] s_axis_tdata;
   assign                   s_axis_tdata  = s_axis.tdata;
-  logic [S_KEEP_WIDTH-1:0] s_axis_tkeep;
-  assign                   s_axis_tkeep  = s_axis.tkeep;
   logic                    s_axis_tvalid;
   assign                   s_axis_tvalid = s_axis.tvalid;
   logic                    s_axis_tready;
@@ -72,64 +64,38 @@ module axis_adapter #(
   assign                   m_axis.tuser  = m_axis_tuser;
   assign                   m_axis.tid    = '0;  // no tid
 
-  // force keep width to 1 when disabled
-  localparam int S_BYTE_LANES = S_KEEP_ENABLE ? S_KEEP_WIDTH : 1;
-  localparam int M_BYTE_LANES = M_KEEP_ENABLE ? M_KEEP_WIDTH : 1;
-
-  // bus byte sizes (must be identical)
-  localparam int S_BYTE_SIZE  = S_DATA_WIDTH / S_BYTE_LANES;
-  localparam int M_BYTE_SIZE  = M_DATA_WIDTH / M_BYTE_LANES;
+  // the byte side and the wide side, and which is which
+  localparam bit UPSIZE     = M_DATA_WIDTH > S_DATA_WIDTH;
+  localparam int BYTE_WIDTH = UPSIZE ? S_DATA_WIDTH : M_DATA_WIDTH;
+  localparam int WIDE_WIDTH = UPSIZE ? M_DATA_WIDTH : S_DATA_WIDTH;
+  localparam int WIDE_LANES = UPSIZE ? M_KEEP_WIDTH : S_KEEP_WIDTH;
 
   // bus width assertions
   initial begin
-    if (S_BYTE_SIZE * S_BYTE_LANES != S_DATA_WIDTH) begin
-      $error("Error: input data width not evenly divisible (instance %m)");
+    if (BYTE_WIDTH != 8) begin
+      $error("Error: one side must be 8 bits, the other wider (instance %m)");
       $finish;
     end
 
-    if (M_BYTE_SIZE * M_BYTE_LANES != M_DATA_WIDTH) begin
-      $error("Error: output data width not evenly divisible (instance %m)");
-      $finish;
-    end
-
-    if (S_BYTE_SIZE != M_BYTE_SIZE) begin
-      $error("Error: byte size mismatch (instance %m)");
+    if ((WIDE_LANES < 2) || (WIDE_WIDTH != 8 * WIDE_LANES)) begin
+      $error("Error: the wide side must be 2 bytes or more, a tkeep bit each (instance %m)");
       $finish;
     end
   end
 
-  logic [S_KEEP_WIDTH-1:0] s_axis_tkeep_int;
-  assign                   s_axis_tkeep_int = S_KEEP_ENABLE ? s_axis_tkeep : {S_KEEP_WIDTH{1'b1}};
-
   generate
 
-    if (M_BYTE_LANES == S_BYTE_LANES) begin : g_bypass
-      // same width; bypass
-
-      assign s_axis_tready = m_axis_tready;
-
-      assign m_axis_tdata = s_axis_tdata;
-      assign m_axis_tkeep  = ((M_KEEP_ENABLE != 0) & (S_KEEP_ENABLE != 0))
-                           ? s_axis_tkeep
-                           : {M_KEEP_WIDTH{1'b1}};
-      assign m_axis_tvalid = s_axis_tvalid;
-      assign m_axis_tlast = s_axis_tlast;
-      assign m_axis_tuser = USER_ENABLE ? s_axis_tuser : {USER_WIDTH{1'b0}};
-
-    end
-    else if (M_BYTE_LANES > S_BYTE_LANES) begin : g_upsize
-      // output is wider; upsize
+    if (UPSIZE) begin : g_upsize
+      // output is wider; upsize, a byte to a segment
 
       // required number of segments in wider bus
-      localparam int SEG_COUNT      = M_BYTE_LANES / S_BYTE_LANES;
-      // data width and keep width per segment
-      localparam int SEG_DATA_WIDTH = M_DATA_WIDTH / SEG_COUNT;
-      localparam int SEG_KEEP_WIDTH = M_BYTE_LANES / SEG_COUNT;
+      localparam int SEG_COUNT      = M_KEEP_WIDTH;
+      // data width per segment
+      localparam int SEG_DATA_WIDTH = S_DATA_WIDTH;
 
       logic [$clog2(SEG_COUNT)-1:0] seg_reg;
 
       logic [     S_DATA_WIDTH-1:0] s_axis_tdata_reg;
-      logic [     S_KEEP_WIDTH-1:0] s_axis_tkeep_reg;
       logic                         s_axis_tvalid_reg;
       logic                         s_axis_tlast_reg;
       logic [       USER_WIDTH-1:0] s_axis_tuser_reg;
@@ -140,13 +106,15 @@ module axis_adapter #(
       logic                         m_axis_tlast_reg;
       logic [       USER_WIDTH-1:0] m_axis_tuser_reg;
 
+      // s_axis's tkeep is not read: each beat is a byte, so each segment
+      // sets its tkeep bit
       assign s_axis_tready = ~s_axis_tvalid_reg;
 
       assign m_axis_tdata  = m_axis_tdata_reg;
-      assign m_axis_tkeep  = M_KEEP_ENABLE ? m_axis_tkeep_reg : {M_KEEP_WIDTH{1'b1}};
+      assign m_axis_tkeep  = m_axis_tkeep_reg;
       assign m_axis_tvalid = m_axis_tvalid_reg;
       assign m_axis_tlast  = m_axis_tlast_reg;
-      assign m_axis_tuser  = USER_ENABLE ? m_axis_tuser_reg : {USER_WIDTH{1'b0}};
+      assign m_axis_tuser  = m_axis_tuser_reg;
 
       always_ff @(posedge clk) begin
         m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
@@ -157,12 +125,11 @@ module axis_adapter #(
           if (seg_reg == 0) begin
             m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH +: SEG_DATA_WIDTH] <=
                 s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata;
-            m_axis_tkeep_reg <=
-              M_KEEP_WIDTH'(s_axis_tvalid_reg ? s_axis_tkeep_reg : s_axis_tkeep_int);
+            m_axis_tkeep_reg <= M_KEEP_WIDTH'(1'b1);
           end
           else begin
             m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH+:SEG_DATA_WIDTH] <= s_axis_tdata;
-            m_axis_tkeep_reg[seg_reg*SEG_KEEP_WIDTH+:SEG_KEEP_WIDTH] <= s_axis_tkeep_int;
+            m_axis_tkeep_reg[seg_reg]                                <= 1'b1;
           end
           m_axis_tlast_reg <= s_axis_tvalid_reg ? s_axis_tlast_reg : s_axis_tlast;
           m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
@@ -193,7 +160,6 @@ module axis_adapter #(
         else if (s_axis_tvalid && s_axis_tready) begin
           // store input data in skid buffer
           s_axis_tdata_reg  <= s_axis_tdata;
-          s_axis_tkeep_reg  <= s_axis_tkeep_int;
           s_axis_tvalid_reg <= 1'b1;
           s_axis_tlast_reg  <= s_axis_tlast;
           s_axis_tuser_reg  <= s_axis_tuser;
@@ -206,7 +172,6 @@ module axis_adapter #(
           m_axis_tkeep_reg  <= '0;
           m_axis_tlast_reg  <= '0;
           m_axis_tuser_reg  <= '0;
-          s_axis_tkeep_reg  <= '0;
           s_axis_tlast_reg  <= '0;
           s_axis_tuser_reg  <= '0;
         end
@@ -214,13 +179,13 @@ module axis_adapter #(
 
     end
     else begin : g_downsize
-      // output is narrower; downsize
+      // output is narrower; downsize, a segment to a byte
 
-      // required number of segments in wider bus
-      localparam int SEG_COUNT      = S_BYTE_LANES / M_BYTE_LANES;
-      // data width and keep width per segment
-      localparam int SEG_DATA_WIDTH = S_DATA_WIDTH / SEG_COUNT;
-      localparam int SEG_KEEP_WIDTH = S_BYTE_LANES / SEG_COUNT;
+      // data width per segment
+      localparam int SEG_DATA_WIDTH = M_DATA_WIDTH;
+
+      logic [S_KEEP_WIDTH-1:0] s_axis_tkeep;
+      assign                   s_axis_tkeep = s_axis.tkeep;
 
       logic [S_DATA_WIDTH-1:0] s_axis_tdata_reg;
       logic [S_KEEP_WIDTH-1:0] s_axis_tkeep_reg;
@@ -229,7 +194,6 @@ module axis_adapter #(
       logic [  USER_WIDTH-1:0] s_axis_tuser_reg;
 
       logic [M_DATA_WIDTH-1:0] m_axis_tdata_reg;
-      logic [M_KEEP_WIDTH-1:0] m_axis_tkeep_reg;
       logic                    m_axis_tvalid_reg;
       logic                    m_axis_tlast_reg;
       logic [  USER_WIDTH-1:0] m_axis_tuser_reg;
@@ -237,10 +201,10 @@ module axis_adapter #(
       assign s_axis_tready = ~s_axis_tvalid_reg;
 
       assign m_axis_tdata  = m_axis_tdata_reg;
-      assign m_axis_tkeep  = M_KEEP_ENABLE ? m_axis_tkeep_reg : {M_KEEP_WIDTH{1'b1}};
+      assign m_axis_tkeep  = '1;  // a byte a beat
       assign m_axis_tvalid = m_axis_tvalid_reg;
       assign m_axis_tlast  = m_axis_tlast_reg;
-      assign m_axis_tuser  = USER_ENABLE ? m_axis_tuser_reg : {USER_WIDTH{1'b0}};
+      assign m_axis_tuser  = m_axis_tuser_reg;
 
       always_ff @(posedge clk) begin
         m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
@@ -250,19 +214,17 @@ module axis_adapter #(
 
           // the lowest output segment of the input word
           m_axis_tdata_reg <= M_DATA_WIDTH'(s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata);
-          m_axis_tkeep_reg <=
-              M_KEEP_WIDTH'(s_axis_tvalid_reg ? s_axis_tkeep_reg : s_axis_tkeep_int);
           m_axis_tlast_reg <= 1'b0;
           m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
 
           if (s_axis_tvalid_reg) begin
             // buffer has data; shift out from buffer
             s_axis_tdata_reg  <= s_axis_tdata_reg >> SEG_DATA_WIDTH;
-            s_axis_tkeep_reg  <= s_axis_tkeep_reg >> SEG_KEEP_WIDTH;
+            s_axis_tkeep_reg  <= s_axis_tkeep_reg >> 1;
 
             m_axis_tvalid_reg <= 1'b1;
 
-            if ((s_axis_tkeep_reg >> SEG_KEEP_WIDTH) == 0) begin
+            if ((s_axis_tkeep_reg >> 1) == 0) begin
               s_axis_tvalid_reg <= 1'b0;
               m_axis_tlast_reg  <= s_axis_tlast_reg;
             end
@@ -270,13 +232,13 @@ module axis_adapter #(
           else if (s_axis_tvalid && s_axis_tready) begin
             // buffer is empty; store from input
             s_axis_tdata_reg  <= s_axis_tdata >> SEG_DATA_WIDTH;
-            s_axis_tkeep_reg  <= s_axis_tkeep_int >> SEG_KEEP_WIDTH;
+            s_axis_tkeep_reg  <= s_axis_tkeep >> 1;
             s_axis_tlast_reg  <= s_axis_tlast;
             s_axis_tuser_reg  <= s_axis_tuser;
 
             m_axis_tvalid_reg <= 1'b1;
 
-            if (S_KEEP_ENABLE && (s_axis_tkeep_int >> SEG_KEEP_WIDTH) == 0) begin
+            if ((s_axis_tkeep >> 1) == 0) begin
               s_axis_tvalid_reg <= 1'b0;
               m_axis_tlast_reg  <= s_axis_tlast;
             end
@@ -288,7 +250,7 @@ module axis_adapter #(
         else if (s_axis_tvalid && s_axis_tready) begin
           // store input data
           s_axis_tdata_reg  <= s_axis_tdata;
-          s_axis_tkeep_reg  <= s_axis_tkeep_int;
+          s_axis_tkeep_reg  <= s_axis_tkeep;
           s_axis_tvalid_reg <= 1'b1;
           s_axis_tlast_reg  <= s_axis_tlast;
           s_axis_tuser_reg  <= s_axis_tuser;
@@ -297,7 +259,6 @@ module axis_adapter #(
         if (rst) begin
           s_axis_tvalid_reg <= 1'b0;
           m_axis_tvalid_reg <= 1'b0;
-          m_axis_tkeep_reg  <= '0;
           m_axis_tlast_reg  <= '0;
           m_axis_tuser_reg  <= '0;
           s_axis_tkeep_reg  <= '0;
@@ -311,4 +272,3 @@ module axis_adapter #(
   endgenerate
 
 endmodule
-

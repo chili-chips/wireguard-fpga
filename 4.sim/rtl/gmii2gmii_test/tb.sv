@@ -131,9 +131,7 @@ module tb
       .ENABLE_PADDING(1),
       .MIN_FRAME_LENGTH(64),
       .TX_FIFO_DEPTH(4096),
-      .TX_FRAME_FIFO(1),
-      .RX_FIFO_DEPTH(4096),
-      .RX_FRAME_FIFO(1)
+      .RX_FIFO_DEPTH(4096)
    ) DUT (
       .gtx_clk(clk),
       .gtx_rst(rst),

@@ -56,9 +56,7 @@ module eth_mac (
       .ENABLE_PADDING   (1),
       .MIN_FRAME_LENGTH (64),
       .TX_FIFO_DEPTH    (8192),
-      .TX_FRAME_FIFO    (1),
-      .RX_FIFO_DEPTH    (8192),
-      .RX_FRAME_FIFO    (1)
+      .RX_FIFO_DEPTH    (8192)
   ) eth (
       .gtx_clk (gtx_clk),
       .gtx_rst (gtx_rst),
