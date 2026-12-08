@@ -17,7 +17,8 @@
 # by our rules a data or address flop needs no reset, and ALU operands,
 # AXI-Stream data and memory read data all steer muxes; the reset phase checks
 # that every control flop has one. Kind unreset_self (the register's own value
-# decides what it captures) stays.
+# decides what it captures) stays. Asked upstream for a way to leave data
+# flops out instead: chipsalliance/uhdm2rtlil#1916.
 #
 # usage:  python3 run-lint-checkrtl.py <report.json> <netlist.json> [<report.json> ...]
 #   the report: checkrtl -json; the netlist: write_json just before it; more
