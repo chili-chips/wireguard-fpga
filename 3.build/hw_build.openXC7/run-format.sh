@@ -197,6 +197,7 @@ def ev(e, c):
             d += (e[j] == '(') - (e[j] == ')'); j += 1
         e = e[:i] + str((ev(e[i + 7:j - 1], c) - 1).bit_length()) + e[j:]
     e = re.sub(r"\b\d+'[dD](\d+)", r'\1', e)
+    e = re.sub(r"\b\d+'[bB]([01]+)", lambda m: str(int(m.group(1), 2)), e)
     for k in sorted(c, key=len, reverse=True):
         e = re.sub(rf'\b{k}\b', str(c[k]), e)
     return int(eval(e.replace('/', '//'), {}))
