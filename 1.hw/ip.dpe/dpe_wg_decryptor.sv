@@ -85,7 +85,10 @@
 //     one frame beat and 10 of the next; the nonce counter comes from the
 //     WireGuard header (beat 3). With the packet's last core beat, what
 //     emit needs (Ethernet header, counter, length) goes into a queue, in
-//     packet order.
+//     packet order. Feed is back in IDLE the clock after the packet's last
+//     core beat (the frame's last beat, or the tail beat after it): a
+//     20-byte packet's frame (6 beats, then the tail core beat) takes 10
+//     clocks with the peer table read.
 //   - emit: takes the oldest packet from the queue, checks its counter
 //     against the peer's window as it is now, then sends the outer Ethernet
 //     header (14 bytes) with the plaintext's first 2 bytes, then the
@@ -216,8 +219,7 @@ module dpe_wg_decryptor
     FEED_WG,    // frame beat 3: the counter, then the first 6 payload bytes
     FEED_DATA,  // one core beat per frame beat
     FEED_TAIL,  // the frame's last 6 bytes, when its last beat had more than 10
-    FEED_SKIP,  // the rest of a frame too long for the core: not fed
-    FEED_DONE
+    FEED_SKIP   // the rest of a frame too long for the core: not fed
   } feed_t;
 
   typedef enum logic [2:0] {
@@ -612,7 +614,7 @@ module dpe_wg_decryptor
               r_next.hdr_k = r.hdr_k + 2'd1;
               if (piped.tlast) begin
                 // too short: nothing for the core, nothing out
-                r_next.feed = FEED_DONE;
+                r_next.state = IDLE;
               end
               else if ((r.hdr_k == 2'(IP_LEN_BEAT)) & (be16(
                       piped.tdata, IPV4_TOTAL_LEN_OFFSET % BEAT_BYTES
@@ -633,7 +635,10 @@ module dpe_wg_decryptor
               r_next.fresh      = wg_fresh;
               r_next.carry      = piped.tdata[DPE_DATA_W-1-:CARRY_W];
               r_next.core_bytes = '0;
-              r_next.feed       = piped.tlast ? FEED_DONE : FEED_DATA;
+              r_next.feed       = FEED_DATA;
+              if (piped.tlast) begin
+                r_next.state = IDLE;
+              end
             end
           end
 
@@ -642,8 +647,11 @@ module dpe_wg_decryptor
               // a replay, a counter past the limit or no session: skipped, never fed
               piped.tready = 1'b1;
               if (piped_hs) begin
-                r_next.feed    = piped.tlast ? FEED_DONE : FEED_SKIP;
+                r_next.feed    = FEED_SKIP;
                 r_next.no_sess = r.no_key;
+                if (piped.tlast) begin
+                  r_next.state = IDLE;
+                end
               end
             end
             else if ((r.core_bytes == '0) & piped.tlast & ~piped.tkeep[WG_HDR_TAIL_BYTES]) begin
@@ -652,7 +660,7 @@ module dpe_wg_decryptor
               // give no plaintext, so the frame never reaches it
               piped.tready = 1'b1;
               if (piped_hs) begin
-                r_next.feed = FEED_DONE;
+                r_next.state = IDLE;
               end
             end
             else begin
@@ -669,10 +677,18 @@ module dpe_wg_decryptor
                 r_next.carry      = piped.tdata[DPE_DATA_W-1-:CARRY_W];
                 r_next.core_bytes = r.core_bytes + len16_t'(BEAT_BYTES);
                 if (core_full) begin
-                  r_next.feed = piped.tlast ? FEED_DONE : FEED_SKIP;
+                  r_next.feed = FEED_SKIP;
+                  if (piped.tlast) begin
+                    r_next.state = IDLE;
+                  end
                 end
                 else if (piped.tlast) begin
-                  r_next.feed = piped.tkeep[WG_HDR_TAIL_BYTES] ? FEED_TAIL : FEED_DONE;
+                  if (piped.tkeep[WG_HDR_TAIL_BYTES]) begin
+                    r_next.feed = FEED_TAIL;
+                  end
+                  else begin
+                    r_next.state = IDLE;
+                  end
                 end
               end
             end
@@ -685,18 +701,18 @@ module dpe_wg_decryptor
             if (dec_in_hs) begin
               q_push            = 1'b1;
               r_next.core_bytes = r.core_bytes + len16_t'(BEAT_BYTES);
-              r_next.feed       = FEED_DONE;
+              r_next.state      = IDLE;
             end
           end
 
           FEED_SKIP: begin
             piped.tready = 1'b1;
             if (piped_hs && piped.tlast) begin
-              r_next.feed = FEED_DONE;
+              r_next.state = IDLE;
             end
           end
 
-          default: r_next.state = IDLE;  // FEED_DONE
+          default: r_next.state = IDLE;
         endcase
       end
 

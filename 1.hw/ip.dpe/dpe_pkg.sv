@@ -65,7 +65,7 @@ package dpe_pkg;
   // Build option, the same two blocks: packets in the crypto core at once, per
   // direction. 1: one at a time, the least area, about 2x slower for full-size
   // packets. 4: the core's own rate at 1420 B. 8 (default): also at 20 B
-  // (10.3 and 12.3 clocks a packet, against 18 with 4; #119). One LUT-RAM
+  // (10.3 and 10.1 clocks a packet, against 18 with 4; #119). One LUT-RAM
   // queue entry each (about 320 bits in the encryptor, 210 in the decryptor).
   // At most 8: the decryptor checks it (the core's verify FIFO, VERIFY_BEATS).
   localparam int DPE_OVERLAP    = 8;

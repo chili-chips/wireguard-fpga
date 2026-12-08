@@ -670,17 +670,17 @@ ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 output always ready, every output byte-exact. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
 CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
 
-| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Encrypt, 1420 B | 170 | 101 | 101 | 100.8 | 9.02 | 33 MHz |
-| Decrypt, 1420 B | 269 | 101 | 101 | 100.9 | 9.01 | 33 MHz |
-| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 99.6 (183.5) | 9.12 | 33 MHz |
-| Encrypt, 100 B | | 28.5 | 18.7 | 18.6 | 3.44 | 47 MHz |
-| Decrypt, 100 B | | 28.4 | 18.8 | 18.8 | 3.40 | 47 MHz |
-| Encrypt and decrypt alternating, 100 B | | | 18.2 | 16.1 (59.5) | 3.98 | 41 MHz |
-| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 10.3 | 1.24 | 61 MHz |
-| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 12.3 | 1.04 | 73 MHz |
-| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | 8.4 (41.0) | 1.52 | 50 MHz |
+| Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | 8-tag queue, shorter decrypt feed | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Encrypt, 1420 B | 170 | 101 | 101 | 100.8 | 100.8 | 9.02 | 33 MHz |
+| Decrypt, 1420 B | 269 | 101 | 101 | 100.9 | 100.9 | 9.01 | 33 MHz |
+| Encrypt and decrypt alternating, 1420 B | 184.5 (average) | 130.3 | 130.3 (184.5 with `PASS_AHEAD=0`) | 99.6 (183.5) | 98.2 (183.5) | 9.25 | 32 MHz |
+| Encrypt, 100 B | | 28.5 | 18.7 | 18.6 | 18.6 | 3.44 | 47 MHz |
+| Decrypt, 100 B | | 28.4 | 18.8 | 18.8 | 18.8 | 3.40 | 47 MHz |
+| Encrypt and decrypt alternating, 100 B | | | 18.2 | 16.1 (59.5) | 15.8 (59.5) | 4.05 | 40 MHz |
+| Encrypt, 20 B (smallest) | 75 | 26 | 11.0 | 10.3 | 10.3 | 1.24 | 61 MHz |
+| Decrypt, 20 B (smallest) | 74 | 26 | 12.3 | 12.3 | 10.1 | 1.27 | 60 MHz |
+| Encrypt and decrypt alternating, 20 B | | 13.9 | 15.3 (41.0 with `PASS_AHEAD=0`) | 8.4 (41.0) | 7.9 (41.0) | 1.62 | 47 MHz |
 
 Measured with the parameter FIFOs as block RAM (2026-12-06, before the LUTRAM
 FIFOs, which took 2 clocks off at 1420 B): `OVERLAP` 3 gives the same as 4; 2
@@ -692,8 +692,8 @@ finalization, took 206, 305, 201.5, 119 and 126 clocks one at a time.
 
 Line rate for 1420-byte packets is 329 kpacket/s for 4 ports; for 64-byte
 frames, 5.95 Mpacket/s. So at 80 MHz, either direction alone carries 1420-byte
-packets at 2.4x line rate, and 20-byte packets at 7.8 (encrypt) and 6.5
-(decrypt) Mpacket/s, 1.3x and 1.1x line rate.
+packets at 2.4x line rate, and 20-byte packets at 7.8 (encrypt) and 7.9
+(decrypt) Mpacket/s, 1.3x line rate.
 
 Where the clocks go:
 
@@ -708,14 +708,16 @@ Where the clocks go:
   for the next frame, 2 for the peer table, 5 to feed). Now it keeps its 8
   packets in the core and waits for a tag (an `OVERLAP` of 12 gives the
   same 10.3: the core binds).
-- **20 B, decrypt:** the core. Its queue of received tags (2,
-  `tag_fifo_depth` in [decrypt_dataflow.py](src/chacha20poly1305/decrypt_dataflow.py))
-  is full: a packet's tag goes in when the MAC has the tag of the one two
-  before it, and the next packets wait behind it at the core's input, so the
-  MAC works on 3 packets, not its 4. The decryptor's own steps do not bind:
-  a decryptor that reads the peer table with the first header beat, as the
-  encryptor does, was slower (13.2 against 12.6 clocks at 96 frames: the
-  core stalls at the tag more often), so it stays as it was.
+- **20 B, decrypt:** the MAC's 10 clocks and the decryptor's feed, 10
+  clocks a frame: 10.1. The core queues the received tags of up to 8
+  packets (`tag_fifo_depth` in
+  [decrypt_dataflow.py](src/chacha20poly1305/decrypt_dataflow.py), as many as
+  `DPE_OVERLAP`), so the MAC gets its 4 packets; with 2 tags the queue was
+  full, the next packets waited at the core's input and the MAC had 3 (12.3).
+  The deeper queue alone gave 11.0: then the feed bound, 11 clocks a frame
+  (6 frame beats, the tail core beat, a clock after the frame, `IDLE`, 2 for
+  the peer table). It now goes back to `IDLE` with the frame's last beat. Emit
+  takes 7 clocks a frame, so its idle clock does not bind.
 - **Mixed:** a frame that passes a block (bypass) leaves between two frames
   of the block's emit, ahead of packets still in its core (`PASS_AHEAD`,
   `dpe_switch`, on by default); frames of one flow (an IPv4 5-tuple) keep
@@ -724,8 +726,8 @@ Where the clocks go:
   frame buffer (two packets of the most ciphertext, 256 beats) and starts a
   frame only once its tag is in, so a decrypted frame that passes it waits
   at most for one frame going out, never for a tag still in the MAC (it
-  waited up to 30 clocks for one before). 1420 B alternating: 99.6 clocks a
-  frame (130.3 before), 100 B 16.1 (18.2), 20 B 8.4 (15.3): each direction
+  waited up to 30 clocks for one before). 1420 B alternating: 98.2 clocks a
+  frame (130.3 before), 100 B 15.8 (18.2), 20 B 7.9 (15.3): each direction
   at its own rate. Both then take about as long, so mixed frames leave in
   the order they came; `make perf CASE=bye20` (plain frames passing encrypt
   packets) checks that the encryptor still lets frames pass. With
@@ -739,9 +741,9 @@ Where the clocks go:
 
 What would change it, biggest first:
 
-1. **Small decrypt packets: a deeper queue of received tags in the core**
-   (2 today, see above), so the MAC gets its 4 packets at 20 B: toward its
-   10 clocks a packet. A core change.
+1. **Done: small decrypt packets** (a queue of 8 received tags in the core,
+   the decryptor's feed a clock shorter): 20 B at the MAC's 10 clocks a
+   packet: 10.1 (encrypt 10.3).
 2. **A shorter fixed tag latency** (about 72 clocks): one at a time, it set the
    small-packet rate; with overlap it only sets the latency. The MAC's share
    is 29. What binds the rest (measured 2026-12-05):

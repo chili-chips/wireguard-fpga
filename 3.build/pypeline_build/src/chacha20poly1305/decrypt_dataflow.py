@@ -36,6 +36,8 @@ from aead_types import (
     decrypt_auth_fifo_sizing,
     decrypt_verify_fifo_sizing,
     make_aead_fifo,
+    make_aead_lutram_fifo,
+    VERIFY_HELD_PACKETS,
 )
 
 port_axis_in_if: Wire[aead_axis_if_t]  # .stream is input, .ready is output
@@ -116,16 +118,25 @@ def make_decrypt_dataflow_core(
     )
 
     # Queue received tags so the stripper can start another packet while the
-    # comparator waits for the preceding MAC result or verdict handoff.
+    # comparator waits for the preceding MAC result or verdict handoff. One
+    # tag per packet between the stripper and the comparator: the SoC keeps
+    # at most VERIFY_HELD_PACKETS in the core, so the queue never stops its
+    # input there, and the MAC gets all its packet contexts at 20 B (2 tags
+    # gave it 3 of its 4). Distributed RAM, read combinationally into the
+    # comparator's tag register: 128 bits x 8 is about 88 LUTs, where a
+    # registered-read FIFO would cost a block RAM.
     if tag_fifo_depth is None:
-        tag_fifo_depth = 2 if IMPLEMENTATION == "pipelined" else 0
-    if type(tag_fifo_depth) is not int or (tag_fifo_depth != 0 and tag_fifo_depth < 2):
-        raise ValueError("tag_fifo_depth must be None, 0, or an integer >= 2")
+        tag_fifo_depth = VERIFY_HELD_PACKETS if IMPLEMENTATION == "pipelined" else 0
+    if type(tag_fifo_depth) is not int or (
+        tag_fifo_depth != 0 and (tag_fifo_depth < 2 or tag_fifo_depth & (tag_fifo_depth - 1))
+    ):
+        raise ValueError("tag_fifo_depth must be None, 0, or a power of two >= 2")
     compare_func = verify_decrypt.poly1305_verify_decrypt
     if tag_fifo_depth:
-        tag_fifo = make_aead_fifo(
+        tag_fifo = make_aead_lutram_fifo(
             poly1305_auth_tag_uint_t, tag_fifo_depth, "tag_fifo", "decrypt",
-            sizing={"method": "packet-tag-lookahead-v1", "entry_unit": "packet_tag"},
+            sizing={"method": "packet-tag-lookahead-v2", "entry_unit": "packet_tag",
+                    "held_packets": VERIFY_HELD_PACKETS},
         )
 
         def buffered_compare(

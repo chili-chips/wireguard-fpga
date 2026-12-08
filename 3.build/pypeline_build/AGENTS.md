@@ -430,6 +430,24 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   BRAM tiles (the buffer: 2 RAMB36), every constraint met. The 80 MHz clock
   has +0.079 ns (was +0.316; the worst path now CPU to the UART), the
   encryptor's worst +0.534 ns.
+
+  Rebuilt 2026-12-07 with a queue of 8 received tags in the decrypt core
+  (`tag_fifo_depth`, as many as `VERIFY_HELD_PACKETS`; distributed RAM read
+  into the comparator's register, was 2 entries and an output register), and
+  the decryptor's feed a clock shorter per frame (shared 12 min, the
+  standalone netlists 12 min each; the encrypt netlist: generated names only,
+  no logic change). Decrypt 20 B 12.3 → 10.1 clocks a packet, mixed 20 B
+  8.4 → 7.9, 100 B 16.1 → 15.8, 1420 B 99.6 → 98.2, `make overlap` decrypt
+  100 B (`dea100`) 15.4 → 14.4; no case slower
+  ([Throughput in the SoC](README.md#throughput-in-the-soc)). The routed SoC
+  (Vivado 2026.2), every constraint met, 80 MHz clock +0.595 ns (was +0.079;
+  the worst path now the system reset to ChaCha20's delay RAM):
+
+  | | LUT | FF | RAMB36 + RAMB18 | DSP48 |
+  | --- | ---: | ---: | ---: | ---: |
+  | The tag queue and comparator | 142 → 205 (86 as RAM) | 392 → 269 | 0 | 0 |
+  | The core, in the SoC | 26,342 → 26,393 | 13,927 → 13,622 | 18 + 5 | 164 |
+  | The SoC | 50,212 (37%) → 50,314 (37%) | 33,866 → 33,742 | 78 + 7 | 165 |
 - **Export the Verilog with `memory -nomap`.** PipelineC's `--verilog`
   conversion (`src/OPEN_TOOLS.py`, `RENDER_FINAL_TOP_VERILOG`) runs Yosys
   `memory`, which maps every FIFO to flops: in Vivado the shared core then
