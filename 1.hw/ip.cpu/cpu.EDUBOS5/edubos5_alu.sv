@@ -50,6 +50,7 @@ module edubos5_alu
   // flopping alu outputs, barrel roll inputs, and functs
   //------------------------------------------------------
   logic [31:0] alu_and_reg, alu_xor_reg, alu_or_reg;
+  (* checkrtl_data *)
   logic aluin_1_31_reg, aluin_2_31_reg;
 
   funct3_alu_t funct3_alu_reg;
@@ -78,6 +79,7 @@ module edubos5_alu
   // Addition / subtraction, registered: alu_minus_reg[32] is the borrow
   //----------------------------------------------------------------------
   logic [31:0] alu_plus_reg;
+  (* checkrtl_data *)
   logic [32:0] alu_minus_reg;
 
   always_ff @(posedge clk) begin : _alu_add_sub

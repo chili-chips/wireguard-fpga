@@ -29,7 +29,8 @@
 #              of top: clock and reset domain crossings with no synchronizer,
 #              logic before one, a bus synchronized bit by bit that is not Gray
 #              coded, reconvergence, async resets computed from logic or with
-#              no reset synchronizer, gated clocks (run-lint-checkrtl.py). A
+#              no reset synchronizer, gated clocks, a register with no reset
+#              whose X steers a reset one (run-lint-checkrtl.py). A
 #              black box that has a model in checkrtl_models (BUFGMUX, the crypto
 #              core, ...) is that RTL here, read by the plugin's checkrtl_models
 #              pass. Needs no Vivado, so in CI
@@ -514,11 +515,18 @@ run_iob() {
 #   -sdc            top.xdc, the reference for rule sdc: every clock of the
 #                   design declared, every declared clock on a real object, and
 #                   every crossing between two clocks declared asynchronous
-# The rules are those on clocks and resets, sdc, and xctrl (767f0429 or newer):
-# its kind unreset_self (a register with no reset whose own value decides what
-# it captures: X for ever) is a finding; unreset_control (a register with no
-# reset that steers others) is dropped by run-lint-checkrtl.py, as data and
-# address flops need no reset here and the reset phase checks the control ones.
+# The rules are those on clocks and resets, sdc, and xctrl (17fbba4a or newer):
+# a register with no reset and no power-up value whose X decides what a reset
+# register captures (unreset_control; not when that register captures under an
+# enable of reset registers alone, chipsalliance/uhdm2rtlil#1920), or what it
+# captures itself (unreset_self: X for ever). Data and address flops need no
+# reset here (the reset phase checks the control ones); the data registers of
+# third-party code that it still takes for control are declared:
+#   -data           CHECKRTL_DATA, as design names: the module forms of the
+#                   pattern find nothing in the flattened netlist. Each was read
+#                   against its users: looked at only under its valid, or in a
+#                   state that comes after its load, or (PicoRV32) steering only
+#                   data whose per-operation clear opt_dff makes a reset pin
 # Then rstglitch once more with -all, in a run of its own (-all also widens
 # cdc, rdc and cdcbus): kind gated, any logic on an asynchronous reset, as
 # Vivado's LUTAR-1. No -testmode: the design has no scan test pin.
@@ -526,6 +534,12 @@ run_iob() {
 # constant, of either level. Widths, unused signals, latches and loops are the
 # business of the verilator and yosys phases
 CHECKRTL_RULES="cdc cdcbus cdcdup reconv rdc rstsync rstglitch rstclk clkdata clkgate clkedge looppath sdc xctrl"
+CHECKRTL_DATA=(
+  '*.g_skid.m_axis_tdata_reg'                 # axis_register (skid): AXI-Stream data
+  '*.axis_gmii_rx_inst.gmii_rxd_d?'           # axis_gmii_rx: the received bytes
+  '*.pcpi_div.dividend' '*.pcpi_div.divisor'  # PicoRV32: divider operands (CPU=picorv32)
+  '*.pcpi_mul.rs1'                            # PicoRV32: multiplier operand
+)
 run_checkrtl() {
   have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
   [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
@@ -554,7 +568,9 @@ run_checkrtl() {
   "$YOSYS" $YOSYS_ARGS -m "$CHECKRTL" -q -l checkrtl.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS \
       --top top -I $INC bb.sv $(top_sv top); $models hierarchy -check -top top; \
       proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json checkrtl.net.json; \
-      checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) -clock-buffers BUFG,IBUFGDS -cdc-attr none \
+      checkrtl $(printf -- '-rule %s ' $CHECKRTL_RULES) \
+      $(printf -- '-data %s ' "${CHECKRTL_DATA[@]}") \
+      -clock-buffers BUFG,IBUFGDS -cdc-attr none \
       -sdc 1.hw/constraints/top.xdc \
       -max-violations 0 -json checkrtl.json; \
       checkrtl -rule rstglitch -all -clock-buffers BUFG,IBUFGDS -cdc-attr none \

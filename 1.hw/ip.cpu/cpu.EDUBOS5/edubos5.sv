@@ -72,6 +72,7 @@ module edubos5
 
 
     //Data Memory access
+    (* checkrtl_data *)
     output cpu_addr_t        dmem_addr,
     output we_bs_t           dmem_we,
     output logic             dmem_strobe,
@@ -358,7 +359,9 @@ module edubos5
   cpu_data_t load_to_reg, dmem_wdat_next, dmem_addr_next;
   we_bs_t dmem_we_next;
 
+  (* checkrtl_data *)
   cpu_data_t rs1_reg, rs2_reg;
+  (* checkrtl_data *)
   cpu_data_t ls_offset_reg;
 
   always_ff @(posedge clk) begin

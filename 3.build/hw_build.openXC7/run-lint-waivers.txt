@@ -240,22 +240,38 @@ checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1
 # checkrtl author): a data register with no reset whose own value reaches the
 # condition of its load, but the X cannot stay. Here the condition is also
 # gated by a reset register that makes it known from the reset on. AXI-Stream
-# data registers (external_lib axis_register, axis_adapter upsize): the load is
+# data registers (external_lib axis_register): the load is
 # "!m_axis_tvalid_reg || m_axis_tready" and tvalid resets to 0; the decryptor's
 # ready reads the IPv4 length in that data (ip_len_first), the encryptor's too
-checkrtl ^1\.hw/external_lib/axis/axis_adapter\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.rx_fifo\.g_upsize_pre\.adapter_inst\.g_upsize\.m_axis_tdata_reg \[[0-9:]+\]' xctrl/unreset_self:
 checkrtl ^1\.hw/external_lib/axis/axis_register\.sv:[0-9]+: 'u_dpe\.u_dpe_switch\.(u_dec_out_reg|u_encryptor\.u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst)\.g_skid\.m_axis_tdata_reg \[[0-9:]+\]' xctrl/unreset_self:
 # eduBOS5's dmem_addr: loaded unless store_stall = STORE_WAITS_RDY & dmem_vld &
 # (dmem_we != NOWR) & ~dmem_rdy, and dmem_rdy decodes the address; dmem_vld and
 # dmem_we reset to 0, so store_stall is 0 from the reset on
 checkrtl ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: 'u_cpu\.u_cpu\.dmem_addr \[[0-9:]+\]' xctrl/unreset_self:
-# eduBOS5's divider: a step loads rem and quo by the sign of r_dif, which they
-# make; the setup step (md_cnt == 1) loads both from the operands first: a
-# branch whose condition and value do not depend on them, so the X cannot stay
-checkrtl ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: 'u_cpu\.u_cpu\.g_md\.(quo|rem) \[[0-9:]+\]' xctrl/unreset_self:
+# eduBOS5's divider: a step loads rem by the sign of r_dif, which it makes;
+# the setup step (md_cnt == 1) loads it from the operand first: a branch whose
+# condition and value do not depend on it, so the X cannot stay
+checkrtl ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: 'u_cpu\.u_cpu\.g_md\.rem \[[0-9:]+\]' xctrl/unreset_self:
 # PicoRV32's divider (CPU=picorv32), the same: a step subtracts the divisor
 # when it fits in dividend; the start loads dividend from the operand first
 checkrtl ^1\.hw/ip\.cpu/cpu\.PICORV32/picorv32_pcpi_div\.sv:[0-9]+: 'u_cpu\.u_cpu\.g_enable_div\.pcpi_div\.dividend \[[0-9:]+\]' xctrl/unreset_self:
+# checkrtl rule xctrl, kind unreset_control, class "free-running" (a false
+# positive of the plugin): a register with no enable, loaded from pins or a
+# preloaded memory on every clock, also in the clocks of the reset, so it is
+# known when the reset ends. The Ethernet RX input flops
+# (external_lib ssio_sdr_in: the IOB flops of rxd, rx_dv, rx_er; rx_rst is held
+# for 4 RX clocks after its source, gmii_phy_if) and IMEM's read data (read
+# every clock at the CPU's address, which the reset clears; the program is its
+# initial content), which the decoder looks at from the first fetch
+checkrtl ^1\.hw/external_lib/ethernet/ssio_sdr_in\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.rx_ssio_sdr_inst\.output_q_reg \[[0-9:]+\]' xctrl/unreset_control:
+checkrtl ^1\.hw/ip\.cpu/imem\.sv:[0-9]+: 'u_cpu\.u_imem\.rdat \[[0-9:]+\]' xctrl/unreset_control:
+# checkrtl rule xctrl, kind unreset_control, class "one-clock shell" (a false
+# positive of the model): the shell that checkrtl_models makes of the crypto
+# core (one-clock.txt) has a flop with no reset on every output, though the
+# core has a reset; its input readies (shell_o [0], encrypt; [147], decrypt)
+# steer the skid registers before them. In the core they are logic on its
+# flops, not such a flop (the reset phase checks the core netlist)
+checkrtl ^constraints:0: 'u_dpe\.u_dpe_switch\.u_aead\.shell_o \[(0|147)\]' xctrl/unreset_control:
 # checkrtl rule sdc (top.xdc as the reference): our STARTUPE2 model clocks its
 # EOS flop on the internal configuration oscillator, which the design leaves
 # unconnected (fpga_startup.sv CFGMCLK)
