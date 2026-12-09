@@ -806,6 +806,28 @@ Verilog with `enc_` or `dec_`, except the top (`chacha20poly1305_encrypt`,
 the prefix, the two define the same helper modules, and a simulator or
 synthesis tool keeps one of each name or stops.
 
+### One MAC or two
+
+The SoC core (`soc/chacha20poly1305_encrypt_decrypt_shared.v.gz`, and its
+`.stream` variant) has one Poly1305 MAC that both directions share
+([why](src/poly1305/poly1305_design.md#one-mac-for-both-directions)). It is a
+build choice: no parameter selects it, and the two builds have the same ports.
+
+| | One MAC (default) | A MAC per direction |
+|---|---|---|
+| Build | `./build.py --shared --soc --verilog` | `./build.py --share-chacha20 --soc --verilog` |
+| DSP48E1 (routed SoC) | 101 | 165 |
+| Mixed traffic, clocks a packet (20 / 100 / 1420 B) | 9.1 / 18.6 / 100.6 | 7.9 / 15.8 / 98.2 |
+
+A direction alone runs the same with either. With one MAC, 100 B mixed
+traffic uses 97% of the 4x 1GbE budget (about 19.2 clocks): build two MACs
+when both directions must carry small packets at line rate and the 64 DSPs
+are free (a bigger FPGA, or a design that needs fewer DSPs elsewhere).
+
+To switch: rebuild both SoC netlists (add `--decrypt-stream` for the
+`.stream` one), replace the two files in `soc/`, then run the `dpe_switch`
+bench and `run-lint.sh` (its tags phase checks the other build arguments).
+
 ## Comparison with the earlier PipelineC design
 
 The [earlier PipelineC sources](../pipelinec_build/src/) implement the same

@@ -451,8 +451,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
 
   Rebuilt 2026-12-08 with **one Poly1305 MAC for both directions**
   ([one MAC](src/poly1305/poly1305_design.md#one-mac-for-both-directions):
-  `--shared` at 128 bits now shares the MAC too; `top_pkg`
-  `CORE_SHARE_POLY1305`; the shared core and its `.stream` variant, PipelineC
+  `--shared` at 128 bits now shares the MAC too;
+  the shared core and its `.stream` variant, PipelineC
   `8a7be595`, synthesis 6 min each; the standalone netlists are one direction
   and unchanged). A direction alone is as before; mixed traffic shares the
   MAC's clocks: 20 B 7.9 → 9.1 clocks a packet, 100 B 15.8 → 18.6, 1420 B

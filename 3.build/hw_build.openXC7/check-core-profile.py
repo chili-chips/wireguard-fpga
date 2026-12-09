@@ -9,9 +9,7 @@
 # gzip'd). The netlist carries no metadata of its own, but PypelineC names
 # each module after its build arguments, so its module names tell its
 # profile: verify_fifo_depth_N and tag_fifo_depth_N (decrypt_dataflow_core),
-# stream_to_verify (build.py --decrypt-stream) or wait_to_verify,
-# poly1305_mac_shared (one MAC for both directions) or poly1305_mac_pipelined
-# (a MAC per direction); its ports
+# stream_to_verify (build.py --decrypt-stream) or wait_to_verify; its ports
 # tell the beat (decrypt_s_axis_tdata) and the clock (clk_<MHz>p0). Prints a
 # finding per mismatch, as file:line: text; nothing when they match or when
 # no core is listed (the DUMMY switch). run-lint.sh's tags phase runs it.
@@ -78,13 +76,6 @@ stream = bool(re.search(r'^module \w*stream_to_verify', text, re.M))
 held = bool(re.search(r'^module \w*wait_to_verify_from', text, re.M))
 check('TOP_STREAM_DECRYPT', None if stream == held else int(stream),
       'stream_to_verify (1, --decrypt-stream) or wait_to_verify (0):')
-# the shared MAC's MAIN, or a direction's MAC (a factory's, so _from_); other
-# modules only name these files after a helper's own name. A standalone core's
-# modules start with build.py's enc_ or dec_
-shared_mac = bool(re.search(r'^module (?:enc_|dec_)?poly1305_mac_shared_0clk_', text, re.M))
-own_macs = bool(re.search(r'^module (?:enc_|dec_)?poly1305_mac_pipelined_from_', text, re.M))
-check('CORE_SHARE_POLY1305', None if shared_mac == own_macs else int(shared_mac),
-      'poly1305_mac_shared (1, --shared) or poly1305_mac_pipelined (0):')
 for f in found:
     print(f)
 

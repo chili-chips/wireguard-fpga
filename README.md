@@ -279,7 +279,7 @@ The Data Plane Engine against 4 x 1GbE, measured in simulation (`dpe_switch` per
 
 So the engine keeps up with wire speed in every measured case, small packets and mixed traffic included. The 100 B budget takes a bare 100 B frame; WireGuard framing makes it larger, so the real load is lower.
 
-**One Poly1305 MAC for both directions** (`1.hw/top_pkg.sv` `CORE_SHARE_POLY1305`, on): it saves 64 DSP48E1s (routed SoC 165 to 101) and about 1k LUTs. A direction alone runs as with a MAC of its own; mixed traffic shares the MAC's clocks: 20 B 7.9 to 9.1 clocks a packet, 100 B 15.8 to 18.6 (little margin left), 1420 B 98.2 to 100.6.
+**One Poly1305 MAC for both directions** (the default build; [how to switch, and when](3.build/pypeline_build/README.md#one-mac-or-two)): it saves 64 DSP48E1s (routed SoC 165 to 101) and about 1k LUTs. A direction alone runs as with a MAC of its own; mixed traffic shares the MAC's clocks: 20 B 7.9 to 9.1 clocks a packet, 100 B 15.8 to 18.6 (little margin left), 1420 B 98.2 to 100.6.
 
 Caveats:
 

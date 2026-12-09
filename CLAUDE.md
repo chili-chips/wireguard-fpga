@@ -91,7 +91,7 @@ RTL conventions: [`1.hw/README.md#rtl-coding-rules`](1.hw/README.md#rtl-coding-r
 
 **CPU:** eduBOS5 (default; RV32IM as built here (`USE_HW_MUL=1`, fixed clock count, DSP48E1 in the build; firmware `-march=rv32im`), Harvard; option `EN_COUNTERS` (Zicntr) is off; lost-store fix (stores wait for `dmem_rdy`: `STORE_WAITS_RDY=1`, soc_fabric) and passes the RTL `UART_BUS_STRESS` sim; hardware check pending) or PicoRV32, selected by which `soc_cpu.*.sv` lines `1.hw/top.filelist` lists. eduBOS5 halts on any SYSTEM instruction, so the firmware reads the `csr.cycle` CSR counter (`cycles()` in `2.sw/app/timer.c`), never `rdcycle`/`csrr`.
 
-**Crypto core HLS builds** (`3.build/pipelinec_build/`, `3.build/pypeline_build/`) — each has its own build scripts/`build.py` and CLAUDE.md with full sim/synth command reference; don't duplicate that detail here.
+**Crypto core HLS builds** (`3.build/pipelinec_build/`, `3.build/pypeline_build/`) — each has its own build scripts/`build.py` and CLAUDE.md with full sim/synth command reference; don't duplicate that detail here. The SoC core shares one Poly1305 MAC between both directions; a MAC per direction is a rebuild, not a parameter (when and how: `3.build/pypeline_build/README.md#one-mac-or-two`).
 
 ## Key Architectural Details
 
