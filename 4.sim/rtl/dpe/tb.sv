@@ -111,8 +111,8 @@ module tb;
 
    // Each output must receive p (from src) when p's dst selects it
    task automatic expect_on(input test_pkt_t p, input dpe_addr_t src);
-      dpe_ports_t ports;
-      ports = dpe_dst_ports(p.dst);
+      ports_t ports;
+      ports = ports_of(p.dst);
       if (ports[0]) snk_cpu.expect_pkt(p, src);
       if (ports[1]) snk_eth_1.expect_pkt(p, src);
       if (ports[2]) snk_eth_2.expect_pkt(p, src);

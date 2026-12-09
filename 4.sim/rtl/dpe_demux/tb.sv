@@ -111,8 +111,8 @@ module tb;
 
     // Each output must receive p when p's dst selects it
     task automatic expect_on(input test_pkt_t p);
-       dpe_ports_t ports;
-       ports = dpe_dst_ports(p.dst);
+       ports_t ports;
+       ports = ports_of(p.dst);
        if (ports[0]) snk_cpu.expect_pkt(p, DPE_ADDR_CPU);
        if (ports[1]) snk_eth_1.expect_pkt(p, DPE_ADDR_CPU);
        if (ports[2]) snk_eth_2.expect_pkt(p, DPE_ADDR_CPU);
@@ -165,6 +165,14 @@ module tb;
         snk_eth_4.report();
         errors = snk_cpu.errors + snk_eth_1.errors + snk_eth_2.errors + snk_eth_3.errors
                + snk_eth_4.errors;
+        // The bench's port map and dpe_pkg's, which the demux uses, agree
+        for (int d = 0; d < 8; d++) begin
+           if (dpe_dst_ports(dpe_addr_t'(d)) != ports_of(dpe_addr_t'(d))) begin
+              $display("ERROR: dst %0d: dpe_dst_ports %b, bench %b", d,
+                       dpe_dst_ports(dpe_addr_t'(d)), ports_of(dpe_addr_t'(d)));
+              errors++;
+           end
+        end
         if (errors == 0) $display("RESULT: PASS");
         else             $display("RESULT: FAIL (%0d errors)", errors);
         $finish(2);
