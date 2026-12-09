@@ -13,21 +13,21 @@ The build process for the WireGuard project consists of three steps:
 
 ## Tool Versions
 
-Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 2026-11-26; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
+Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 2026-12-09, whose Yosys is also the local one; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
 
 | Tool | In use | Use | Source |
 |---|---|---|---|
 | Vivado | 2026.2 (Artix-7) | reference flow, Pypeline core synthesis | [AMD](https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vivado.html) |
-| openXC7 | main (2026-11-26): Yosys 0.71+134 (`f960e972`), nextpnr-himbaechel 1.0.0-396-g7077312a | open-source flow | [openXC7](https://github.com/openXC7) |
-| yosys-slang | OSS CAD Suite 2026-11-26 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
-| slang | 12.1.0 (OSS CAD Suite 2026-11-26) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
+| openXC7 | main (2026-11-26): nextpnr-himbaechel 1.0.0-396-g7077312a; Yosys: the OSS CAD Suite's | open-source flow | [openXC7](https://github.com/openXC7) |
+| yosys-slang | OSS CAD Suite 2026-12-09 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
+| slang | 12.1.0 (OSS CAD Suite 2026-12-09) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
 | sv2v | 0.0.13 | `FRONTEND=sv2v` | [zachjs/sv2v](https://github.com/zachjs/sv2v) |
 | checkrtl (Yosys plugin) | `17fbba4a` (2026-12-08), built for each Yosys: openXC7's and the OSS CAD Suite's; CI builds the same | lint: CDC, reset domains, async resets, and the clocks of `top.xdc` (rule `sdc`) ([`run-lint.sh`](hw_build.openXC7/run-lint.sh) `checkrtl`, with our [models of the black boxes](hw_build.openXC7/checkrtl_models/README.md)) | [chipsalliance/uhdm2rtlil](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) |
 | Verible | v0.0-4302-gc6b29d62 | format, lint | [chipsalliance/verible](https://github.com/chipsalliance/verible) |
 | Verilator | 5.055 devel (master `v5.054-550-g7d00ea0d`, 2026-12-06; CI builds the same) | lint | [verilator.org](https://verilator.org) |
-| GHDL | 7.0.0-dev (`6.0.0.r793.g39bd39022`, OSS CAD Suite 2026-11-26; latest release v6.0.0) | Pypeline VHDL lint, cocotb sim | [ghdl/ghdl](https://github.com/ghdl/ghdl) |
-| Yosys + GHDL plugin | 0.71+128 (OSS CAD Suite 2026-11-26) | Pypeline VHDL to Verilog | [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) |
-| LintCrux | 1.2.0 (the free open-core CLI) | lint: GHDL, Verilator, Verible, slang and svlint in one run, baseline gate, SARIF ([`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh), CI: [`lintcrux.yml`](../.github/workflows/lintcrux.yml), which pins every engine, OSS CAD Suite 2026-11-26) | [lintcrux.app](https://lintcrux.app) |
+| GHDL | 7.0.0-dev (`6.0.0.r827.g01b348320`, OSS CAD Suite 2026-12-09; latest release v6.0.0) | Pypeline VHDL lint, cocotb sim | [ghdl/ghdl](https://github.com/ghdl/ghdl) |
+| Yosys (+ GHDL plugin) | 0.71+220 (`0717fcba`, OSS CAD Suite 2026-12-09) | open-source flow, lint, LEQ; Pypeline VHDL to Verilog | [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) |
+| LintCrux | 1.2.0 (the free open-core CLI) | lint: GHDL, Verilator, Verible, slang and svlint in one run, baseline gate, SARIF ([`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh), CI: [`lintcrux.yml`](../.github/workflows/lintcrux.yml), which pins every engine, OSS CAD Suite 2026-12-09) | [lintcrux.app](https://lintcrux.app) |
 | svlint | v0.9.5 | LintCrux lint, functional rules ([`.svlint.toml`](../.svlint.toml)) | [dalance/svlint](https://github.com/dalance/svlint) |
 | PipelineC (Pypeline) | the commit in [`pipelinec.ref`](pypeline_build/pipelinec.ref) | crypto core | [JulianKemmerer/PipelineC](https://github.com/JulianKemmerer/PipelineC) |
 | cocotb | 2.1.0 | Pypeline generated-VHDL sim | [cocotb.org](https://www.cocotb.org) |
@@ -99,7 +99,7 @@ Ported to openXC7 v1.0.0 (Yosys 0.69 + nextpnr-himbaechel) on 2026-10-21; built 
 
 ### openXC7 main (default)
 
-**Toolchain:** openXC7 at the tip of main, not a release (since 2026-11-26: Yosys `f960e972`, nextpnr `7077312a`), built with [`toolchain-installer`](https://github.com/openXC7/toolchain-installer) main's `toolchain-sources-builder.sh` with `YOSYS_HASH` and `NEXTPNR_HASH` set to those commits: Yosys with `read_slang`, nextpnr-himbaechel (called through openXC7's `nextpnr-xilinx` shim), prjxray-db and `fpga-as`. Point `NEXTPNR_XILINX_DIR` at its install prefix, or put its `bin` on `PATH`. The 1.0.0 release no longer builds this design: it has no `BUFGMUX` mapping (nextpnr#132), and our techmap for it is gone.
+**Toolchain:** openXC7 at the tip of main, not a release (since 2026-11-26: nextpnr `7077312a`), built with [`toolchain-installer`](https://github.com/openXC7/toolchain-installer) main's `toolchain-sources-builder.sh` with `NEXTPNR_HASH` set to that commit: nextpnr-himbaechel (called through openXC7's `nextpnr-xilinx` shim), prjxray-db and `fpga-as`. Yosys is the OSS CAD Suite's, as in CI (2026-12-09: 0.71+220, `0717fcba`, `read_slang` as plugin). Point `NEXTPNR_XILINX_DIR` at its install prefix, or put its `bin` on `PATH`. The 1.0.0 release no longer builds this design: it has no `BUFGMUX` mapping (nextpnr#132), and our techmap for it is gone.
 
 **Build:**
 ```bash
