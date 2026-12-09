@@ -157,16 +157,19 @@ module dpe_switch
   logic        rt_rd_ack;
   logic        rt_we;
   assign       rt_we = rt_cfg.req & rt_cfg.req_is_wr;
+  logic [3:0]  rt_be;  // byte enables: wr_biten bit 8b stands for byte b
+  assign rt_be = {4{rt_we}}
+               & {rt_cfg.wr_biten[24], rt_cfg.wr_biten[16], rt_cfg.wr_biten[8], rt_cfg.wr_biten[0]};
 
   tdp_ram #(
       .ADDR_WIDTH (9)
   ) u_routing_table (
       .clk    (inp.clk),
-      .we_a   (rt_we),
+      .we_a   (rt_be),
       .addr_a (rt_cfg.addr[10:2]),
       .din_a  (rt_cfg.wr_data),
       .dout_a (rt_rd_data),
-      .we_b   (1'b0),
+      .we_b   ('0),
       .addr_b ('0),
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)       // port B: the crossbar does not read the table
@@ -190,16 +193,19 @@ module dpe_switch
   logic        nb_rd_ack;
   logic        nb_we;
   assign       nb_we = nb_cfg.req & nb_cfg.req_is_wr;
+  logic [3:0]  nb_be;
+  assign nb_be = {4{nb_we}}
+               & {nb_cfg.wr_biten[24], nb_cfg.wr_biten[16], nb_cfg.wr_biten[8], nb_cfg.wr_biten[0]};
 
   tdp_ram #(
       .ADDR_WIDTH (8)
   ) u_neighbor_table (
       .clk    (inp.clk),
-      .we_a   (nb_we),
+      .we_a   (nb_be),
       .addr_a (nb_cfg.addr[9:2]),
       .din_a  (nb_cfg.wr_data),
       .dout_a (nb_rd_data),
-      .we_b   (1'b0),
+      .we_b   ('0),
       .addr_b ('0),
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)      // port B: the crossbar does not read the table
@@ -223,16 +229,19 @@ module dpe_switch
   logic        ck_rd_ack;
   logic        ck_we;
   assign       ck_we = ck_cfg.req & ck_cfg.req_is_wr;
+  logic [3:0]  ck_be;
+  assign ck_be = {4{ck_we}}
+               & {ck_cfg.wr_biten[24], ck_cfg.wr_biten[16], ck_cfg.wr_biten[8], ck_cfg.wr_biten[0]};
 
   tdp_ram #(
       .ADDR_WIDTH (CK_ENTRY_W + CK_WORD_W)  // addr[12:2]
   ) u_cryptokey_table (
       .clk    (inp.clk),
-      .we_a   (ck_we),
+      .we_a   (ck_be),
       .addr_a (ck_cfg.addr[12:2]),
       .din_a  (ck_cfg.wr_data),
       .dout_a (ck_rd_data),
-      .we_b   (1'b0),
+      .we_b   ('0),
       .addr_b ('0),
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)       // port B: the crossbar does not read the table

@@ -991,8 +991,7 @@ static void rt_words(int e, const uint32_t v[RT_WORDS], int wg) {
    uint32_t encrypt = RDL_FIELD(v[2], CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT);
    CSR_REG32(routing_table.entry[e].ip) = v[0];
    CSR_REG32(routing_table.entry[e].mask) = v[1];
-   // peer_idx and encrypt in one word write: a byte store reaches every lane on
-   // this bus, and the DUMMY switch's table ignores byte enables
+   // peer_idx and encrypt in one word write: both fields with one store
    CSR_REG32(routing_table.entry[e].peer_idx) =
       CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__PEER_IDX, hw_idx) |
       CSR_FLD_VAL(CSR__ROUTING_TABLE__ENTRY__PEER_IDX__ENCRYPT, encrypt);

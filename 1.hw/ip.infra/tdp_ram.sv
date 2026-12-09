@@ -37,7 +37,9 @@
 //              https://opensource.org/license/bsd-3-clause
 //--------------------------------------------------------------------------
 // Description:
-//   True Dual-Port RAM
+//   True Dual-Port RAM with a write enable per byte: bit b of we_a / we_b
+//   writes byte b (bits 8b+7:8b) of din_a / din_b, the byte-write form of
+//   the Vivado and Yosys templates. DATA_WIDTH is a multiple of 8
 //==========================================================================
 
 module tdp_ram #(
@@ -45,17 +47,17 @@ module tdp_ram #(
     parameter int ADDR_WIDTH = 8,
     parameter int DEPTH      = (1 << ADDR_WIDTH)
 ) (
-    input  logic                  clk,
+    input  logic                    clk,
 
-    input  logic                  we_a,
-    input  logic [ADDR_WIDTH-1:0] addr_a,
-    input  logic [DATA_WIDTH-1:0] din_a,
-    output logic [DATA_WIDTH-1:0] dout_a,
+    input  logic [DATA_WIDTH/8-1:0] we_a,
+    input  logic [  ADDR_WIDTH-1:0] addr_a,
+    input  logic [  DATA_WIDTH-1:0] din_a,
+    output logic [  DATA_WIDTH-1:0] dout_a,
 
-    input  logic                  we_b,
-    input  logic [ADDR_WIDTH-1:0] addr_b,
-    input  logic [DATA_WIDTH-1:0] din_b,
-    output logic [DATA_WIDTH-1:0] dout_b
+    input  logic [DATA_WIDTH/8-1:0] we_b,
+    input  logic [  ADDR_WIDTH-1:0] addr_b,
+    input  logic [  DATA_WIDTH-1:0] din_b,
+    output logic [  DATA_WIDTH-1:0] dout_b
 );
   logic [DATA_WIDTH-1:0] mem[DEPTH];
 
@@ -71,8 +73,10 @@ module tdp_ram #(
 
   // Port A
   always @(posedge clk) begin
-    if (we_a) begin
-      mem[addr_a] <= din_a;
+    for (int b = 0; b < DATA_WIDTH / 8; b++) begin
+      if (we_a[b]) begin
+        mem[addr_a][8*b+:8] <= din_a[8*b+:8];
+      end
     end
 
     dout_a <= mem[addr_a];
@@ -80,8 +84,10 @@ module tdp_ram #(
 
   // Port B
   always @(posedge clk) begin
-    if (we_b) begin
-      mem[addr_b] <= din_b;
+    for (int b = 0; b < DATA_WIDTH / 8; b++) begin
+      if (we_b[b]) begin
+        mem[addr_b][8*b+:8] <= din_b[8*b+:8];
+      end
     end
 
     dout_b <= mem[addr_b];

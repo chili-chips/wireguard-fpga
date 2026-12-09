@@ -13,12 +13,8 @@ lint_off -file "*/pipelinec_build/*"
 // run-lint-waivers.txt
 lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"
 // the CSR structs are packed: a block takes a whole one and reads only its
-// own fields (dpe's from_csr; the DUMMY switch's table requests, whose
-// wr_biten it does not read), as run-lint-waivers.txt
+// own fields (dpe's from_csr), as run-lint-waivers.txt
 lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe.sv" -match "*Bits of signal are not used: 'from_csr'*"
-lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe_switch.DUMMY.sv" -match "*Bits of signal are not used: 'rt_cfg'*"
-lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe_switch.DUMMY.sv" -match "*Bits of signal are not used: 'nb_cfg'*"
-lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe_switch.DUMMY.sv" -match "*Bits of signal are not used: 'ck_cfg'*"
 // external_lib is linted in full; the same waivers as run-lint-waivers.txt:
 // a reset synchronizer's output resets async and sync logic by design, and
 // the MAC FIFO's receive tuser (bad frame) is not used
