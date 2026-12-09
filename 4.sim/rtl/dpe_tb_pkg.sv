@@ -3,8 +3,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// Block-level DPE benches: the test packet and the DPE port map, shared by
-// dpe_tb_src (sends one) and dpe_tb_sink (receives and checks them).
+// Block-level DPE benches: the test packet, shared by dpe_tb_src (sends
+// one) and dpe_tb_sink (receives and checks them). The outputs a
+// destination selects: dpe_pkg's dpe_dst_ports, as the demux.
 // Packed throughout: Icarus has no unpacked structs.
 //==========================================================================
 
@@ -23,17 +24,6 @@ package dpe_tb_pkg;
     // verilator lint_on ASCRANGE
   } test_pkt_t;
 
-  // Output ports: bit 0 the CPU, bits 1 to 4 ETH 1 to 4
-  typedef logic [4:0] ports_t;
-
-  // The outputs a destination selects (dpe_demux.sv)
-  function automatic ports_t ports_of(dpe_addr_t dst);
-    ports_of[0] = (dst == DPE_ADDR_CPU)   || (dst == DPE_ADDR_BCAST);
-    ports_of[1] = (dst == DPE_ADDR_ETH_1) || (dst == DPE_ADDR_MCAST_13) || (dst == DPE_ADDR_BCAST);
-    ports_of[2] = (dst == DPE_ADDR_ETH_2) || (dst == DPE_ADDR_MCAST_24) || (dst == DPE_ADDR_BCAST);
-    ports_of[3] = (dst == DPE_ADDR_ETH_3) || (dst == DPE_ADDR_MCAST_13) || (dst == DPE_ADDR_BCAST);
-    ports_of[4] = (dst == DPE_ADDR_ETH_4) || (dst == DPE_ADDR_MCAST_24) || (dst == DPE_ADDR_BCAST);
-  endfunction
 endpackage
 
 // -----------------------------------------------------------------------------

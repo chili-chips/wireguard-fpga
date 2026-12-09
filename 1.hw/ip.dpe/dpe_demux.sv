@@ -59,28 +59,13 @@ module dpe_demux
       .rst (from_dpe.rst)
   );
 
-  // the ports a destination address selects: unicast, a multicast pair or
-  // broadcast
-  function automatic logic [DPE_PORTS-1:0] port_bit(dpe_addr_t a);
-    return DPE_PORTS'(1) << a;
-  endfunction
-
-  function automatic logic [DPE_PORTS-1:0] dst_ports(dpe_addr_t dst);
-    unique case (dst)
-      DPE_ADDR_MCAST_13: return port_bit(DPE_ADDR_ETH_1) | port_bit(DPE_ADDR_ETH_3);
-      DPE_ADDR_MCAST_24: return port_bit(DPE_ADDR_ETH_2) | port_bit(DPE_ADDR_ETH_4);
-      DPE_ADDR_BCAST:    return '1;
-      default:           return port_bit(dst);  // the CPU or one Ethernet port
-    endcase
-  endfunction
-
   // Multicast and broadcast: each selected output takes the beat when it is
   // ready, and sent holds the ones that have taken it, so none gets it twice
   // while another stalls. The input moves on when every pending output takes
   // it, in the same clock or earlier.
-  logic [DPE_PORTS-1:0] sel, sent, pend, out_ready;
-  assign                sel  = dst_ports(from_dpe_sbuff.tuser.dst);
-  assign                pend = sel & ~sent;
+  dpe_ports_t sel, sent, pend, out_ready;
+  assign sel                   = dpe_dst_ports(from_dpe_sbuff.tuser.dst);  // dpe_pkg
+  assign pend                  = sel & ~sent;
 
   assign from_dpe_sbuff.tready = &(~pend | out_ready);
 

@@ -101,6 +101,26 @@ package dpe_pkg;
     DPE_ADDR_BCAST    = 3'h7   // every port
   } dpe_addr_t;
 
+  // The output ports (dpe_demux), one bit each by port address: [0] the CPU,
+  // [1] to [4] Ethernet 1 to 4
+  typedef logic [DPE_PORTS-1:0] dpe_ports_t;
+
+  // the port of a unicast address (the CPU or one Ethernet port)
+  function automatic dpe_ports_t dpe_port_bit(dpe_addr_t a);
+    return DPE_PORTS'(1) << a;
+  endfunction
+
+  // the ports a destination address selects: unicast, a multicast pair or
+  // broadcast. The demux sends by it, the benches check by it
+  function automatic dpe_ports_t dpe_dst_ports(dpe_addr_t dst);
+    unique case (dst)
+      DPE_ADDR_MCAST_13: return dpe_port_bit(DPE_ADDR_ETH_1) | dpe_port_bit(DPE_ADDR_ETH_3);
+      DPE_ADDR_MCAST_24: return dpe_port_bit(DPE_ADDR_ETH_2) | dpe_port_bit(DPE_ADDR_ETH_4);
+      DPE_ADDR_BCAST:    return '1;
+      default:           return dpe_port_bit(dst);  // the CPU or one Ethernet port
+    endcase
+  endfunction
+
   // AXI-Stream TUSER of the DPE: TUSER[8] bad, [7] bypass_all, [6]
   // bypass_stage, [5:3] src, [2:0] dst (the order of the fields).
   // bad counts only with tlast: the frame is bad, drop it (a frame FIFO does:

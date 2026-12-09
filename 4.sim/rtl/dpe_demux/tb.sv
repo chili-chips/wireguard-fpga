@@ -48,8 +48,8 @@ module tb;
     logic clk;
     logic rst;
     logic   all_ready;  // tready of every output, unless stalled
-    ports_t stall;      // outputs held not ready on their own (multicast test)
-    ports_t out_ready;  // tready of each output
+    dpe_ports_t stall;      // outputs held not ready on their own (multicast test)
+    dpe_ports_t out_ready;  // tready of each output
     logic   stall_go;   // starts the stall pattern
     assign out_ready = {5{all_ready}} & ~stall;
 
@@ -111,8 +111,8 @@ module tb;
 
     // Each output must receive p when p's dst selects it
     task automatic expect_on(input test_pkt_t p);
-       ports_t ports;
-       ports = ports_of(p.dst);
+       dpe_ports_t ports;
+       ports = dpe_dst_ports(p.dst);
        if (ports[0]) snk_cpu.expect_pkt(p, DPE_ADDR_CPU);
        if (ports[1]) snk_eth_1.expect_pkt(p, DPE_ADDR_CPU);
        if (ports[2]) snk_eth_2.expect_pkt(p, DPE_ADDR_CPU);
