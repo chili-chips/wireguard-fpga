@@ -56,6 +56,14 @@ def no_enable(f, names, q):
   return True
 
 
+def file_line(src):
+  """The plugin's source, 'file:line.col' or 'file:line.col-line.col' (of
+  several, '|'-separated, the first), as 'file:line'."""
+  first = src.split('|')[0]
+  path, sep, pos = first.rpartition(':')
+  return path + sep + pos.split('.')[0].split('-')[0] if sep else first
+
+
 def main(report, netlist, *more):
   rep = json.load(open(report))
   for m in more:
@@ -79,7 +87,7 @@ def main(report, netlist, *more):
     # a finding on a constraint (rule sdc) can name no design source: the
     # constraint's object instead
     src = f.get('src') or 'constraints:0'
-    line = "%s: '%s' %s/%s: %s" % (src.split('|')[0].rsplit('.', 1)[0],
+    line = "%s: '%s' %s/%s: %s" % (file_line(src),
                                    f.get('range') or f.get('object', ''),
                                    f['rule'], f['kind'], f['text'])
     if line not in seen:  # rstglitch is in both runs
