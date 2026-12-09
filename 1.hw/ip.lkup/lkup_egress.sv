@@ -1091,7 +1091,7 @@ module lkup_egress
   // next hop without a MAC; its dst the CPU, or broadcast, which has it);
   // 0 on every other plain frame, so the CPU knows a decrypted one by it
   logic  dec_cpu;
-  assign dec_cpu = decrypted & ((decided.dst == DPE_ADDR_CPU) | (decided.dst == DPE_ADDR_BCAST));
+  assign dec_cpu = decrypted & |(dpe_dst_ports(decided.dst) & dpe_port_bit(DPE_ADDR_CPU));
   assign outp.tid = (frame_bypass_all | decided.encrypt) ? decided.peer_idx :
                     dec_cpu ? from_peer : '0;
   assign idle = state == IDLE;
