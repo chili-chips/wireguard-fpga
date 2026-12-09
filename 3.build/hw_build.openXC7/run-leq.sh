@@ -32,30 +32,53 @@
 # and the same imem.INIT.vh (3.build/sw_build) for the IMEM contents.
 #
 # The Xilinx primitives (PLLE2_BASE, BUFG, IBUFGDS, ODDR, ...) are black boxes.
-# equiv_make pairs each with its namesake in the other version: their
-# inputs are compared, their outputs are shared free inputs, which
-# equiv_induct -ignore-unknown-cells leaves out of its model (yosys#6620).
-# hierarchy -check makes any other module with no definition an error: a
-# file missing from a list would otherwise pass as an unknown cell, ignored
-# on both sides. equiv_induct starts from any state, so logic that is
-# only constant after reset shows up as unproven and needs a look by hand.
+# Their modules are copied into the equiv design: without them equiv_make
+# does not know their port directions, takes their outputs for inputs, and
+# the outputs, undriven, become x, which SAT takes as 0 on both sides: any
+# change in front of a black box was proven. With them, equiv_make pairs each
+# black box with its namesake in the other version if type and parameters
+# match: its inputs are compared ($equiv), its outputs are shared free
+# inputs, which equiv_induct -ignore-unknown-cells leaves out of its model
+# (yosys#6620). A black box left unpaired (another type, other parameters, or
+# only on one side) is an error ($UNPAIRED). hierarchy -check makes any other
+# module with no definition an error: a file missing from a list would
+# otherwise pass as an unknown cell, ignored on both sides.
 #
 # Memories stay memory cells (memory -nomap): the FIFOs hold over 1M bits,
 # too many to prove as flops. A small one (64 words at most, a buffer of a
 # few beats) is mapped to flops (memory_map), so it can be compared with the
-# same buffer written as registers. equiv_struct merges the memories whose inputs
-# match. equiv_induct leaves the memories out of its model: a merged one is
-# then a free input shared by gold and gate (sound: an unmerged one gives each
-# side its own free input, and the proof fails), so a register that needs
-# induction downstream of a FIFO is still proven. Only "Equivalence
-# successfully proven" is a pass.
+# same buffer written as registers. equiv_make pairs a memory with its
+# namesake as a black box (same size, init and port modes): its write and
+# read port inputs are compared, its read data are shared free inputs. An
+# unpaired memory is an error, as a black box.
+#
+# equiv_induct starts from any state, so logic that is only constant after
+# reset shows up as unproven and needs a look by hand. It proves only that
+# the designs stay equal once they have been equal for a few clocks; that they
+# are equal from power-up is a bounded check of its own (base_check), and
+# the initial values (init attributes) are compared by name, as text. A pass
+# needs all three: "Equivalence successfully proven", the base case and the
+# same initial values.
+#
+# Without undef modelling, SAT takes an x as 0 on both sides. So the open
+# nets (setundef -expose makes each an input, one for both versions when
+# both leave it open) and the wires driven by an all-x constant (read_slang's
+# undriven variable) are listed per version: one only in the gate fails
+# (open_same), else it would read the gold's value or 0. An x literal inside
+# an expression still reads 0 on both sides; LEQ_UNDEF=1 models x (-undef:
+# a gold x allows any gate value, a gate x must match), fine for a block
+# top, far too slow for the whole design. A net of Yosys's own (no name)
+# stays x.
 #
 # LEQ_MODE (default auto):
 #   flat  the whole design flattened, as above: one proof, end to end
 #   hier  module by module (read_slang --keep-hierarchy): every submodule
 #         instance becomes ports of its parent (its inputs are compared, its
 #         outputs are shared free inputs), so each module is proven on its
-#         own and an unchanged FIFO never needs SAT. Needs the same modules
+#         own and an unchanged FIFO never needs SAT. A module is one instance
+#         path, with its parameters, so a changed parameter or module type of
+#         an instance shows up in the proof of that path. Black boxes stay
+#         cells, paired as in flat. Needs the same modules
 #         (the same hierarchy) in gold and gate; a change that moves logic
 #         between modules needs flat, with a [sed script]
 #   auto  flat; when that fails in a design with memories (the notice
@@ -124,10 +147,41 @@ CORES="chacha20poly1305_encrypt_decrypt_shared"
 # with interface ports themselves
 TOPS=${LEQ_TOPS:-top $BLOCK_TOPS}
 W=$(mktemp -d); cd "$W"
+# base_check's map: a $equiv cell as an assertion (A == B), Y = A
+cat > equiv_assert.il <<'EOF'
+module \$equiv
+  wire input 1 \A
+  wire input 2 \B
+  wire output 3 \Y
+  wire \eq
+  cell $eq \cmp
+    parameter \A_SIGNED 0
+    parameter \B_SIGNED 0
+    parameter \A_WIDTH 1
+    parameter \B_WIDTH 1
+    parameter \Y_WIDTH 1
+    connect \A \A
+    connect \B \B
+    connect \Y \eq
+  end
+  cell $assert \chk
+    connect \A \eq
+    connect \EN 1'1
+  end
+  connect \Y \A
+end
+EOF
 
 "$PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv $PRIMS >/dev/null
 for c in $CORES; do "$PYTHON" "$HERE/gen_core_bb.py" "$GEN/$c.v.gz" $c >> bb.sv; done
 PRIMS="$PRIMS $CORES"
+BBSEL=""  # the black-box cells, which hier keeps as cells
+for p in $PRIMS; do BBSEL="$BBSEL t:$p${BBSEL:+ %u}"; done
+# A black box (a cell of a type not Yosys's own) or a memory that equiv_make
+# did not pair with its counterpart (same name, type and parameters) is a
+# difference; a renamed instance needs the [sed script]
+UNPAIRED="select -assert-none c:*_gold c:*_gate %u c:* t:\$* %d t:\$mem_v2 %u %i"
+XNETS="setundef -undriven -expose -undef w:* w:\$* %d"  # open nets: inputs, shared by name
 
 files() {  # $1 = 1.hw dir, $2 = gold|gate; the design, and what $TOP adds to it
   local s=$HERE/sources.sh
@@ -158,6 +212,62 @@ EOF
   REN="cd $TOP; script ren.ys; cd .."
 fi
 
+# equiv_induct starts from any state, so the initial (power-up) values are
+# compared on their own: every wire with an init attribute, by name
+init_dump() { echo "select w:* a:init %i; write_rtlil -readable -selected init_$1.il; select -clear"; }
+init_list() {
+  awk '/^module / {m=$2} /^ *attribute / {if ($2 == "\\init") v=$3; next}
+       /^ *wire / && v != "" {print m, $NF, v} {v=""}' "$1" | sort
+}
+init_same() {
+  local d
+  [ -f init_gold.il ] && [ -f init_gate.il ] || { echo "initial values: no dump"; return 1; }
+  d=$(diff <(init_list init_gold.il) <(init_list init_gate.il)) && return 0
+  echo "initial values differ (< gold, > gate):"; echo "$d" | head -20
+  return 1
+}
+
+# A net open in the gate but driven in the gold would read the gold's value
+# through the input both share: so the open nets (setundef's list) and the
+# wires driven by an all-x constant (read_slang's undriven variable) of each
+# side are listed, and one only in the gate is a difference
+open_dump() {  # $1 = gold|gate
+  echo "select w:* w:\$* %d; write_rtlil -readable -selected xconst_$1.il; select -clear"
+  echo "tee -q -o open_$1.txt $XNETS"
+}
+open_list() {
+  { sed -n 's/^Exposing undriven wire \(.*\) as input\.$/open \1/p' "open_$1.txt"
+    sed -nE "s/^ *connect ([^ ]+) [0-9]+'x+\$/x \1/p" "xconst_$1.il"; } | sort -u
+}
+open_same() {
+  local d
+  [ -f open_gold.txt ] && [ -f open_gate.txt ] || { echo "open nets: no list"; return 1; }
+  d=$(comm -13 <(open_list gold) <(open_list gate))
+  [ -z "$d" ] && return 0
+  echo "open or x nets only in the gate (an assignment dropped?):"; echo "$d" | head -20
+  return 1
+}
+
+# equiv_induct proves only the induction step: the designs do not diverge
+# once they have agreed for 3 clocks, from any state. The base case, that
+# they agree from power-up, is a bounded check from the initial state (init
+# attributes, else 0 as after GSR) over 4 clocks, on the netlist equiv_make
+# builds: each name-matched signal is a cut point both sides read (the gold's
+# value) and an assertion that the gate's is the same, so the first clock
+# they differ fails it; the logic both have alike is merged first
+# (opt_merge), so little is left to SAT: $1 and $2 the gold's and the gate's
+# module
+base_check() {
+  printf '%s\n' "design -reset" "design -copy-from gold -as gold $1" \
+    "design -copy-from gate -as gate $2" "design -copy-from gold =A:blackbox" \
+    "equiv_make gold gate base" "hierarchy -top base" "equiv_struct" \
+    "techmap -map $W/equiv_assert.il t:\$equiv" \
+    "setundef -zero -init" "opt_merge -share_all" "opt_expr" "opt_clean" \
+    "sat -seq 4 -set-init-zero -ignore-unknown-cells -prove-asserts -verify base"
+}
+
+UNDEF=${LEQ_UNDEF:+-undef}  # LEQ_UNDEF=1: x modelled (slow)
+
 EXTRA=""
 [ -n "${LEQ_EXTRA:-}" ] && EXTRA="script $(cd "$(dirname "$LEQ_EXTRA")" && pwd)/$(basename "$LEQ_EXTRA")"
 
@@ -166,19 +276,26 @@ flat() {
 $READ $(files $GOLD gold)
 $PREP
 $REN
-opt_clean; rename $TOP gold; design -stash gold
+opt_clean; $(init_dump gold)
+$(open_dump gold)
+rename $TOP gold; design -stash gold
 $READ $(files $GATE gate)
 $PREP
-opt_clean; rename $TOP gate; design -stash gate
+opt_clean; $(init_dump gate)
+$(open_dump gate)
+rename $TOP gate; design -stash gate
 design -copy-from gold -as gold gold
 design -copy-from gate -as gate gate
+design -copy-from gold =A:blackbox
 equiv_make gold gate eq
 hierarchy -top eq
 $EXTRA
+$UNPAIRED
 equiv_struct
-equiv_simple -seq 3
-equiv_induct -ignore-unknown-cells -seq 3
+equiv_simple $UNDEF -seq 3
+equiv_induct $UNDEF -ignore-unknown-cells -seq 3
 equiv_status
+$(base_check gold gate)
 EOF
   rc=0
   "$YOSYS" $YOSYS_ARGS -q -l eq.log eq.ys >/dev/null || rc=$?
@@ -187,13 +304,13 @@ EOF
   LOG=$PWD/eq.log
   # Pass only if Yosys got through equiv_status and proved every $equiv cell
   unproven=$(sed -nE 's/.*Of those cells [0-9]+ are proven and ([0-9]+) are unproven.*/\1/p' eq.log | tail -1)
-  [ $rc -eq 0 ] && [ -n "$unproven" ] && [ "$unproven" -eq 0 ]
+  [ $rc -eq 0 ] && [ -n "$unproven" ] && [ "$unproven" -eq 0 ] && init_same && open_same
 }
 
 hier() {
   local HREAD="${READ/read_slang /read_slang --keep-hierarchy }"
   local HPREP="hierarchy -check -top $TOP; proc; memory -nomap; memory_map t:\$mem_v2 r:SIZE<=64 %i; async2sync; opt_clean"
-  local EVERT='expose -evert c:* t:$* %d; opt_clean'
+  local EVERT="expose -evert c:* t:\$* %d${BBSEL:+$BBSEL %d}; opt_clean"
   local m mods
   for v in gold gate; do  # the modules, by their instance path names
     local d=$GOLD; [ $v = gate ] && d=$GATE
@@ -207,19 +324,24 @@ hier() {
   fi
   mods=$(grep -v -x -F -f <(printf '%s\n' $PRIMS) mods_gold.lst)
   {
-    echo "$HREAD $(files $GOLD gold)"; echo "$HPREP"; echo "$EVERT"; echo "design -stash gold"
-    echo "$HREAD $(files $GATE gate)"; echo "$HPREP"; echo "$EVERT"; echo "design -stash gate"
+    echo "$HREAD $(files $GOLD gold)"; echo "$HPREP"; echo "$EVERT"; init_dump gold; open_dump gold
+    echo "design -stash gold"
+    echo "$HREAD $(files $GATE gate)"; echo "$HPREP"; echo "$EVERT"; init_dump gate; open_dump gate
+    echo "design -stash gate"
     for m in $mods; do
       echo "log LEQ-MODULE $m"
       echo "design -reset"
       echo "design -copy-from gold -as gold \\$m"
       echo "design -copy-from gate -as gate \\$m"
+      echo "design -copy-from gold =A:blackbox"
       echo "equiv_make gold gate eq"
       echo "hierarchy -top eq"
+      echo "$UNPAIRED"
       echo "equiv_struct"
-      echo "equiv_simple -seq 3"
-      echo "equiv_induct -ignore-unknown-cells -seq 3"
+      echo "equiv_simple $UNDEF -seq 3"
+      echo "equiv_induct $UNDEF -ignore-unknown-cells -seq 3"
       echo "equiv_status"
+      base_check "\\$m" "\\$m"
     done
   } > hier.ys
   rc=0
@@ -233,7 +355,7 @@ hier() {
   echo "modules proven: $proven of $n"
   grep -m3 "^ERROR" hier.log || true
   LOG=$PWD/hier.log
-  [ $rc -eq 0 ] && [ "$proven" -eq "$n" ]
+  [ $rc -eq 0 ] && [ "$proven" -eq "$n" ] && init_same && open_same
 }
 
 LOG=""  # the log of the last proof tried, printed when it fails
