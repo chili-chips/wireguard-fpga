@@ -8,8 +8,9 @@
 // Description: dpe_wg_encryptor as a top of its own, for lint (run-lint.sh) and LEQ
 //  (run-leq.sh): BLOCK_TOPS in sources.sh. A tool makes the interface of a
 //  top's interface port with its default parameters (an 8-bit axis_if), so
-//  this wrapper makes the block's axis_if with the DPE's parameters and
-//  turns their signals into ports. Not part of the design (top.filelist)
+//  this wrapper makes the block's axis_if with the DPE's parameters, and
+//  its lkup_if to the peer table, and turns their signals into ports. Not
+//  part of the design (top.filelist)
 //==========================================================================
 
 module dpe_wg_encryptor_top
@@ -115,6 +116,13 @@ module dpe_wg_encryptor_top
   assign from_encrypt.tuser  = from_encrypt_tuser;
   assign from_encrypt.tid    = from_encrypt_tid;
 
+  lkup_if #(
+      .req_t (peer_req_t),
+      .rsp_t (wg_peer_cfg_t)
+  ) peer_lkup ();
+  assign peer_req      = peer_lkup.req;
+  assign peer_lkup.rsp = peer_rsp;
+
   dpe_wg_encryptor u_blk (
       .inp            (inp),
       .outp           (outp),
@@ -122,8 +130,7 @@ module dpe_wg_encryptor_top
       .from_encrypt   (from_encrypt),
       .idle           (idle),
       .drop_nosession (drop_nosession),
-      .peer_req       (peer_req),
-      .peer_rsp       (peer_rsp),
+      .peer_lkup      (peer_lkup),
       .core_key       (core_key),
       .core_nonce     (core_nonce)
   );

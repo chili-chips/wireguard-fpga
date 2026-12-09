@@ -113,13 +113,13 @@
 //   takes them in any order (counters and the replay window, timers), as
 //   UDP may reorder them anyway.
 //
-//   The peer table answers a synchronous read: peer_rsp is valid from the
-//   2nd clock after peer_req.idx. The replay window is updated only for a
-//   packet whose tag checked out (core_verified on its first plaintext
+//   The peer table answers a synchronous read: peer_lkup.rsp is valid from
+//   the 2nd clock after peer_lkup.req.idx. The replay window is updated only
+//   for a packet whose tag checked out (core_verified on its first plaintext
 //   beat), so a forged frame cannot mark its counter seen. A counter c over
 //   the highest, recv_cnt, shifts the window up to it (recv_win <<
 //   (c - recv_cnt) | 1; a shift of 64 or more clears it) and becomes
-//   recv_cnt; an older one sets bit recv_cnt - c. peer_req.update_recv
+//   recv_cnt; an older one sets bit recv_cnt - c. peer_lkup.req.update_recv
 //   then pulses, and the peer table writes the window back at once.
 //   Packets overlap, so FEED_WG may check a counter against a window that
 //   a packet still in the core will change: that check is only a filter
@@ -192,24 +192,24 @@ module dpe_wg_decryptor
     // until its tag is checked, a bad packet never leaves
     parameter bit STREAM       = 1'b0
 ) (
-    axis_if.s_axis inp,
-    axis_if.m_axis outp,
+    axis_if.s_axis       inp,
+    axis_if.m_axis       outp,
 
-    output logic idle,
-    output logic drop_nosession, // a frame dropped: no session (a pulse)
+    output logic         idle,
+    output logic         drop_nosession,  // a frame dropped: no session (a pulse)
 
-    // the peer table: the packet's peer, from the 2nd clock after the request
-    output wg_dec_req_t  peer_req,
-    input  wg_dec_peer_t peer_rsp,
+    // the peer table: req wg_dec_req_t, rsp the packet's peer (wg_dec_peer_t),
+    // from the 2nd clock after the request
+    lkup_if.m_lkup       peer_lkup,
 
     // the core (decrypt_*): key and nonce of the packet being fed, valid with
     // its first beat; the nonce is 4 zero bytes, then the counter
     // (little-endian; byte 0 in [7:0])
     output logic [255:0] core_key,
-    output logic [95:0] core_nonce,
-    axis_if.m_axis to_decrypt,  // ciphertext, then the tag (decrypt_s_axis)
-    axis_if.s_axis from_decrypt,  // plaintext (decrypt_m_axis)
-    input logic core_verified  // decrypt_m_verified: from_decrypt's tag checked out
+    output logic [95:0]  core_nonce,
+    axis_if.m_axis       to_decrypt,      // ciphertext, then the tag (decrypt_s_axis)
+    axis_if.s_axis       from_decrypt,    // plaintext (decrypt_m_axis)
+    input  logic         core_verified    // decrypt_m_verified: from_decrypt's tag checked out
 );
 
   // The core holds the plaintext of every packet in it until its tag is
@@ -233,8 +233,8 @@ module dpe_wg_decryptor
   typedef enum logic [2:0] {
     IDLE,      // wait for a frame; a bypass frame passes once emit is done
     PASS,      // the rest of a bypass frame
-    PEER_REQ,  // peer_req.idx is out (unless emit has the port)
-    PEER_RSP,  // peer_rsp is valid: take it
+    PEER_REQ,  // peer_lkup.req.idx is out (unless emit has the port)
+    PEER_RSP,  // peer_lkup.rsp is valid: take it
     FEED       // the frame's beats into the core
   } state_t;
 
@@ -248,8 +248,8 @@ module dpe_wg_decryptor
 
   typedef enum logic [2:0] {
     EMIT_IDLE,   // take the next packet from the queue
-    EMIT_RD,     // peer_req.idx is the packet's entry: its window
-    EMIT_CHK,    // peer_rsp is valid: take the window
+    EMIT_RD,     // peer_lkup.req.idx is the packet's entry: its window
+    EMIT_CHK,    // peer_lkup.rsp is valid: take the window
     EMIT_WIN,    // check the counter against it
     EMIT_FIRST,  // Ethernet header and plaintext bytes 0, 1; or drop it all
     EMIT_BODY,   // the plaintext, shifted by 2
@@ -635,8 +635,8 @@ module dpe_wg_decryptor
       end
 
       PEER_RSP: begin
-        r_next.peer_cfg = peer_rsp;
-        r_next.no_key   = ~peer_rsp.valid | ~|peer_rsp.key;
+        r_next.peer_cfg = peer_lkup.rsp;
+        r_next.no_key   = ~peer_lkup.rsp.valid | ~|peer_lkup.rsp.key;
         r_next.feed     = FEED_HDR;
         r_next.hdr_k    = '0;
         r_next.state    = FEED;
@@ -773,8 +773,8 @@ module dpe_wg_decryptor
       // the window as it is now: every packet before this one has written
       // its own back
       EMIT_CHK: begin
-        e_next.recv_cnt = peer_rsp.recv_cnt;
-        e_next.recv_win = peer_rsp.recv_win;
+        e_next.recv_cnt = peer_lkup.rsp.recv_cnt;
+        e_next.recv_win = peer_lkup.rsp.recv_win;
         e_next.emit     = EMIT_WIN;
       end
 
@@ -926,7 +926,7 @@ module dpe_wg_decryptor
   assign idle = (r.state == IDLE) & ~piped.tvalid & ~outp.tvalid & emit_done;
   assign drop_nosession = r.no_sess;
   // the peer table port: emit's read and write-back first, else feed's read
-  assign peer_req = '{
+  assign peer_lkup.req = '{
           idx: emit_port ? e.pkt.peer_idx : r.peer_idx,
           new_recv_cnt: e.next_cnt,
           new_recv_win: e.next_win,

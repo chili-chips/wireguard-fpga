@@ -8,8 +8,8 @@
 # (read_slang), chip view (SYNTHESIS defined). Use it to prove that a cleanup
 # does not change behaviour. The DPE blocks inside dpe_switch are also
 # tops of their own (BLOCK_TOPS in sources.sh): dpe_wg_encryptor,
-# dpe_wg_decryptor, lkup_egress, dpe_wg_disassembler through their wrappers
-# <block>_top, and lkup_peer_table; dpe_switch's shared generated
+# dpe_wg_decryptor, lkup_egress, dpe_wg_disassembler and lkup_peer_table
+# through their wrappers <block>_top; dpe_switch's shared generated
 # ChaCha20-Poly1305 core is a black box (gen_core_bb.py).
 # LEQ_TOPS="top dpe_wg_encryptor_top ..." picks the tops (default: all).
 #

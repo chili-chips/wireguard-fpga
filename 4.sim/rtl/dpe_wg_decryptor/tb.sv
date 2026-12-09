@@ -65,6 +65,9 @@ module tb
   };
   wg_dec_peer_t dec_peer;  // DEC_PEER, then for the replays without a session
   wg_dec_req_t  dec_req;
+  lkup_if #(.req_t(wg_dec_req_t), .rsp_t(wg_dec_peer_t)) dec_lkup ();
+  assign dec_req      = dec_lkup.req;
+  assign dec_lkup.rsp = dec_peer;
   logic         drop_nosession;
 
   // LOOPBACK 1: the plaintext through dpe_wg_encryptor; 0: the WireGuard
@@ -89,13 +92,15 @@ module tb
     logic [255:0] enc_key;
     logic [ 95:0] enc_nonce;
 
+    lkup_if #(.req_t(peer_req_t), .rsp_t(wg_peer_cfg_t)) enc_lkup ();  // req not read
+    assign enc_lkup.rsp = PEER;
+
     dpe_wg_encryptor encryptor (
         .inp          (to_enc),
         .outp         (from_enc),
         .idle         (enc_idle),
         .drop_nosession (  /*LINT:OK*/),  // no session here
-        .peer_req     (),
-        .peer_rsp     (PEER),
+        .peer_lkup    (enc_lkup),
         .core_key     (enc_key),
         .core_nonce   (enc_nonce),
         .to_encrypt   (to_enc_core),
@@ -194,8 +199,7 @@ module tb
       .outp          (from_dec),
       .idle          (dec_idle),
       .drop_nosession (drop_nosession),
-      .peer_req      (dec_req),
-      .peer_rsp      (dec_peer),
+      .peer_lkup     (dec_lkup),
       .core_key      (core_key),
       .core_nonce    (core_nonce),
       .to_decrypt    (to_core),

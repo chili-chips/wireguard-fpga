@@ -52,7 +52,35 @@ module tb;
   wg_dec_peer_t  dec_peer;
   wg_receiver_t  rcv;
 
-  lkup_peer_table dut (.*);
+  // the three readers' lookups (lkup_if), driven from the variables above
+  lkup_if #(
+      .req_t (peer_req_t),
+      .rsp_t (wg_peer_cfg_t)
+  ) enc_lkup ();
+  lkup_if #(
+      .req_t (wg_dec_req_t),
+      .rsp_t (wg_dec_peer_t)
+  ) dec_lkup ();
+  lkup_if #(
+      .req_t (wg_receiver_t),
+      .rsp_t (rcv_rsp_t)
+  ) rcv_lkup ();
+  assign enc_lkup.req = enc_req;
+  assign enc_peer     = enc_lkup.rsp;
+  assign dec_lkup.req = dec_req;
+  assign dec_peer     = dec_lkup.rsp;
+  assign rcv_lkup.req = rcv;
+  assign rcv_rsp      = rcv_lkup.rsp;
+
+  lkup_peer_table dut (
+      .clk      (clk),
+      .rst      (rst),
+      .csr_cfg  (csr_cfg),
+      .csr_sta  (csr_sta),
+      .enc_lkup (enc_lkup),
+      .dec_lkup (dec_lkup),
+      .rcv_lkup (rcv_lkup)
+  );
 
   // 80 MHz at 1 ns precision: halves of 6, 6, 7, 6 ns, 12.5 ns on average
   initial begin

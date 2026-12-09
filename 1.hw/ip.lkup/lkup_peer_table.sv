@@ -10,21 +10,24 @@
 //  Packet to Its Peer"). 64 entries of 32 words; each word is a 64-entry
 //  distributed RAM (LUTRAM), stored once and read where it is used:
 //   - the encryptor: addresses, remote_id, encrypt_key, send_cnt; its entry
-//     (wg_peer_cfg_t) is valid from the 2nd clock after enc_req.idx, and it
-//     writes send_cnt back (enc_req.update_send_cnt, for entry enc_req.idx)
+//     (wg_peer_cfg_t) is valid from the 2nd clock after enc_lkup.req.idx,
+//     and it writes send_cnt back (enc_lkup.req.update_send_cnt, for entry
+//     enc_lkup.req.idx)
 //   - the decryptor: decrypt_key, the replay window (recv_cnt and
 //     recv_win) and the peer tag (local_port's upper bits, on a read port
 //     of its own: the encryptor reads that word for the port)
-//     (wg_dec_peer_t), valid from the 2nd clock after dec_req.idx;
-//     it writes the window back (dec_req.update_recv, for entry dec_req.idx)
-//   - the disassembler: local_id, combinationally: rcv_rsp.idx is the receiver
-//     index's low 6 bits (the entry), rcv_rsp.match whether that entry is
-//     valid and its local_id is the whole receiver index (never for index 0)
+//     (wg_dec_peer_t), valid from the 2nd clock after dec_lkup.req.idx;
+//     it writes the window back (dec_lkup.req.update_recv, for entry
+//     dec_lkup.req.idx)
+//   - the disassembler: local_id, combinationally: rcv_lkup.rsp.idx is the
+//     receiver index's low 6 bits (the entry), rcv_lkup.rsp.match whether
+//     that entry is valid and its local_id is the whole receiver index
+//     (never for index 0)
 //  The valid bit (lkup_pkg CK_VALID_BIT, #105) is a bit of word 0's byte 3
 //  RAM, read for all three: wg_peer_cfg_t.valid, wg_dec_peer_t.valid (in
-//  the same registered read as the keys) and rcv_rsp.match. The table starts
-//  zero (the RAMs' initial value: FPGA configuration, and simulation), so
-//  every entry starts invalid; a reset keeps it, the firmware clears it at
+//  the same registered read as the keys) and rcv_lkup.rsp.match. The table
+//  starts zero (the RAMs' initial value: FPGA configuration, and
+//  simulation), so every entry starts invalid; a reset keeps it, the firmware clears it at
 //  boot. The firmware clears valid before it writes a key word and sets it
 //  last, so a packet that sees valid set sees a whole key, with or without
 //  a drain (a SIM_ONLY assertion checks that order).
@@ -52,24 +55,20 @@ module lkup_peer_table
   import net_pkg::*;
   import lkup_pkg::*;
 (
-    input  logic         clk,
-    input  logic         rst,
+    input  logic    clk,
+    input  logic    rst,
 
     // the CSR cryptokey_table regfile (csr.rdl)
-    input  ck_cfg_t      csr_cfg,
-    output ck_sta_t      csr_sta,
+    input  ck_cfg_t csr_cfg,
+    output ck_sta_t csr_sta,
 
-    // the encryptor
-    input  peer_req_t    enc_req,
-    output wg_peer_cfg_t enc_peer,
-
-    // the decryptor
-    input  wg_dec_req_t  dec_req,
-    output wg_dec_peer_t dec_peer,
-
-    // the disassembler
-    input  wg_receiver_t rcv,
-    output rcv_rsp_t     rcv_rsp
+    // the readers (lkup_if): the encryptor (peer_req_t, wg_peer_cfg_t) and the
+    // decryptor (wg_dec_req_t, wg_dec_peer_t), their entry from the 2nd clock
+    // after the request; the disassembler (wg_receiver_t, rcv_rsp_t),
+    // combinationally
+    lkup_if.s_lkup  enc_lkup,
+    lkup_if.s_lkup  dec_lkup,
+    lkup_if.s_lkup  rcv_lkup
 );
 
   typedef logic [CK_ENTRY_W-1:0] entry_t;
@@ -86,9 +85,9 @@ module lkup_peer_table
 
   // the data-plane readers' entries (a peer index, tid, is an entry)
   entry_t enc_e, dec_e, rcv_e;
-  assign enc_e = enc_req.idx;
-  assign dec_e = dec_req.idx;
-  assign rcv_e = rcv[CK_ENTRY_W-1:0];
+  assign enc_e = enc_lkup.req.idx;
+  assign dec_e = dec_lkup.req.idx;
+  assign rcv_e = rcv_lkup.req[CK_ENTRY_W-1:0];
 
   word_t dp_rd [CK_WORDS];  // each word at its reader's entry
   word_t cpu_rd[CK_WORDS];  // each word at the CPU's entry
@@ -120,7 +119,8 @@ module lkup_peer_table
       pw_be    <= '0;
     end
     else begin
-      pw_valid <= (cpu_send_wr & enc_req.update_send_cnt) | (cpu_recv_wr & dec_req.update_recv);
+      pw_valid <= (cpu_send_wr & enc_lkup.req.update_send_cnt)
+               | (cpu_recv_wr & dec_lkup.req.update_recv);
       pw_e <= csr_entry;
       pw_word <= csr_word;
       pw_data <= csr_cfg.wr_data;
@@ -182,34 +182,34 @@ module lkup_peer_table
     end
 
     if (w == int'(CK_SEND_CNT_HI)) begin : g_cnt_hi
-      assign dp_we    = enc_req.update_send_cnt;
+      assign dp_we    = enc_lkup.req.update_send_cnt;
       assign wb_e     = enc_e;
-      assign dp_wdata = enc_req.new_send_cnt[63:32];
+      assign dp_wdata = enc_lkup.req.new_send_cnt[63:32];
     end
     else if (w == int'(CK_SEND_CNT_LO)) begin : g_cnt_lo
-      assign dp_we    = enc_req.update_send_cnt;
+      assign dp_we    = enc_lkup.req.update_send_cnt;
       assign wb_e     = enc_e;
-      assign dp_wdata = enc_req.new_send_cnt[31:0];
+      assign dp_wdata = enc_lkup.req.new_send_cnt[31:0];
     end
     else if (w == int'(CK_RECV_CNT_HI)) begin : g_recv_cnt_hi
-      assign dp_we    = dec_req.update_recv;
+      assign dp_we    = dec_lkup.req.update_recv;
       assign wb_e     = dec_e;
-      assign dp_wdata = dec_req.new_recv_cnt[63:32];
+      assign dp_wdata = dec_lkup.req.new_recv_cnt[63:32];
     end
     else if (w == int'(CK_RECV_CNT_LO)) begin : g_recv_cnt_lo
-      assign dp_we    = dec_req.update_recv;
+      assign dp_we    = dec_lkup.req.update_recv;
       assign wb_e     = dec_e;
-      assign dp_wdata = dec_req.new_recv_cnt[31:0];
+      assign dp_wdata = dec_lkup.req.new_recv_cnt[31:0];
     end
     else if (w == int'(CK_RECV_WIN_HI)) begin : g_recv_win_hi
-      assign dp_we    = dec_req.update_recv;
+      assign dp_we    = dec_lkup.req.update_recv;
       assign wb_e     = dec_e;
-      assign dp_wdata = dec_req.new_recv_win[63:32];
+      assign dp_wdata = dec_lkup.req.new_recv_win[63:32];
     end
     else if (w == int'(CK_RECV_WIN_LO)) begin : g_recv_win_lo
-      assign dp_we    = dec_req.update_recv;
+      assign dp_we    = dec_lkup.req.update_recv;
       assign wb_e     = dec_e;
-      assign dp_wdata = dec_req.new_recv_win[31:0];
+      assign dp_wdata = dec_lkup.req.new_recv_win[31:0];
     end
     else begin : g_no_wb
       assign dp_we    = 1'b0;
@@ -276,7 +276,7 @@ module lkup_peer_table
 
   // the encryptor's and the decryptor's entry, a clock after their index
   always_ff @(posedge clk) begin
-    enc_peer <= '{
+    enc_lkup.rsp <= '{
         valid: dp_rd[CK_LOCAL_MAC_HI][CK_VALID_BIT],
         local_mac: bswap48({dp_rd[CK_LOCAL_MAC_HI][15:0], dp_rd[CK_LOCAL_MAC_LO]}),
         local_ip: bswap32(dp_rd[CK_LOCAL_IP]),
@@ -288,7 +288,7 @@ module lkup_peer_table
         key: enc_key,
         send_cnt: {dp_rd[CK_SEND_CNT_HI], dp_rd[CK_SEND_CNT_LO]}
     };
-    dec_peer <= '{
+    dec_lkup.rsp <= '{
         valid: valid_dec_rd[CK_VALID_BIT%8],
         peer: dpe_peer_idx_t'(tag_rd[CK_ENTRY_W-1:0]),
         key: dec_key,
@@ -303,9 +303,15 @@ module lkup_peer_table
   // none), whatever it holds: an index of entry 0 (also index 0) never
   // matches, so nothing decrypts under it. The firmware's indices carry
   // their entry (1 to 63) in the low bits
-  assign rcv_rsp = '{
+  assign rcv_lkup.rsp = '{
           idx: dpe_peer_idx_t'(rcv_e),
-          match: valid_rcv_rd[CK_VALID_BIT%8] & (dp_rd[CK_LOCAL_ID] == rcv) & (rcv_e != '0)
+          match:
+          valid_rcv_rd[CK_VALID_BIT%8]
+          & (
+          dp_rd[CK_LOCAL_ID] == rcv_lkup.req
+          ) & (
+          rcv_e != '0
+          )
       };
 
 endmodule

@@ -44,9 +44,9 @@
 //   with IPv4 (no options), protocol UDP to wg_ip:wg_port (this device's
 //   address and listen port, CSR; anything else passes through), the
 //   WireGuard message type, and the receiver index. The receiver index
-//   goes out on wg_rcv; the peer table answers combinationally from it
-//   with rcv_rsp (match, idx), sampled one clock later. The packet waits
-//   in a buffer until then, so its first beat goes out with the answer:
+//   goes out on peer_lkup.req; the peer table answers combinationally from
+//   it with peer_lkup.rsp (match, idx), sampled one clock later. The packet
+//   waits in a buffer until then, so its first beat goes out with the answer:
 //     - WireGuard data of a known receiver index: tid = its peer,
 //       bypass_stage clear (the decryptor takes the peer from tid);
 //     - a keepalive (WireGuard data with an empty payload: the tag alone,
@@ -65,22 +65,22 @@
 //
 //  inp ---+------------------------------> data FIFO ----+--> outp
 //         |                                (8 beats)     |   (tid, tuser
-//         '--> parser --> wg_rcv --> lookup               |    from the
-//                |                     |                  |    decision)
-//                '-------> decision FIFO <-- rcv_rsp (match, idx)
+//         '--> parser --> .req --> lookup                 |    from the
+//                |                   |                    |    decision)
+//                '-------> decision FIFO <-- .rsp (match, idx)
 //==========================================================================
 
 module dpe_wg_disassembler
   import dpe_pkg::*;
   import net_pkg::*;
 (
-    output logic         idle,     // no packet in the disassembler
-    output wg_receiver_t wg_rcv,   // receiver index of the packet just parsed
-    input  rcv_rsp_t     rcv_rsp,  // its peer (lookup, combinational on wg_rcv)
-    input  ipv4_addr_t   wg_ip,    // this device's WireGuard address (CSR)
-    input  udp_port_t    wg_port,  // the WireGuard UDP listen port (CSR)
-    axis_if.s_axis       inp,
-    axis_if.m_axis       outp
+    output logic       idle,       // no packet in the disassembler
+    lkup_if.m_lkup     peer_lkup,  // the peer table: req the receiver index just parsed
+                                   // (wg_receiver_t), rsp its peer (rcv_rsp_t), at once
+    input  ipv4_addr_t wg_ip,      // this device's WireGuard address (CSR)
+    input  udp_port_t  wg_port,    // the WireGuard UDP listen port (CSR)
+    axis_if.s_axis     inp,
+    axis_if.m_axis     outp
 );
   // The parser looks at beats 0 to HDR_LAST_BEAT: the last one holds the end
   // of the receiver index (the counter is not needed here)
@@ -189,8 +189,8 @@ module dpe_wg_disassembler
   end
 
   //------------------------------------------------------------------
-  // Lookup: wg_rcv registered at the last header beat, its answer taken a
-  // clock after the decision
+  // Lookup: peer_lkup.req registered at the last header beat, its answer
+  // taken a clock after the decision
   logic dcsn_pending;  // a decision waits for the lookup's answer
   logic dcsn_is_wg;  // ... of a WireGuard data packet (or a bad WireGuard one)
   logic dcsn_is_data;  // ... and of type data
@@ -208,7 +208,7 @@ module dpe_wg_disassembler
       dcsn_keep_tuser <= 1'b0;
       dcsn_is_ka      <= 1'b0;
       dcsn_ka_ok      <= 1'b0;
-      wg_rcv          <= '0;
+      peer_lkup.req   <= '0;
     end
     else begin
       dcsn_pending <= decide;
@@ -223,7 +223,7 @@ module dpe_wg_disassembler
       // the receiver index from its last header beat (a keepalive's decision
       // comes a beat later: the lookup answers before it)
       if (in_hs & ~hdr_done & is_wg & ~ka_wait) begin
-        wg_rcv <= {le16(inp.tdata, WG_RECEIVER_OFFSET + 2), rcv_lo};
+        peer_lkup.req <= {le16(inp.tdata, WG_RECEIVER_OFFSET + 2), rcv_lo};
       end
     end
   end
@@ -249,7 +249,7 @@ module dpe_wg_disassembler
 
   // data of a known receiver index; a keepalive among it, of the right size
   logic  dcsn_known, dcsn_ka_cpu;
-  assign dcsn_known  = dcsn_is_data & rcv_rsp.match;
+  assign dcsn_known  = dcsn_is_data & peer_lkup.rsp.match;
   assign dcsn_ka_cpu = dcsn_known & dcsn_is_ka & dcsn_ka_ok;
 
   always_ff @(posedge inp.clk) begin
@@ -263,7 +263,7 @@ module dpe_wg_disassembler
           keepalive: dcsn_is_ka,
           drop: dcsn_is_wg & ~dcsn_keep_tuser & ~(dcsn_known & ~dcsn_is_ka) & ~dcsn_ka_cpu,
           keep_tuser: dcsn_keep_tuser,
-          peer_idx: rcv_rsp.idx
+          peer_idx: peer_lkup.rsp.idx
       };
     end
   end

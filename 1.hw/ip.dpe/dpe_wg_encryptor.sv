@@ -102,9 +102,9 @@
 //   The test is registered as the peer table answers (no_key), from the
 //   same read as the key, and acts before the first core beat.
 //
-//   The peer table answers a synchronous read: peer_rsp is valid in the
-//   clock after peer_req.idx (LUTRAM, then a register). In IDLE, idx is the
-//   tid of the frame in piped, so a frame's read goes out as feed takes its
+//   The peer table answers a synchronous read: peer_lkup.rsp is valid in
+//   the clock after peer_lkup.req.idx (LUTRAM, then a register). In IDLE,
+//   idx is the tid of the frame in piped, so a frame's read goes out as feed takes its
 //   first beat, and the answer is registered while its second beat waits:
 //   its first core beat goes in 2 clocks after its first frame beat. Else
 //   idx is the packet's own (the send_cnt write-back).
@@ -159,23 +159,23 @@ module dpe_wg_encryptor
     // 0 (default): no frame in is marked, nothing to carry
     parameter bit STREAM     = 1'b0
 ) (
-    axis_if.s_axis               inp,
-    axis_if.m_axis               outp,
+    axis_if.s_axis       inp,
+    axis_if.m_axis       outp,
 
-    output logic                 idle,
-    output logic                 drop_nosession,  // a frame dropped: no session (a pulse)
+    output logic         idle,
+    output logic         drop_nosession,  // a frame dropped: no session (a pulse)
 
-    // the peer table: the packet's peer, in the clock after the request (idx)
-    output peer_req_t            peer_req,
-    input  wg_peer_cfg_t         peer_rsp,
+    // the peer table: req peer_req_t, rsp the packet's peer (wg_peer_cfg_t), in
+    // the clock after the request (idx)
+    lkup_if.m_lkup       peer_lkup,
 
     // the core (encrypt_*): key and nonce of the packet being fed, valid with
     // its first beat; the nonce is 4 zero bytes, then the counter
     // (little-endian; byte 0 in [7:0])
-    output logic         [255:0] core_key,
-    output logic         [ 95:0] core_nonce,
-    axis_if.m_axis               to_encrypt,      // plaintext blocks (encrypt_s_axis)
-    axis_if.s_axis               from_encrypt     // ciphertext, then the tag (encrypt_m_axis)
+    output logic [255:0] core_key,
+    output logic [ 95:0] core_nonce,
+    axis_if.m_axis       to_encrypt,      // plaintext blocks (encrypt_s_axis)
+    axis_if.s_axis       from_encrypt     // ciphertext, then the tag (encrypt_m_axis)
 );
 
   if (OVERLAP < 1) begin : g_bad_overlap
@@ -242,7 +242,7 @@ module dpe_wg_encryptor
     logic               no_key;           // [676]   no session: not valid, or no encrypt key
     state_t             state;            // [675:674]
     feed_t              feed;             // [673]
-    logic               peer_rd;          // [672]   peer_rsp is the packet's: take it
+    logic               peer_rd;          // [672]   peer_lkup.rsp is the packet's: take it
     dpe_addr_t          tuser_dst;        // [671:669]
     dpe_addr_t          tuser_src;        // [668:666]
     dpe_peer_idx_t      peer_idx;         // [665:660]
@@ -421,8 +421,8 @@ module dpe_wg_encryptor
       (piped.tuser.bypass_stage | piped.tuser.bypass_all) & pass_ok);
 
   // a frame to encrypt starts its feed now: its first beat is taken, and
-  // its peer read (peer_req.idx = its tid) goes out. Only with room for it
-  // in the core and the queue
+  // its peer read (peer_lkup.req.idx = its tid) goes out. Only with room
+  // for it in the core and the queue
   logic start;
   assign start = (r.state == IDLE)
                & piped.tvalid
@@ -542,7 +542,7 @@ module dpe_wg_encryptor
           end
           else if (start) begin
             // its first beat (the Ethernet header): keep its last 2 bytes
-            // (IPv4 bytes 0, 1); its peer is read now (peer_req.idx)
+            // (IPv4 bytes 0, 1); its peer is read now (peer_lkup.req.idx)
             piped.tready     = 1'b1;
             r_next.tuser_dst = piped.tuser.dst;
             r_next.tuser_src = piped.tuser.src;
@@ -577,14 +577,14 @@ module dpe_wg_encryptor
             if (r.peer_rd) begin
               // the peer table's answer, in the clock after the read (start):
               // the core's first beat waits for it (key, counter, no_key)
-              r_next.peer_cfg        = peer_rsp;
+              r_next.peer_cfg        = peer_lkup.rsp;
               // entry 0 is never a peer (#97): no session, whatever it holds
               // (the firmware's drop routes point at it)
-              r_next.no_key          = ~peer_rsp.valid | ~|peer_rsp.key | ~|r.peer_idx;
+              r_next.no_key          = ~peer_lkup.rsp.valid | ~|peer_lkup.rsp.key | ~|r.peer_idx;
               // this packet's counter is send_cnt: the next one gets send_cnt
               // + 1, also a frame without a session (counted, so the firmware
               // starts a handshake)
-              r_next.new_send_cnt    = peer_rsp.send_cnt + 1;
+              r_next.new_send_cnt    = peer_lkup.rsp.send_cnt + 1;
               r_next.update_send_cnt = 1'b1;
             end
             else if (r.no_key) begin
@@ -732,7 +732,7 @@ module dpe_wg_encryptor
   // feed takes its first beat; a read for a frame that does not start is
   // never used), else the packet's own entry (the send_cnt write-back). A
   // mux of two registers on the address: the answer stays registered
-  assign peer_req = '{
+  assign peer_lkup.req = '{
           idx: (r.state == IDLE) ? piped.tid : r.peer_idx,
           new_send_cnt: r.new_send_cnt,
           update_send_cnt: r.update_send_cnt

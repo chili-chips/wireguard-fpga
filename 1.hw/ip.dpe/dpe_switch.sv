@@ -42,7 +42,7 @@
 //
 //   inp --> disassembler --> decryptor --> egress lookup --> encryptor --> out
 //               |  ^             |  ^         (routing      |  ^
-//         wg_rcv|  |rcv_rsp       peer_req     table, CSR)  peer_req
+//       rcv_lkup|  |              dec_lkup     table, CSR)  enc_lkup
 //               v  |             v  |                       v  |
 //            +-------------------------------------------------------+
 //            |   peer table (cryptokey table, CSR): lkup_peer_table   |
@@ -208,24 +208,31 @@ module dpe_switch
   logic [95:0] dec_nonce, enc_nonce;
   logic dec_verified, core_verified;
 
-  wg_receiver_t wg_rcv;
-  rcv_rsp_t     rcv_rsp;
-  wg_dec_req_t  dec_req;
-  peer_req_t    enc_req;
-  wg_dec_peer_t dec_peer;
-  wg_peer_cfg_t enc_peer;
+  // the peer table's readers (lkup_if): the disassembler, the decryptor, the
+  // encryptor
+  lkup_if #(
+      .req_t (wg_receiver_t),
+      .rsp_t (rcv_rsp_t)
+  ) rcv_lkup ();
+  lkup_if #(
+      .req_t (wg_dec_req_t),
+      .rsp_t (wg_dec_peer_t)
+  ) dec_lkup ();
+  lkup_if #(
+      .req_t (peer_req_t),
+      .rsp_t (wg_peer_cfg_t)
+  ) enc_lkup ();
   logic dis_idle, dec_idle, lkup_idle, enc_idle;
   drop_t lkup_drop;  // the egress lookup dropped a frame, and why
   logic enc_nosession, dec_nosession;  // the encryptor, the decryptor: no session
 
   dpe_wg_disassembler u_disassembler (
-      .idle    (dis_idle),
-      .wg_rcv  (wg_rcv),
-      .rcv_rsp (rcv_rsp),
-      .wg_ip   (wg_ip),
-      .wg_port (wg_port),
-      .inp     (inp),
-      .outp    (disassembled)
+      .idle      (dis_idle),
+      .peer_lkup (rcv_lkup),
+      .wg_ip     (wg_ip),
+      .wg_port   (wg_port),
+      .inp       (inp),
+      .outp      (disassembled)
   );
 
   dpe_wg_decryptor #(
@@ -236,8 +243,7 @@ module dpe_switch
       .outp           (decrypted),
       .idle           (dec_idle),
       .drop_nosession (dec_nosession),
-      .peer_req       (dec_req),
-      .peer_rsp       (dec_peer),
+      .peer_lkup      (dec_lkup),
       .core_key       (dec_key),
       .core_nonce     (dec_nonce),
       .to_decrypt     (to_decrypt),
@@ -268,8 +274,7 @@ module dpe_switch
       .outp           (outp),
       .idle           (enc_idle),
       .drop_nosession (enc_nosession),
-      .peer_req       (enc_req),
-      .peer_rsp       (enc_peer),
+      .peer_lkup      (enc_lkup),
       .core_key       (enc_key),
       .core_nonce     (enc_nonce),
       .to_encrypt     (to_encrypt),
@@ -405,12 +410,9 @@ module dpe_switch
       .rst      (inp.rst),
       .csr_cfg  (ck_cfg),
       .csr_sta  (ck_sta),
-      .enc_req  (enc_req),
-      .enc_peer (enc_peer),
-      .dec_req  (dec_req),
-      .dec_peer (dec_peer),
-      .rcv      (wg_rcv),
-      .rcv_rsp  (rcv_rsp)
+      .enc_lkup (enc_lkup),
+      .dec_lkup (dec_lkup),
+      .rcv_lkup (rcv_lkup)
   );
 
   assign idle = dis_idle & dec_idle & lkup_idle & enc_idle;

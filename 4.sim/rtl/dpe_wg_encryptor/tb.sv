@@ -102,6 +102,9 @@ module tb #(
    // session
    wg_peer_cfg_t peer;
    peer_req_t    peer_req;
+   lkup_if #(.req_t(peer_req_t), .rsp_t(wg_peer_cfg_t)) peer_lkup ();
+   assign peer_req      = peer_lkup.req;
+   assign peer_lkup.rsp = peer;
    logic         drop_nosession;
 
    // the replays: the first REPLAY_FRAMES frames into the encryptor, kept
@@ -206,8 +209,7 @@ module tb #(
       .idle(idle),
       .drop_nosession(drop_nosession),
 
-      .peer_req(peer_req),
-      .peer_rsp(peer),
+      .peer_lkup(peer_lkup),
 
       .core_key(core_key),
       .core_nonce(core_nonce),

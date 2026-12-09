@@ -93,7 +93,7 @@ $(OUT)/stream.filelist: $(STREAM_SRC_F)
 $(TOP_DUMMY_F): $(HW_SRC)/top.filelist
 	@mkdir -p $(OUT)
 	@sed -e 's|^#\(.*/dpe_switch\.DUMMY\.sv\)$$|\1|' \
-	     -e '/pypeline_build\/soc\/\|\/lkup_route_mem\.sv\|\/lkup_egress\.sv\|\/lkup_peer_table\.sv\|\/dpe_if_pipeline\.sv\|\/dpe_wg_[a-z]*\.sv\|\/dpe_switch\.sv/s|^|#|' \
+	     -e '/pypeline_build\/soc\/\|\/lkup_route_mem\.sv\|\/lkup_egress\.sv\|\/lkup_peer_table\.sv\|\/lkup_if\.sv\|\/dpe_if_pipeline\.sv\|\/dpe_wg_[a-z]*\.sv\|\/dpe_switch\.sv/s|^|#|' \
 	     $< > $@
 
 # A generated core is kept gzip'd (3.build/pypeline_build/soc/*.v.gz): unpack each

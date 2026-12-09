@@ -8,8 +8,9 @@
 // Description: dpe_wg_disassembler as a top of its own, for lint (run-lint.sh) and LEQ
 //  (run-leq.sh): BLOCK_TOPS in sources.sh. A tool makes the interface of a
 //  top's interface port with its default parameters (an 8-bit axis_if), so
-//  this wrapper makes the block's axis_if with the DPE's parameters and
-//  turns their signals into ports. Not part of the design (top.filelist)
+//  this wrapper makes the block's axis_if with the DPE's parameters, and
+//  its lkup_if to the peer table, and turns their signals into ports. Not
+//  part of the design (top.filelist)
 //==========================================================================
 
 module dpe_wg_disassembler_top
@@ -70,14 +71,20 @@ module dpe_wg_disassembler_top
   assign outp_tuser  = outp.tuser;
   assign outp_tid    = outp.tid;
 
+  lkup_if #(
+      .req_t (wg_receiver_t),
+      .rsp_t (rcv_rsp_t)
+  ) peer_lkup ();
+  assign wg_rcv        = peer_lkup.req;
+  assign peer_lkup.rsp = rcv_rsp;
+
   dpe_wg_disassembler u_blk (
-      .inp     (inp),
-      .outp    (outp),
-      .idle    (idle),
-      .wg_rcv  (wg_rcv),
-      .rcv_rsp (rcv_rsp),
-      .wg_ip   (wg_ip),
-      .wg_port (wg_port)
+      .inp       (inp),
+      .outp      (outp),
+      .idle      (idle),
+      .peer_lkup (peer_lkup),
+      .wg_ip     (wg_ip),
+      .wg_port   (wg_port)
   );
 endmodule
 

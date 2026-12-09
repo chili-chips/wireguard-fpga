@@ -70,6 +70,9 @@ module tb;
    logic        idle;
    wg_receiver_t wg_rcv;
    rcv_rsp_t rcv_rsp;
+   lkup_if #(.req_t(wg_receiver_t), .rsp_t(rcv_rsp_t)) peer_lkup ();
+   assign wg_rcv        = peer_lkup.req;
+   assign peer_lkup.rsp = rcv_rsp;
 
    always_comb begin
       rcv_rsp.match = 1'b1;
@@ -83,8 +86,7 @@ module tb;
 
    dpe_wg_disassembler DUT (
       .idle     (idle),
-      .wg_rcv       (wg_rcv),
-      .rcv_rsp      (rcv_rsp),
+      .peer_lkup    (peer_lkup),
       .wg_ip        (WG_IP),
       .wg_port      (WG_PORT),
       .inp          (inp),

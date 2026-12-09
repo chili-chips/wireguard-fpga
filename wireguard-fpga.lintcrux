@@ -66,6 +66,7 @@
     "1.hw/ip.dpe/dpe_switch.sv",
     "1.hw/top.sv",
     "1.hw/ip.dpe/dpe_if_pipeline.sv",
+    "1.hw/ip.lkup/lkup_if.sv",
     "1.hw/ip.lkup/lkup_route_mem.sv",
     "1.hw/ip.lkup/lkup_egress.sv",
     "1.hw/ip.lkup/lkup_peer_table.sv",
@@ -76,6 +77,7 @@
     "1.hw/ip.dpe/dpe_wg_decryptor_top.sv",
     "1.hw/ip.lkup/lkup_egress_top.sv",
     "1.hw/ip.dpe/dpe_wg_disassembler_top.sv",
+    "1.hw/ip.lkup/lkup_peer_table_top.sv",
     "3.build/lintcrux_build/generated/pypeline.vhd"
   ],
   "includePaths": [
