@@ -43,6 +43,9 @@ lint_off -rule GENUNNAMED -file "*/csr_build/generated-files/csr.sv" -match "Unn
 lint_off -rule UNUSEDPARAM -file "*/csr_build/generated-files/csr_pkg.sv" -match "Parameter is not used: 'CSR_DATA_WIDTH'"
 lint_off -rule UNUSEDPARAM -file "*/csr_build/generated-files/csr_pkg.sv" -match "Parameter is not used: 'CSR_SIZE'"
 lint_off -rule CMPCONST -file "*/csr_build/generated-files/csr.sv" -match "Comparison is constant due to limited range"
+// top_pkg's CORE_SHARE_POLY1305 picks the crypto core's build (build.py
+// --shared), not RTL: check-core-profile.py checks it against the netlist
+lint_off -rule UNUSEDPARAM -file "*/1.hw/top_pkg.sv" -match "Parameter is not used: 'CORE_SHARE_POLY1305'"
 // external_lib, as in run-lint-waivers.txt: a reset synchronizer's output resets
 // async and sync logic by design; an axis_fifo with ID_ENABLE = 0 reads no tid;
 // the MAC FIFO's receive tuser (bad frame) is not used
