@@ -55,24 +55,26 @@ JanusHDL 0.31.0 with `--strict` and `--xprop merge` (2026-12-07): every bench en
 
 JanusHDL 0.26.0 (4-state), run 2026-12-02 on the Ryzen 9 6900HX, WSL2, one bench at a time beside the lint (load average 5.4 to 6.5 of 16 threads, 38 GB of 48 GB available; the encryptor and the decryptor at load 3 to 7, 36 to 39 GB available): every bench passes; `dpe_switch` since the core has a reset (0.28.0, 2026-12-04, table below). Four bench fixes made it so, all right on any simulator: `pcapreader` gives its `valid`s a reset (an X `tvalid` made the DUT's `tready` X: the encryptor and decryptor locked), `dpe_pcapwriter` ties its unused Avalon side to 0, the `lkup_egress` bench plans its token buckets after reset (at time 0 it read `port_ip` and `port_mac` before their `assign`s ran), and `sim.mk` hands the `-G` parameters to JanusHDL (`-g`) and Icarus (`-P`), with `JHDL_MAX_MEMORY=8G` (the decryptor's `LOOPBACK=1` run takes 4.1 GB with its waves). Times dated 2026-12-01 are from that day (its load not recorded).
 
+The Icarus column: Icarus 14 devel (837b0c0e5), re-checked 2026-12-08; where a bench does not build, its first error (later ones may hide behind it).
+
 JanusHDL 0.21.0, run 2026-11-23 without `+define+SYNTHESIS`. "—": not tried. Times are the whole `make` (Verilator: with its build), several benches at once on one machine. JanusHDL elaborates and runs every bench; `dpe_switch`, `dpe_wg_encryptor` and `dpe_wg_decryptor`, which run whole frames through the ChaCha20-Poly1305 cores, wrote no output frame within the 20 minutes we gave them.
 
 | Bench | Verilator | Icarus | JanusHDL 0.21.0 | JanusHDL 0.26.0 |
 |---|---|---|---|---|
-| `dpe_switch` | PASS (390 s) | no: PeakRDL `csr_pkg.sv` uses unpacked structs | no result: no frame out in 20 min | PASS with 0.28.0 (10 min 29 s, 2026-12-04, the core with its reset). Before, without a reset in the core, it stalled: the decrypt `tready` stayed X ([#109](https://github.com/chili-chips/wireguard-fpga/issues/109)) |
-| `dpe` | PASS (5 s) | no: `csr_pkg.sv` | PASS (5 s) | PASS (1 s) |
-| `dpe_mux` | PASS (5 s) | PASS | PASS (5 s) | PASS (<1 s) |
-| `dpe_demux` | PASS (11 s) | PASS | PASS (5 s) | PASS (<1 s) |
-| `dpe_wg_disassembler` | PASS (25 s) | — | PASS (6 s) | PASS (<1 s) |
+| `dpe_switch` | PASS (390 s) | no: `|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)); behind it the encryptor's gaps | no result: no frame out in 20 min | PASS with 0.28.0 (10 min 29 s, 2026-12-04, the core with its reset). Before, without a reset in the core, it stalled: the decrypt `tready` stayed X ([#109](https://github.com/chili-chips/wireguard-fpga/issues/109)) |
+| `dpe` | PASS (5 s) | no: `|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)) | PASS (5 s) | PASS (1 s) |
+| `dpe_mux` | PASS (5 s) | no: `$bits` of an interface-port member in `external_lib/axis/axis_register.sv` ([iverilog#1929](https://github.com/steveicarus/iverilog/issues/1929)) | PASS (5 s) | PASS (<1 s) |
+| `dpe_demux` | PASS (11 s) | no: `$bits` of an interface-port member in `external_lib/axis/axis_register.sv` ([iverilog#1929](https://github.com/steveicarus/iverilog/issues/1929)) | PASS (5 s) | PASS (<1 s) |
+| `dpe_wg_disassembler` | PASS (25 s) | no: `|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)) | PASS (6 s) | PASS (<1 s) |
 | `dpe_wg_encryptor` | PASS (36 s) | no: 6 gaps of Icarus 14 devel (837b0c0e5): `\|->` ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)), `$bits` of an interface-port member ([#1929](https://github.com/steveicarus/iverilog/issues/1929)), interface actuals in a generate block ([#1957](https://github.com/steveicarus/iverilog/issues/1957)), an enum `?:` ([#1048](https://github.com/steveicarus/iverilog/issues/1048)), a struct-parameter member ([#1969](https://github.com/steveicarus/iverilog/issues/1969)), and an abort on a whole unpacked-array `<=` ([#1993](https://github.com/steveicarus/iverilog/issues/1993)). Each worked around in a scratch copy: PASS in 11 s (run 4.4 s; Verilator 19 s), 2026-12-08. Not slow | no result: no frame out in 20 min | PASS (57 s; 89 s 2026-12-01) |
-| `dpe_wg_decryptor` | PASS (56 s) | — | no result: no frame out in 20 min (it takes the two cores' duplicate modules with a warning, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | PASS (`LOOPBACK=1` 146 s, `LOOPBACK=0` 94 s; 173 s, 137 s 2026-12-01) |
-| `lkup_egress` | PASS (26 s) | no: `csr_pkg.sv` ([#45](https://github.com/chili-chips/wireguard-fpga/issues/45)); then the `'1` default ([#57](https://github.com/chili-chips/wireguard-fpga/issues/57)) | PASS (5 s) | PASS (7 s) |
-| `lkup_peer_table` | PASS (16 s) | no: `csr_pkg.sv` ([#45](https://github.com/chili-chips/wireguard-fpga/issues/45)); then the `'1` default ([#57](https://github.com/chili-chips/wireguard-fpga/issues/57)) | PASS (15 s) | PASS (2 s) |
-| `flash_spi` (and `rtc`, #30) | PASS (40 s) | no: `csr_pkg.sv` | PASS (35 s) | PASS (42 s) |
-| `uart_bus` (UART bus writes and reads: `uart`, `soc_fabric`) | PASS (2 s) | no: `csr_pkg.sv` | — | PASS (3 s) |
+| `dpe_wg_decryptor` | PASS (56 s) | no: `|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)), as the encryptor | no result: no frame out in 20 min (it takes the two cores' duplicate modules with a warning, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | PASS (`LOOPBACK=1` 146 s, `LOOPBACK=0` 94 s; 173 s, 137 s 2026-12-01) |
+| `lkup_egress` | PASS (26 s) | no: unpacked structs in its `tb.sv` ([#45](https://github.com/chili-chips/wireguard-fpga/issues/45), [iverilog#266](https://github.com/steveicarus/iverilog/issues/266)) | PASS (5 s) | PASS (7 s) |
+| `lkup_peer_table` | PASS (16 s) | no: `inside` in its `tb.sv` ([iverilog#1092](https://github.com/steveicarus/iverilog/issues/1092)) | PASS (15 s) | PASS (2 s) |
+| `flash_spi` (and `rtc`, #30) | PASS (40 s) | no: generated `csr.sv`, a `for (int ...)` loop in an `always_comb` with `automatic` locals: "Mixed static and automatic variable lifetimes in a block" (no iverilog issue yet) | PASS (35 s) | PASS (42 s) |
+| `uart_bus` (UART bus writes and reads: `uart`, `soc_fabric`) | PASS (2 s) | PASS (1 s) | — | PASS (3 s) |
 | `trng` (#2) | PASS (51 s; `+trng_rings=1` 2,103 s) | PASS (7 s) | PASS (28 s) | PASS (7 s) |
-| `pcap_reader_writer` | PASS (10 s) | runs | PASS (5 s) | PASS (2 s) |
-| `gmii2gmii_test` | runs (25 s) | no: compiles all of `top.filelist` (`csr_pkg.sv`) | runs (6 s) | runs (1 s) |
-| `chacha20poly1305_encrypt` | runs (113 s) | no: nested unpacked array pattern (`tb.sv:62`) | runs (61 s) | runs (14 s) |
+| `pcap_reader_writer` | PASS (10 s) | PASS (<1 s) | PASS (5 s) | PASS (2 s) |
+| `gmii2gmii_test` | runs (25 s) | no: compiles all of `top.filelist`: `|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)) | runs (6 s) | runs (1 s) |
+| `chacha20poly1305_encrypt` | runs (113 s) | no: nested unpacked array pattern (`tb.sv:61`) | runs (61 s) | runs (14 s) |
 
 "Runs" means the bench ends without error but has no self-check yet.
