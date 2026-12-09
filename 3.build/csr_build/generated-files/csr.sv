@@ -1232,8 +1232,6 @@ module csr (
         end
         assign hwif_out.ethernet[i0].mac_31_0.mac.value = field_storage.ethernet[i0].mac_31_0.mac.value;
     end
-    assign hwif_out.hw_id.PRODUCT.value = 16'hcaca;
-    assign hwif_out.hw_id.VENDOR.value = 16'hccba;
     // Field: csr.dpe.fcr.pause
     always_comb begin
         automatic logic [0:0] next_c;

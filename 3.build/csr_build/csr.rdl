@@ -473,14 +473,14 @@ addrmap csr {
          name = "csr.hw_id.VENDOR";
          desc = "Vendor ID";
          sw = r;
-         hw = r;
+         hw = na;
       } VENDOR[31:16] = 0xCCBA;
 
       field {
          name = "csr.hw_id.PRODUCT";
          desc = "Product ID";
          sw = r;
-         hw = r;
+         hw = na;
       } PRODUCT[15:0] = 0xCACA;
    } hw_id;
 

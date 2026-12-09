@@ -667,19 +667,6 @@ package csr_pkg;
     } csr__ethernet__out_t;
 
     typedef struct packed {
-        logic [15:0] value;
-    } csr__hw_id__PRODUCT__out_t;
-
-    typedef struct packed {
-        logic [15:0] value;
-    } csr__hw_id__VENDOR__out_t;
-
-    typedef struct packed {
-        csr__hw_id__PRODUCT__out_t PRODUCT;
-        csr__hw_id__VENDOR__out_t VENDOR;
-    } csr__hw_id__out_t;
-
-    typedef struct packed {
         logic value;
     } csr__dpe__fcr__pause__out_t;
 
@@ -861,7 +848,6 @@ package csr_pkg;
         csr__uart__out_t uart;
         csr__gpio__out_t gpio;
         csr__ethernet__out_t [3:0] ethernet;
-        csr__hw_id__out_t hw_id;
         csr__dpe__out_t dpe;
         csr__trng__out_t trng;
         csr__rtc__out_t rtc;
