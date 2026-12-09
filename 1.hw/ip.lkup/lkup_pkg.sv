@@ -35,11 +35,11 @@ package lkup_pkg;
   // packet's IPv4 destination). A free entry (valid clear, as after reset)
   // matches nothing
   typedef struct packed {
-    logic        valid;    // [106]
-    logic [31:0] prefix;   // [105:74]
-    logic [31:0] mask;     // [73:42]
-    ipv4_addr_t  gateway;  // [41:10]
-    route_act_t  act;      // [9:0]
+    logic       valid;    // [106]
+    ipv4_addr_t prefix;   // [105:74]
+    ipv4_addr_t mask;     // [73:42]
+    ipv4_addr_t gateway;  // [41:10]
+    route_act_t act;      // [9:0]
   } route_t;
 
   // a write enable per field: the CPU writes one register per access (valid

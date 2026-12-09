@@ -92,9 +92,9 @@ module lkup_route_mem
 
   // the match and the action in flops, the gateways in LUTRAM
   typedef struct packed {
-    logic [31:0] prefix;  // [73:42]
-    logic [31:0] mask;    // [41:10]
-    route_act_t  act;     // [9:0]
+    ipv4_addr_t prefix;  // [73:42]
+    ipv4_addr_t mask;    // [41:10]
+    route_act_t act;     // [9:0]
   } match_t;
 
   match_t     routes  [ENTRY_COUNT];
