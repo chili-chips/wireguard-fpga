@@ -286,7 +286,7 @@ WireGuard's handshake timestamps must only grow, also across a reboot, and the b
 
 We use [fpgacapZero](https://github.com/lcapossio/fpgacapZero) (fcapz, Apache-2.0) instead of Vivado's closed-source ChipScope ILA: an embedded logic analyzer in plain Verilog, read out over JTAG (BSCANE2), so it builds with both Vivado and openXC7. The old ILA block (`MARK_DEBUG`, `u_ila_0`) is gone from `top.xdc`.
 
-- **openXC7 check (2026-11-26, Yosys and nextpnr main):** an 8-bit, 1024-sample ELA (`fcapz_ela_xilinx7`) takes one BSCANE2 and one RAMB18E1, routes, meets 100 MHz on its sample clock (134 MHz) and assembles to a bitstream. Not yet tried on the board.
+- **openXC7 check (2026-12-09, fCAPZ `main` at `f7ad9bf`, Yosys and nextpnr main):** an 8-bit, 1024-sample ELA (`fcapz_ela_xilinx7`) takes one BSCANE2, one RAMB18E1, 1453 LUTs and 1302 flip-flops, routes, meets 100 MHz on its sample clock (139 MHz) and assembles to a bitstream. Not yet tried on the board.
 - **Host:** OpenOCD or Vivado's hw_server; captures export to VCD, which opens in WaveCrux.
 - **Use:** instantiate `fcapz_ela_xilinx7` on the signals of interest, with a `create_clock` on its JTAG clock; it is not in `top.sv` by default.
 
