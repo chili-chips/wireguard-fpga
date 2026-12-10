@@ -676,8 +676,11 @@ module edubos5
   always_comb begin : _alu_inputs
     aluin_1 = rs1;
 
-    // aluin_2 mux
-    if (instr_decode.ALUREG | instr_decode.BRNCH) begin
+    // aluin_2 mux: rs2 for ALUREG and BRNCH, imm for ALUIMM and JALR, from 2
+    // opcode bits, not the full decode: the instruction RAM read feeds the
+    // adder (timing). STORE and SYSTEM get rs2 too, LOAD, LUI, AUIPC, JAL and
+    // FENCE imm: none of them uses an ALU result, so no change in behaviour
+    if (instr.opcode[5] & ~instr.opcode[2]) begin
       shamt   = rs2[4:0];
       aluin_2 = rs2;
     end
