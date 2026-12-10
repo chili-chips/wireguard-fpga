@@ -499,12 +499,22 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
 </div>
 
 ### Community Outreach
+**Spotlight:** [IEEE Xplore paper](https://ieeexplore.ieee.org/document/11773138), "High-Throughput ChaCha20-Poly1305 Accelerator for WireGuard VPN Using PipelineC", at the [18th International Conference on Human System Interaction (HSI 2026)](https://hsi2026.welcometohsi.org/), Sarajevo, July 15-17, 2026
+
+<p align="center">
+  <a href="https://ieeexplore.ieee.org/document/11773138"><img alt="IEEE Xplore: High-Throughput ChaCha20-Poly1305 Accelerator for WireGuard VPN Using PipelineC; HSI 2026, Sarajevo, July 15-17; International Burch University, IEEE Industrial Electronics Society, Gdansk University of Technology" width="60%" src="0.doc/conference-papers/hsi-2026.ieee-xplore.png"></a>
+</p>
+
+**Spotlight:** [FPGA Conference Europe 2025, Munich](https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-share-7347534736002605056-S4I2/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU): Simon Southwell on this project's co-simulation ([slides](0.doc/conference-papers/FPGA-Conf-Europe--CoSim.2025-07-03.pdf))
+
+<p align="center">
+  <a href="https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-share-7347534736002605056-S4I2/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU"><img alt="Simon Southwell's LinkedIn post: FPGA Conference Europe 2025, Munich" width="60%" src="0.doc/conference-papers/fpga-conference-europe-2025.southwell.png"></a>
+</p>
+
 - [2026-11-12](https://www.linkedin.com/posts/jkemmerer_excited-that-a-paper-featuring-pipelinec-share-7526696968883093504-4t7m/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
-- [IEEE Xplore paper](https://ieeexplore.ieee.org/document/11773138)
 - [2025-12-11](https://www.linkedin.com/posts/chili-chips_wireguard-fpga-opensource-activity-7404799997201833985-Hh-j?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-10-12, daily.dev](https://daily.dev/posts/chili-chips-ba-wireguard-fpga-full-throttle-wire-speed-hardware-implementation-of-wireguard-vpn-u-wsf6uxyf1) (from Hacker News)
 - [2025-10-12](https://www.linkedin.com/pulse/wireguard-fpga-advanced-co-simulation-verification-case-southwell-z64ce)
-- [2025-06-07](https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-activity-7347534737554505729-pWYJ?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-05-17](https://www.linkedin.com/posts/chili-chips_opensource-wireguard-fpga-activity-7329738780876197888-ljJR?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-01-18](https://www.linkedin.com/feed/update/urn:li:activity:7283512029850533888?commentUrn=urn%3Ali%3Acomment%3A%28activity%3A7283512029850533888%2C7286441731925966848%29&replyUrn=urn%3Ali%3Acomment%3A%28activity%3A7283512029850533888%2C7286511091923202048%29&dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287286441731925966848%2Curn%3Ali%3Aactivity%3A7283512029850533888%29&dashReplyUrn=urn%3Ali%3Afsd_comment%3A%287286511091923202048%2Curn%3Ali%3Aactivity%3A7283512029850533888%29)
 - [2024-10-27](https://www.linkedin.com/posts/simon-southwell-7684482_riscv-iss-embeddedsoftware-activity-7256311551178027008-1nlZ?utm_source=share&utm_medium=member_desktop)
