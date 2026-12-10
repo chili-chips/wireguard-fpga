@@ -511,6 +511,8 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
   <a href="https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-share-7347534736002605056-S4I2/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU"><img alt="Simon Southwell's LinkedIn post: FPGA Conference Europe 2025, Munich" width="60%" src="0.doc/conference-papers/fpga-conference-europe-2025.southwell.png"></a>
 </p>
 
+**Sampler of relevant Postings:**
+
 - [2026-11-12](https://www.linkedin.com/posts/jkemmerer_excited-that-a-paper-featuring-pipelinec-share-7526696968883093504-4t7m/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-12-11](https://www.linkedin.com/posts/chili-chips_wireguard-fpga-opensource-activity-7404799997201833985-Hh-j?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU)
 - [2025-10-12, daily.dev](https://daily.dev/posts/chili-chips-ba-wireguard-fpga-full-throttle-wire-speed-hardware-implementation-of-wireguard-vpn-u-wsf6uxyf1) (from Hacker News)
