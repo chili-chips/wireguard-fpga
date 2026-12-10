@@ -225,11 +225,17 @@ methodology ^XDCH-2 Warning: The same (input|output) delay of 0\.000 ns has been
 # not data, so no I/O flop
 iob ^1\.hw/fpgatech_lib/XILINX/fpga_pll_80M\.sv:[0-9]+: 'rst_n' input: 
 
-# checkrtl (the Yosys plugin), external_lib axis_async_fifo: the FIFO's memory
-# is written in one clock and read in the other, as in every async FIFO. A word
-# is read only when the committed write pointer, which crosses by the
-# wr_ptr_update toggle and its ack, says it is there, long after its write
-checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.m_axis_pipe_reg \[[0-9:]+\]' cdc/logic: register in clock ([^ {]+|\{[^}]+\}) captures memory u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.mem, 
+# checkrtl (the Yosys plugin) rule sdc, external_lib axis_async_fifo: the RX
+# FIFO's false paths (top.xdc, e<N>_rx_clk to sys_pll_out) cover 144 signals
+# with no synchronizer: the read register of the FIFO's memory (134 bits) and
+# the committed write pointer (wr_ptr_commit_sync_reg, 10 bits). Both are
+# qualified crossings, safe without one: a word is read only when the
+# committed write pointer says it is there, long after its write, and that
+# pointer is held still by the wr_ptr_update toggle and its ack while it is
+# taken (its skew is bounded by set_bus_skew in top.xdc). Rule cdc accepts the
+# FIFO; rule sdc counts the same crossings as unsynchronized (uhdm2rtlil#1989).
+# The count is pinned: a new crossing under these false paths shows up
+checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.rx_fifo\.fifo_inst\.wr_ptr_commit_sync_reg \[0\]' sdc/unsynchronized_cut: set_false_path \(1\.hw/constraints/top\.xdc:[0-9]+\) leaves 144 signals from clock e[1-4]_rx_clk into clock u_clk_rst_gen\.u_sys_pll\.sys_pll_out untimed,
 # checkrtl, axis_async_fifo write side: the gray read pointer (full: may a beat
 # be written) and the ack of the last commit (may the next one be sent) are
 # synchronized apart and meet in the commit registers. Each is safe late, and no
@@ -278,4 +284,19 @@ checkrtl ^constraints:0: 'u_dpe\.u_dpe_switch\.u_aead\.shell_o \[(0|147)\]' xctr
 # checkrtl rule sdc (top.xdc as the reference): our STARTUPE2 model clocks its
 # EOS flop on the internal configuration oscillator, which the design leaves
 # unconnected (fpga_startup.sv CFGMCLK)
-checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startupe2\.cfg_clk' sdc/unconstrained: 
+checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startupe2\.cfg_clk' sdc/unconstrained:
+# rule sdc: the false path to the select of each port's BUFGMUX_CTRL (top.xdc;
+# "S can switch anytime without causing a glitch", UG472): it is right even
+# though mii_select_reg is in the mux's I0 clock (gtx_clk), as a late select
+# only delays the switch. checkrtl also takes the cut to end on
+# mii_select_reg, the register that drives S, not on the mux's flops that
+# sample S (uhdm2rtlil#1990)
+checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.mii_select_reg' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 4 registers of 4
+# rule sdc: the false paths between sys_pll_out (80 MHz) and eth_pll_out (125
+# MHz). Both PLLs take clk_p, so Vivado times the two as related clocks, over
+# a 0.5 ns edge pair; the signals between them are synchronized (the link
+# speed into eth_mac_1g_gmii_fifo: speed_sync_reg_1..3), so the cut is needed
+# and right. checkrtl puts the two clocks in one family, timed as synchronous,
+# and then does not count the crossings between them: it says the cut matches
+# nothing (uhdm2rtlil#1988)
+checkrtl ^constraints:0: 'u_clk_rst_gen\.u_(sys_pll\.sys|eth_pll\.eth)_pll_out -> u_clk_rst_gen\.u_(sys_pll\.sys|eth_pll\.eth)_pll_out' sdc/no_path:
