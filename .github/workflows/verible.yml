@@ -13,6 +13,7 @@ on:
 
 env:
   VERIBLE_VERSION: v0.0-4302-gc6b29d62
+  LINT_REQUIRE_TOOLS: 1   # run-lint.sh: a missing tool fails the phase, not skips it
 
 jobs:
   verible:

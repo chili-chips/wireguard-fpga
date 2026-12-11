@@ -24,7 +24,10 @@
 # the firmware image (3.build/check-image-secrets.sh).
 #
 # Needs Verilator, python3, gcc and the RISC-V gcc (as the benches and
-# MakefileVProc.mk do). Run it in a local copy of the repo: the co-simulation
+# MakefileVProc.mk do; CROSS=<prefix> picks it). The co-simulation with the
+# RTL CPU builds the firmware from 2.sw into its own obj/sw_build, so it runs
+# the code as it is, not the committed 3.build/sw_build image (which the
+# secrets check reads). Run it in a local copy of the repo: the co-simulation
 # writes its build into 4.sim.
 #
 # Usage: bash run-sanity.sh
@@ -68,8 +71,8 @@ cosim() {  # name, the line that must appear, make variables
   make -f MakefileVProc.mk run "$@" > "$LOG/$n.log" 2>&1 && ok=1
   grep -a -q "All frames received" "$LOG/$n.log" || ok=0
   [ -z "$want" ] || grep -a -q "$want" "$LOG/$n.log" || ok=0
-  ! grep -a -q -E "(UART_SOP_TEST|CHK_UART_BUS).*FAIL" "$LOG/$n.log" || ok=0
-  r=$(grep -a -E "All frames received|UART_SOP_TEST|UART_BUS_STRESS:|time limit" "$LOG/$n.log" | tail -1)
+  ! grep -a -q -E "(UART_SOP_TEST|CHK_UART_BUS|UDP_TEST).*FAIL" "$LOG/$n.log" || ok=0
+  r=$(grep -a -E "All frames received|UDP_TEST|UART_SOP_TEST|UART_BUS_STRESS:|time limit" "$LOG/$n.log" | tail -1)
   report "$n" $ok $((SECONDS - t0)) "$*" "${r:-no result, see $LOG/$n.log}"
 }
 

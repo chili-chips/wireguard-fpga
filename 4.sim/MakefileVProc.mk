@@ -6,7 +6,7 @@
 # Command line modifiable variables
 # --------------------------------------------
 
-USER_C           =              # user sources for libuser (UDP nodes)
+USER_C           =              # extra user sources for libuser (VUserMain0.cpp: added, see below)
 USRCODEDIR       = $(CURDIR)/usercode
 OPTFLAG          = -g
 TIMINGOPT        = --timing
@@ -21,8 +21,21 @@ WAVESESSION      = wave.GMII.wavecrux
 WAVECRUX        ?= wavecrux
 BUILD            = DEFAULT
 # vproc: VProc is soc_cpu (BUILD=DEFAULT or ISS); rtl: the RTL soc_cpu that
-# 1.hw/top.filelist lists (PicoRV32 or eduBOS5), running 3.build/sw_build
+# 1.hw/top.filelist lists (PicoRV32 or eduBOS5), running the firmware built
+# from 2.sw (below)
 CPU              = vproc
+# CPU=rtl: the firmware is built from source (3.build/MakefileSW) into obj/,
+# so the run tests the code as it is now, and the tracked 3.build/sw_build
+# images stay as they are. SW_MAIN: the folder of its main.cpp (default
+# blank: 2.sw/app; e.g. ../2.sw/tests/store_stress). FW_BIN=<main.bin>: run
+# that image instead, not built. CROSS: the RISC-V toolchain's prefix
+# (default riscv-none-elf-, the xPack gcc CI builds with, if on PATH, else
+# riscv64-unknown-elf-)
+SW_MAIN          =
+FW_BIN           =
+ifndef CROSS
+  CROSS         := $(if $(shell command -v riscv-none-elf-g++ 2>/dev/null),riscv-none-elf-,riscv64-unknown-elf-)
+endif
 # verilator, or janushdl (jhdl, 0.31 or later): it loads the same DPI-C
 # models as a shared library (--sv-lib) and compiles the HDL at each run
 SIM              = verilator
@@ -360,7 +373,9 @@ SIMEXE           = $(WORKDIR)/V$(TB_NAME)
 ifndef SEED
   SEED          := $(shell bash -c 'echo $$((RANDOM + 1))')
 endif
-SIMCMD           = $(SIMEXE) $(if $(filter off,$(SEED)),,+verilator+rand+reset+2 +verilator+seed+$(SEED))
+# also the UDP test's payload pattern (usercode/VUserMainUdp.cpp)
+export SEED
+SIMCMD          = $(SIMEXE) $(if $(filter off,$(SEED)),,+verilator+rand+reset+2 +verilator+seed+$(SEED))
 
 # SIM=janushdl: the models' shared library, and the jhdl command line
 ifeq ("$(SIM)", "janushdl")
@@ -481,10 +496,35 @@ ifeq ("$(SIM)", "janushdl")
 else
   SIMOPTS       += -GIMEM_INIT_FILE='"$(IMEM_HEX)"'
 endif
+# The firmware (SW_MAIN, FW_BIN, CROSS: see the top), built in obj/sw_build
+# when one of its sources, MakefileSW, soc_pkg.sv (the memory sizes), the
+# CSR headers, SW_MAIN or CROSS changes
+FW_BLD          = $(VOBJDIR)/sw_build
+FW_MAIN_DIR     = $(abspath $(if $(strip $(SW_MAIN)),$(SW_MAIN),$(FW_SRC_DIR)))
+FW_IMG          = $(if $(strip $(FW_BIN)),$(abspath $(FW_BIN)),$(FW_BLD)/main.bin)
 all: $(IMEM_HEX)
-$(IMEM_HEX): $(BLD_DIR)/sw_build/main.bin
+$(IMEM_HEX): $(FW_IMG)
 	@mkdir -p $(VOBJDIR)
 	@od -An -v -tx4 -w4 --endian=little $< | tr -d ' ' > $@
+ifeq ("$(strip $(FW_BIN))", "")
+FW_CFG          = $(FW_MAIN_DIR) $(CROSS)
+FW_STAMP        = $(FW_BLD)/.cfg
+$(FW_STAMP): FORCE
+	@mkdir -p $(FW_BLD)
+	@[ "$$(cat $@ 2>/dev/null)" = "$(FW_CFG)" ] || echo "$(FW_CFG)" > $@
+$(FW_BLD)/main.bin: $(FW_STAMP) $(wildcard $(FW_SRC_DIR)/*.[ch] $(FW_SRC_DIR)/*.cpp)  \
+                    $(wildcard $(FW_MAIN_DIR)/*.[ch] $(FW_MAIN_DIR)/*.cpp)            \
+                    $(CURDIR)/../2.sw/boot_crt.s $(CURDIR)/../2.sw/link_map.lds       \
+                    $(BLD_DIR)/MakefileSW $(BLD_DIR)/imem.INIT.py                     \
+                    $(HW_SRC)/ip.infra/soc_pkg.sv $(BLD_DIR)/csr_build/csr_regs.h     \
+                    $(wildcard $(BLD_DIR)/csr_build/generated-files/*.h)
+	@command -v $(CROSS)g++ > /dev/null ||                                        \
+	    { echo "No RISC-V gcc $(CROSS)g++: set CROSS=<prefix>, or FW_BIN=<main.bin>"; exit 1; }
+	@echo "Firmware: $(FW_MAIN_DIR)/main.cpp, $(CROSS)g++, into $(FW_BLD)"
+	@$(MAKE) --no-print-directory -s -j1 -C $(BLD_DIR) -f MakefileSW CROSS=$(CROSS) \
+	    SW_MAIN=$(FW_MAIN_DIR) SW_BLD=$(FW_BLD) sw_all > $(FW_BLD)/build.log 2>&1 \
+	    || { cat $(FW_BLD)/build.log; exit 1; }
+endif
 endif
 # the flash's image (FLASH_INIT), by its absolute path; like the other
 # parameters (USRSIMOPTS), a new one needs make clean
@@ -566,7 +606,7 @@ help:
 	@$(info make -f MakefileVProc.mk clean         clean previous build artefacts)
 	@$(info )
 	@$(info Command line configurable variables:)
-	@$(info $(SPC) $(SPC) USER_C:           list of user source code files (default VUserMain0.cpp))
+	@$(info $(SPC) $(SPC) USER_C:           extra user source files for libuser; BUILD=DEFAULT adds VUserMain0.cpp itself, do not list it (default blank))
 	@$(info $(SPC) $(SPC) USRCODEDIR:       directory containing user source code (default $$(CURDIR)/usercode))
 	@$(info $(SPC) $(SPC) OPTFLAG:          Optimisation flag for VProc code (default -g))
 	@$(info $(SPC) $(SPC) TIMINGOPT:        Verilator timing flags (default --timing))
@@ -578,6 +618,9 @@ help:
 	@$(info $(SPC) $(SPC) WAVECRUX:         WaveCrux program (default wavecrux; a Windows .exe works under WSL))
 	@$(info $(SPC) $(SPC) BUILD:            Select build type from DEFAULT or ISS (default DEFAULT))
 	@$(info $(SPC) $(SPC) CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc))
+	@$(info $(SPC) $(SPC) SW_MAIN:          CPU=rtl: the firmware's main.cpp folder, built into obj/sw_build (default blank: 2.sw/app))
+	@$(info $(SPC) $(SPC) FW_BIN:           CPU=rtl: run this main.bin, not built (default blank: build SW_MAIN))
+	@$(info $(SPC) $(SPC) CROSS:            CPU=rtl: RISC-V toolchain prefix (default riscv-none-elf- if on PATH, else riscv64-unknown-elf-))
 	@$(info $(SPC) $(SPC) SIM:              verilator or janushdl; janushdl has the run target only (default verilator))
 	@$(info $(SPC) $(SPC) XPROP:            SIM=janushdl: merge (an if or case on X takes both ways, listed at the end) or standard (default merge))
 	@$(info $(SPC) $(SPC) JHDL_FLAGS:       SIM=janushdl: more jhdl options (default --strict: code IEEE 1800 forbids is an error))

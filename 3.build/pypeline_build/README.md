@@ -39,9 +39,12 @@ Each diagram below is one level of the design's hierarchy, as the build's
 [`diagram.html`](0.doc/diagram.html) draws it ([Building VHDL and Verilog](#building-vhdl-and-verilog)):
 the forward data between the blocks a function calls, each wire named as the
 code names it. Stream ready signals travel in reverse and are not drawn, nor
-are the key, nonce and AAD sideband inputs; operators and registers form logic
-blocks, and a dashed edge passes through a `Feedback` variable. To refresh one,
-open the page at that view and use **copy as Mermaid**.
+are the key, nonce and AAD ports; `params_func`
+([packet_params.py](src/chacha20poly1305/packet_params.py)) queues them per
+packet (#32). Operators and registers form logic blocks, and a dashed edge
+passes through a `Feedback` variable. To refresh one, open the page at that
+view and use **copy as Mermaid**. The `params_func` nodes were added by hand;
+the copy in `0.doc/diagram.html` predates #32.
 
 ### Top level
 
@@ -85,6 +88,7 @@ flowchart LR
     n4["chacha_func<br>chacha20_encrypt_shared_adapter"]
     n5["mac_func<br>poly1305_mac_paired"]
     n6["prep_func<br>buffered_prep_interface"]
+    n7["params_func<br>packet_params"]
     subgraph inputs[" "]
         n0["axis_in_if<br>input  aead_axis_if_t.fwd_t (290b)"]
     end
@@ -93,7 +97,10 @@ flowchart LR
         n1["axis_out_if<br>output  aead_axis_if_t.fwd_t (290b)"]
     end
     style outputs fill:none,stroke:none
-    n0 -->|"axis_in_if"| n4
+    n0 -->|"axis_in_if"| n7
+    n7 -->|"params.axis_out_if"| n4
+    n7 -->|"params.chacha_params_if"| n4
+    n7 -->|"params.aad_params_if"| n6
     n2 -->|"bcast.axis_out_if[1]"| n3
     n2 -->|"bcast.axis_out_if[0]"| n6
     n3 -->|"append.axis_out_if"| n1
@@ -125,6 +132,7 @@ flowchart LR
     n6["prep_func<br>buffered_prep"]
     n7["stripping_func<br>strip_auth_tag_wide"]
     n8["verify_func<br>wait_to_verify"]
+    n9["params_func<br>packet_params"]
     subgraph inputs[" "]
         n0["axis_in_if<br>input  aead_axis_if_t.fwd_t (290b)"]
     end
@@ -133,7 +141,10 @@ flowchart LR
         n1["axis_out_if<br>output  aead_axis_if_t.fwd_t (290b)"]
     end
     style outputs fill:none,stroke:none
-    n0 -->|"axis_in_if"| n7
+    n0 -->|"axis_in_if"| n9
+    n9 -->|"params.axis_out_if"| n7
+    n9 -->|"params.chacha_params_if"| n3
+    n9 -->|"params.aad_params_if"| n6
     n2 -->|"bcast.axis_out_if[1]"| n3
     n2 -->|"bcast.axis_out_if[0]"| n6
     n3 -->|"chacha.key_if"| n5
@@ -319,7 +330,7 @@ corresponding direct PypelineC `-D` parameter; use named flags in the scripts.
 | `--poly1305-mult` | `POLY1305_MULT_IMPL` | 256 bits only: `inferred_body` (default: inferred feedback product, Karatsuba elsewhere), `inferred` (wide products), `hybrid` (Karatsuba), `hybrid_square` (Karatsuba plus explicit squares). Legacy defaults to `inferred`. The 128-bit MAC always uses its [tiled DSP product](src/poly1305/poly1305_design.md#feedback-stages). |
 | `--poly1305-compute` | `POLY1305_COMPUTE_IMPL` | 256 bits only: `fsm` (default), `mcp`; selects initialization/finalization ([architecture comparison](src/poly1305/poly1305_design.md#auto_fsm-versus-auto_mcp)). MCP automatically shares both resources unless sharing is explicitly selected. |
 | `--poly1305-prologue-cap`, `--poly1305-epilogue-cap` | `POLY1305_PROLOGUE_MAX_LATENCY`, `POLY1305_EPILOGUE_MAX_LATENCY` | 256 bits only: initialization/finalization FSM latency caps; defaults `44` / `45`. The 128-bit profile keeps `64` / `64` in its name without effect. |
-| `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other profiles default to `85` when sharing both resources, otherwise `30`. |
+| `--target-mhz` | `TARGET_MHZ` | Positive integer MHz. Default `80` for 256-bit `inferred_body` and legacy; other 256-bit profiles default to `85` when sharing both resources; every other profile defaults to `30` (`--soc` sets `80`). |
 | `-D CHACHA20_PASSES=N` (`build.py` only) | `CHACHA20_PASSES` | Times a block goes through ChaCha20's rounds: `1` (256 bits: 20 rounds, a block per clock) or `2` (128 bits: 10 rounds, a block per two clocks). Default: by width ([block pipeline](src/chacha20/chacha20_design.md#block-pipeline)). |
 | `--decrypt-stream` (`build.py` only) | `DECRYPT_STREAM` | `0` (default): decrypt releases a packet's plaintext after its tag is checked (`wait_to_verify`). `1`: at once, every beat but the last with `is_verified_out` 0; the last beat waits for the verdict and carries it (`stream_to_verify`), the same FIFO depth. The SoC's streaming decrypt (`1.hw/top_pkg.sv` `TOP_STREAM_DECRYPT`) needs it: `soc/<core>.stream.v.gz`. Output directories end in `-stream`. |
 | `--soc` | `DATA_BITWIDTH`, `TARGET_MHZ` | SoC profile: `--data-bitwidth 128 --target-mhz 80`, the DPE stream width and clock. A different explicit value for either is an error. |
@@ -397,7 +408,10 @@ Use `./build.py --help` and `./measure.py --help` for the full CLI reference.
 
 Both correctness testbenches check against an independent RFC 8439 reference
 using Python's `cryptography` package. They cover packet boundaries and
-partial words; decryption also checks a corrupted tag. A run passes only when
+partial words; decryption also checks a packet with one bit of its tag,
+ciphertext or AAD flipped. Every packet has its own random key, nonce and AAD,
+and decrypt draws its own packets, not encrypt's, so a packet or direction
+mix-up in the shared core fails. A run passes only when
 it exits zero. Random runs print their seed for reproducibility.
 
 | Testbench / mode | Command | Prerequisite / use |
@@ -418,11 +432,11 @@ Testbench parameters (`-D NAME=VALUE`; none change the hardware):
 
 | Parameter | Default | Purpose |
 | --- | --- | --- |
-| `TB_STRESS` | `0` | 20 directed lengths, input gaps, output stalls, and a mid-run tampered tag. |
-| `TB_SEED` | `8439` | Seed of the random lengths and payloads. |
+| `TB_STRESS` | `0` | 20 directed lengths, input gaps, output stalls, and a mid-run tampered packet. |
+| `TB_SEED` | `8439` | Seed of the random lengths, payloads, keys, nonces and AAD; each direction and its parameters draw a stream of their own. |
 | `TB_PACKETS` | `0` | Packets per direction; `0` keeps the mode's count (12, 20 with stress, the plan's with closure). Decrypt adds one tampered packet. |
 | `TB_CLOSURE` | `0` | Replace the random lengths with the coverage-closing plan of [func_coverage_goals.py](src/chacha20poly1305/func_coverage_goals.py). |
-| `TB_PACKET_PARAMS` | `0` | Every packet has its own random key, nonce, AAD and AAD length, on the ports from its first beat to its last. Packets follow back to back and overlap in the core ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32)): a packet that took another's parameters fails its check. |
+| `TB_PACKET_PARAMS` | `0` | Also a random AAD length (0 to 32 bytes) per packet. Without it every packet still has its own random key, nonce and AAD bytes (29), on the ports from its first beat to its last; packets follow back to back and overlap in the core ([#32](https://github.com/chili-chips/wireguard-fpga/issues/32)): a packet that took another's parameters fails its check. |
 | `TB_WATCHDOG_CYCLES` | `2000` | Fail a direction that accepts no beat for this many cycles with packets pending. |
 | `TB_COVERAGE_JSON` | none | Write the run's raw coverage facts and turn the probe taps on; `measure.py --coverage` sets it. |
 
@@ -518,9 +532,9 @@ bin that stays empty, and on a model mismatch. With all three modes, the suite
 view also fails on a hole no mode closes. Only the default 256-bit shared build
 has lists; other profiles, such as `--soc`, are reported without gating.
 
-**What it does not cover.** Every packet carries the same key, nonce and 29-byte
-AAD, and decrypt tampers only `tag[0]`, so the AAD classes and single-pair
-packets stay permanent holes. Outputs are always ready except under `stress`,
+**What it does not cover.** Every packet carries a 29-byte AAD (its own random
+bytes, key and nonce), so the AAD classes and single-pair packets stay
+permanent holes; `TB_PACKET_PARAMS=1` varies the length, but no mode runs it. Outputs are always ready except under `stress`,
 whose patterns are unchanged, and no run restarts after a full drain (a timing
 bin, so it is reported, not waived). The fixed-vector testbenches are not
 simulated here; their lengths are listed in the suite view only.
@@ -673,7 +687,8 @@ Measured 2026-12-07 and 2026-12-08 (One MAC for both directions) on the real
 ChaCha20 in [two passes](src/chacha20/chacha20_design.md#two-passes-128-bits),
 `4.sim/rtl/dpe_switch` in Verilator): 24 back-to-back frames, no throttling,
 output always ready, every output byte-exact. To repeat it: `cd 4.sim/rtl/dpe_switch; make perf
-CASE=dec1420` (`enc`, `dec` or `mix`, then the inner IPv4 bytes).
+CASE=dec1420` (`enc`, `dec`, `mix` and others, see `4.sim/rtl/dpe_switch/Makefile`; then the
+inner IPv4 bytes).
 
 | Case | Clocks/packet, one at a time | Overlapping, one Finish at a time (2026-12-06) | Overlapping, Finishes interleaved (#119) | Encryptor frame buffer, shorter feed | 8-tag queue, shorter decrypt feed | One MAC for both directions | Gb/s @80 MHz | Clock for 4x 1GbE line rate |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -756,8 +771,8 @@ What would change it, biggest first:
    small-packet rate; with overlap it only sets the latency. The MAC's share
    is 29. What binds the rest (measured 2026-12-05):
    - Decrypt, and encrypt above a few blocks: the MAC's key. The key block
-     leaves ChaCha20 23 clocks after the first beat, and `r^7` follows 25
-     clocks later ([Start](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
+     leaves ChaCha20 23 clocks after the first beat, and `r^7` is usable 26
+     clocks after it ([Start](src/poly1305/poly1305_design.md#start-and-finish-on-the-body-pipeline)).
      The ciphertext waits in the authentication FIFO.
    - Encrypt, 20 B: the ciphertext. Its block enters ChaCha20 4 clocks after
      the key block (the beats are packed first), and reaches the MAC 9 clocks
@@ -848,9 +863,10 @@ Issues filed upstream from this design, open and closed.
 | PipelineC | [PipelineC#396](https://github.com/JulianKemmerer/PipelineC/issues/396) ([#37](https://github.com/chili-chips/wireguard-fpga/issues/37)) | Feature: auto-pipeliner aware of DSP48 boundaries. The Poly1305 coefficient product `(c0·r + c1) mod p` infers 36 DSP48E1 but runs them combinationally. | None needed; 80 MHz is met by more stages. | open |
 | PipelineC | [PipelineC#397](https://github.com/JulianKemmerer/PipelineC/issues/397) ([#38](https://github.com/chili-chips/wireguard-fpga/issues/38)) | Feature: faster sweep. The default build takes 1 h 55 min on Vivado 2026.1, 54 min of it in 7 whole-design syntheses of all three MAINs. | Reuse the latency memory and `--syn-cache`, or pass a kept `latency_profile.json` as `--latency-hints`. | open |
 | PipelineC | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | Feature: unique module names per top. The standalone encrypt and decrypt netlists share 419 module names, so Verilator needs `-Wno-MODDUP` and keeps one body of each. | `build.py --enc` and `--dec` pass `--module_prefix enc_` and `dec_`. | fixed in 4e7a7ced (`--module_prefix`), closed; the standalone `soc/` cores rebuilt with it 2026-11-23 for the block benches, which no longer need `-Wno-MODDUP` (65.6 MHz then; the 2026-12-04 ones meet 80 MHz in synthesis, [#59](https://github.com/chili-chips/wireguard-fpga/issues/59)). The SoC uses the shared core, `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` (2026-11-24). |
-| PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | None needed. | fixed in 99e5e018; no workaround left (pin 52ece57c) |
+| PipelineC | [PipelineC#394](https://github.com/JulianKemmerer/PipelineC/issues/394) | Bug: an empty VHDL record from an untyped namedtuple, which Vivado 2026.1 and GHDL reject; it stopped two 256-bit builds ([appendix](#appendix-vivado-20261-profile-comparison)). | None needed. | fixed in 99e5e018 |
+| PipelineC | [PipelineC#395](https://github.com/JulianKemmerer/PipelineC/issues/395) ([#36](https://github.com/chili-chips/wireguard-fpga/issues/36)) | Bug: an enum field's NULL calls `<enum>_to_slv` before its body is elaborated (GHDL `-Welaboration`, generated `c_structs_pkg`). | None needed. | fixed |
 | PipelineC | [PipelineC#398](https://github.com/JulianKemmerer/PipelineC/issues/398) ([#42](https://github.com/chili-chips/wireguard-fpga/issues/42)) | Feature: prove the generated HDL equal to the Python source by formal equivalence (LEQ): an unpipelined reference HDL from the same source, a latency-shifted miter, Yosys or SymbiYosys. | Simulation only; our RTL LEQ, `3.build/hw_build.openXC7/run-leq.sh`, is the example. | open |
-| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed: [`pipelinec.ref`](pipelinec.ref) names 52ece57c. | fixed in 52ece57c; the Python 3.12 workaround removed |
+| PipelineC | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | Bug: fails on Python 3.14 (Ubuntu 26.04's default). A `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`'s `narrow_axis_if_t`) is no longer resolved: annotations are evaluated lazily since 3.14. | None needed: fixed in 52ece57c; [`pipelinec.ref`](pipelinec.ref) (8a7be595) is newer. | fixed in 52ece57c; the Python 3.12 workaround removed |
 | PipelineC | [PipelineC#418](https://github.com/JulianKemmerer/PipelineC/issues/418) ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) | Feature: an option to start registers at random values in native simulation. They start at their initial values and the reset comes in cycle 0, so a missing reset (#109) passes. | The `reset` phase of `run-lint.sh` on the netlists; random start values in `4.sim/rtl`. | open |
 | PipelineC | [PipelineC#419](https://github.com/JulianKemmerer/PipelineC/issues/419) ([#111](https://github.com/chili-chips/wireguard-fpga/issues/111)) | Bug: native simulation stops with "bound to no wire" for a clock with a reset imported by name. | Import the module, not the name. | open |
 

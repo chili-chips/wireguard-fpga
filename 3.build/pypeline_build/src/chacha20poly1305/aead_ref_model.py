@@ -14,7 +14,7 @@ Historical note: this file used to be a from-scratch transcription of the
 hardware's then-buggy Poly1305 limb math (truncating 64x64 limb products, a
 broken mod-(2^130-5) reduction) plus its rounded-up-to-16-bytes ciphertext
 framing, purely so the old test vectors kept matching. Both hardware bugs are
-fixed (see poly1305.py's uint320_mul/uint320_fold/uint320_mod_prime for the
+fixed (see poly1305_math.py's uint320_mul/uint320_fold/uint320_mod_prime for the
 math, and chacha20.py/encrypt_tb.py/decrypt_tb.py for exact-length keep
 handling), so the model is now just the standard AEAD.
 

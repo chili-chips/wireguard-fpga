@@ -7,9 +7,9 @@ SPDX-License-Identifier: BSD-3-Clause
 
 # _VProc_ and _mem_model_ Co-simulation Components
 
-The _VProc_ virtual processor and the _mem_model_ sparse memory mode components form the heart of the co-simulation for the Wireguard FPGA top level simulation test bench. The `soc_cpu.VProc` is based on the virtual processor and the memory used by the running programs has access to the memory model's space. Logic can also access the memeory model's address space with an provide HDl component. This component is also used in the ethernet interface driver block, and the code running on the _udpIpPg_ VIP's _VProc_ also has access to the same memory via the API. Thus, these components are tied together tightly.
+The _VProc_ virtual processor and the _mem_model_ sparse memory model components form the heart of the co-simulation for the Wireguard FPGA top level simulation test bench. The `soc_cpu.VPROC` is based on the virtual processor and the memory used by the running programs has access to the memory model's space. Logic can also access the memory model's address space with a provided HDL component. This component is also used in the ethernet interface driver block, and the code running on the _udpIpPg_ VIP's _VProc_ also has access to the same memory via the API. Thus, these components are tied together tightly.
 
-## _VProc_
+## VProc
 
 The _VProc_ virtual processor is a VIP co-simulation component that allows a natively compiled user program to be “run” on an HDL processor component instantiated in the logic. C/C++ APIs are provided to initiate read and write transactions on the _VProc_ HDL bus, and for the
 advancing simulation time.
@@ -27,7 +27,7 @@ As well as basic read and write transactions methods, there is also a “tick”
 <div align="center"><img width=600 src="https://github.com/user-attachments/assets/a5b03827-e882-42d5-8765-c9cc3128b31a"></div>
 
 
-## _mem_model_
+## mem_model
 
 The Wireguard FPGA test bench makes use of the [mem_model](https://github.com/wyvernSemi/mem_model) co-simulation component. This consists of a sparse memory model , written in C, with co-simulation capabilities via a `mem_model` HDL component with various Avalon style ports for memory mapped, burst and write functions. Code running in _VProc_ can access the C model directly via an API, with an abbreviated version shown below.
 
@@ -43,7 +43,7 @@ This model can also be accessed from the HDL using the `mem_model` HDL component
 
 ## VProc and mem_model integration into WireGuard
 
-This directory contains library code for the *VProc* virtual processor and *mem_model* sparse memory model co-simulation verification IP, suitable for the Verilator logic simulation environment (other simulators are not supported at this time). This directory contains the HDL modules for the two components, with the HDL top level modules being `f_VProc.sv` and `mem_model.sv`, which reference the sub-modules (`f_VProc.v` and `f_mem_model.v`) along with the Verilog header files, with `` `include`` inclusions. Thus only these top level files need to be compiled in Verilator and this directory included in the search path, though this is all taken care of in the `MakefileVProc.mk` make file in the `4.sim/` directory.
+This directory contains library code for the *VProc* virtual processor and *mem_model* sparse memory model co-simulation verification IP, for Verilator and JanusHDL (`SIM=janushdl`). This directory contains the HDL modules for the two components, with the HDL top level modules being `f_VProc.sv` and `mem_model.sv`, which reference the sub-modules (`f_VProc.v` and `f_mem_model.v`) along with the Verilog header files, with `` `include`` inclusions. Thus only these top level files need to be compiled in Verilator and this directory included in the search path, though this is all taken care of in the `MakefileVProc.mk` make file in the `4.sim/` directory.
 
 Versions: VProc 1.13.4, mem_model c7b9c62; `4.sim/tools/vip-upgrade.sh` refreshes them. The DPI software for both the models is pre-compiled into a static library as `lib/libcosimlnx.a` (Linux/WSL only), with the headers in the `include/` directory. The build does not use these two (`4.sim/Makefile` is `MakefileVProc.mk CPU=rtl`): `MakefileVProc.mk` builds its own `libvproc.a` from VProc and mem_model clones of the same versions, and takes the headers from there. To use the  models' APIs, the user code must include either the  `VProcClass.h` header for the *VProc* C++ API, or `VUser.h` for the *VProc* C API, and the `mem.h` header for the memory model C API. Note that the `VUser.h` and `mem.h` inclusions must be wrapped as C linkage if included in code that will be compiled as C++. E.g.:
 
@@ -54,7 +54,7 @@ extern "C" {
 }
 ```
 
-This is only applicable when writing natively compiled simulation test code. When compiling the application code natively for *VProc*, the headers will be included correctly by the co-simulation hardware abstraction layer (HAL).
+This is only applicable when writing natively compiled simulation test code. When compiling the application code natively for *VProc*, the headers are included by `csr_regs.h` under `VPROC`.
 
 
 ## More Information

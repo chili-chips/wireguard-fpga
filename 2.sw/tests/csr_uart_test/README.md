@@ -11,8 +11,9 @@ SPDX-License-Identifier: BSD-3-Clause
 > final co‑simulation launch, which is run inside **`4.sim/`**.
 
 The functional test is simple:
-`bfm_uart.sv` transmits **“Mi smo FPGA raja\r\n”**, the firmware calls
-`uart_recv()`, and we watch the RX FIFO fill and drain. It holds 64 bytes (#102), so this 18-byte message cannot overflow it: `oflow` stays 0.
+`bfm_uart.sv` transmits **“FPGA raja\r\n”**, the firmware calls
+`uart_recv()`, and we watch the RX FIFO fill and drain. It holds 64 bytes (#102), so this 11-byte message cannot overflow it: `oflow` stays 0.
+`uart_test()` expects `Mi smo FPGA raja`, so it reports a mismatch for this stimulus.
 The address map must span **`0x1000_0000 – 0x3FFF_FFFF`** so that **DMEM**
 is visible.
 
@@ -24,7 +25,7 @@ is visible.
 |-------|---------|----------|-------|
 | **1. Generate RTL + CSR headers** | `make -f MakefileCSR clean-all && make -f MakefileCSR` | **`3.build/`** | Produces RTL *.sv* and CSR headers in `csr_build/generated-files/`. |
 | **2. Build firmware** | `make -f MakefileSW` | **`3.build/`** | `MakefileSW` builds the app by default: first comment out `SW_MAIN := $(SW_APP)` in `3.build/MakefileSW` and uncomment `SW_MAIN := $(SW_TESTS)/csr_uart_test`. |
-| **3. Configure simulation** | Edit **`4.sim/vusermain.cfg`** →<br>```text vusermain0 -r -H -R -c -x 0x10000000 -X 0x3FFFFFFF -t ../3.build/sw_build/main.elf ``` | **`4.sim/`** | Full range is mandatory; the old GPIO span cuts off DMEM. |
+| **3. Configure simulation** | Edit **`4.sim/vusermain.cfg`** →<br>```text vusermain0 -V EDUBOS5STG2 -r -H -R -c -x 0x10000000 -X 0x3FFFFFFF -t ../3.build/sw_build/main.elf ``` | **`4.sim/`** | Full range is mandatory; the old GPIO span cuts off DMEM. `-V EDUBOS5STG2`: the eduBOS5 timing model (without it the ISS runs untimed). |
 | **4. Run co‑simulation** | `make -f MakefileVProc.mk clean && make -f MakefileVProc.mk BUILD=ISS run` | **`4.sim/`** | Generates `wave.fst`. |
 | **5. View results** | `make -f MakefileVProc.mk BUILD=ISS gui`, then WaveCrux **File → Open →** `wave.CSR_UART_TEST.wavecrux` | **`4.sim/`** | Inspect RX data and `oflow`. |
 
@@ -32,7 +33,7 @@ is visible.
 
 ## What you should see
 
-* **`from_csr/uart/tx/data`** — bytes sent by BFM: **M i s m o F P G A …**
+* **`from_csr/uart/tx/data`** — bytes sent by BFM: **F P G A r a j a …**
 * **`to_csr/uart/rx/data`** — same bytes as firmware reads
 * **`to_csr/uart/rx/valid`** — pulse per byte
 * **`to_csr/uart/rx/oflow`** — stays 0 here; it would set on a byte into the full FIFO (64 B), cleared by the next read

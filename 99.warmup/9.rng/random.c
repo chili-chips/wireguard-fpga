@@ -44,7 +44,7 @@ void random_32bytes(uint8_t *out)
     memcpy(input, cycles, sizeof(cycles));
     memcpy(input + sizeof(cycles), &sp, sizeof(sp));
 
-    blake2s(out, 32, NULL, 0, input, sizeof(input));
+    hash(out, 32, NULL, 0, input, sizeof(input));   // BLAKE2s-256
 
     memset(cycles, 0, sizeof(cycles));
     memset(input, 0, sizeof(input)); 

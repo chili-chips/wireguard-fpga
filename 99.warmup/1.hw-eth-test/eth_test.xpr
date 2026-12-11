@@ -3,7 +3,7 @@
 <!--                                                         -->
 <!-- Copyright 1986-2019 Xilinx, Inc. All Rights Reserved.   -->
 
-<Project Version="7" Minor="40" Path="/home/extern_disk/meisq/ax7201/ethernet_test/rgmii_ethernet/eth_test.xpr">
+<Project Version="7" Minor="40" Path="eth_test.xpr">
   <DefaultLaunch Dir="$PRUNDIR"/>
   <Configuration>
     <Option Name="Id" Val="1883c23fff634d79b72b5669b48123d3"/>

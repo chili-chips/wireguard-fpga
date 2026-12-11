@@ -13,9 +13,8 @@ Entropy is gathered from the RISC-V cycle counter (`rdcycle`) and execution timi
 and the collected data is mixed using BLAKE2s to produce uniformly distributed output.
 Additional bit manipulation and arithmetic mixing are applied to the raw cycle counter
 values to further decorrelate consecutive samples.  
-While not cryptographically secure on its own, this generator provides sufficient entropy
-for embedded use and as an input source for higher-level cryptographic constructions
-within the Noise protocol used by WireGuard.
+It is not cryptographically secure: not for keys. The firmware uses
+`2.sw/app/random.c` instead (ring-oscillator TRNG and a ChaCha20 DRBG).
 
 ## Provided Functions
 

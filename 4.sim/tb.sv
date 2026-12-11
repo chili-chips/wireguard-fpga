@@ -85,8 +85,8 @@ module tb #(
    // 0 2 stages, 1 3 stages; e.g. USRSIMOPTS="-GCPU_WAIT4REGS=1"
    parameter bit CPU_WAIT4REGS     = top_pkg::TOP_CPU_WAIT4REGS,
    // the RTL CPU's program (top, imem.sv), read at time 0 from this
-   // $readmemh file (MakefileVProc.mk makes it from 3.build/sw_build/main.bin
-   // and passes its absolute path), not compiled in: a new firmware leaves
+   // $readmemh file (MakefileVProc.mk makes it from the main.bin it builds
+   // from 2.sw, and passes its absolute path), not compiled in: a new firmware leaves
    // the Verilator build as it is. Missing: imem.sv stops. Unused with
    // CPU=vproc
    parameter string IMEM_INIT_FILE = "obj/imem.INIT.hex"

@@ -227,6 +227,7 @@ flowchart LR
     subgraph inputs[" "]
         n0["axis_in_if<br>input  aead_axis_if_t.fwd_t (290b)"]
         n1["from_pipeline_if<br>input  axis512_if_t.fwd_t (578b)"]
+        n8["params_if<br>input  chacha20_params_if_t.fwd_t"]
     end
     style inputs fill:none,stroke:none
     subgraph outputs[" "]
@@ -236,6 +237,7 @@ flowchart LR
     end
     style outputs fill:none,stroke:none
     n0 -->|"axis_in_if: stream, stream.valid"| n7
+    n8 -->|"params_if.stream: data.key,<br>data.nonce, valid"| n7
     n1 -->|"from_pipeline_if: stream,<br>stream.data.eod[0],<br>stream.data.frag.data[0..31],<br>stream.valid"| n7
     n5 -->|"block_in_stream: data, valid<br>o.to_pipeline_if.stream.data.axis_in.eod[0]"| n7
     n6 -->|"block_to_out.narrow_out_if"| n3
@@ -247,7 +249,9 @@ flowchart LR
 ```
 
 The logic block holds two independent FSMs, `input_side_state` and
-`output_side_state`, and the `block_count` register:
+`output_side_state`, and the `block_count` register. Key and nonce come per
+packet on `params_if` (#32), taken when the packet's last block is in the
+pipeline. The `params_if` node was added by hand; the view predates #32.
 
 - **Input side** (`axis_in_if` → `to_pipeline_if`). When a packet arrives, the
   input FSM first submits an all-zero block with counter zero: the
@@ -327,6 +331,7 @@ flowchart LR
     subgraph inputs[" "]
         n0["encrypt_pipeline_out_if<br>wire read  axis512_if_t.wire_t (579b)"]
         n2["axis_in_if<br>input  aead_axis_if_t.fwd_t (290b)"]
+        n6["params_if<br>input  chacha20_params_if_t.fwd_t"]
     end
     style inputs fill:none,stroke:none
     subgraph outputs[" "]
@@ -337,6 +342,7 @@ flowchart LR
     style outputs fill:none,stroke:none
     n0 -->|"encrypt_pipeline_out_if.stream"| n5
     n2 -->|"axis_in_if"| n5
+    n6 -->|"params_if"| n5
     n5 -->|"fsm_out.to_pipeline_if.stream"| n1
     n5 -->|"fsm_out.key_if"| n3
     n5 -->|"fsm_out.axis_out_if"| n4

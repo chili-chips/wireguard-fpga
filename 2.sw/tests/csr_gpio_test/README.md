@@ -29,7 +29,7 @@ For this block only a small CSR window is needed, so we map
 |-------|---------|----------|-------|
 | **1. Generate RTL + CSR headers** | `make -f MakefileCSR clean-all && make -f MakefileCSR` | **`3.build/`** | Produces RTL *.sv* + CSR headers in `csr_build/generated-files/`. |
 | **2. Build firmware** | `make -f MakefileSW` | **`3.build/`** | `MakefileSW` builds the app by default: first comment out `SW_MAIN := $(SW_APP)` in `3.build/MakefileSW` and uncomment `SW_MAIN := $(SW_TESTS)/csr_gpio_test`. |
-| **3. Configure simulation** | Edit **`4.sim/vusermain.cfg`** →<br>```text vusermain0 -r -H -R -c -x 0x20000000 -X 0x2000FFFF -t ../3.build/sw_build/main.elf ``` | **`4.sim/`** | Narrow window covers only GPIO registers and cuts sim compile time. |
+| **3. Configure simulation** | Edit **`4.sim/vusermain.cfg`** →<br>```text vusermain0 -V EDUBOS5STG2 -r -H -R -c -x 0x20000000 -X 0x2000FFFF -t ../3.build/sw_build/main.elf ``` | **`4.sim/`** | Narrow window covers only GPIO registers and cuts sim compile time. `-V EDUBOS5STG2`: the eduBOS5 timing model (without it the ISS runs untimed). |
 | **4. Run co‑simulation** | `make -f MakefileVProc.mk clean && make -f MakefileVProc.mk BUILD=ISS run` | **`4.sim/`** | Generates `wave.fst`. |
 | **5. View results** | `make -f MakefileVProc.mk BUILD=ISS gui`, then WaveCrux **File → Open →** `wave.CSR_GPIO_TEST.wavecrux` |  **`4.sim/`** | Inspect LED/KEY hand‑shakes. |
 

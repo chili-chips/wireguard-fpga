@@ -247,19 +247,27 @@ is done.
   `tb_common_sim.check_packet_result`. Share one copy.
 - **`tag_words = 2`** in `aead_types.py` holds only for 128- and 256-bit
   beats. Add an assert against `DATA_BITWIDTHS` so a new width fails loudly.
+- **Random benches: own traffic per direction** (2026-12-11, Chili.CHIPS, #122):
+  decrypt sent exactly encrypt's packets, all with one key and nonce, so a
+  direction or packet mix-up in the shared core passed. Now decrypt draws its
+  own stream (`direction_rng`), every packet has its own random key, nonce
+  and AAD bytes (`TB_PACKET_PARAMS=1` adds a random AAD length), the tamper
+  flips a random tag, ciphertext or AAD bit, and coverage bins each packet's
+  `aad_len`. Decrypt's default and stress waivers follow its new lengths.
+  Still open: the `--soc --shared` profile is not gated, and no mode runs
+  `TB_PACKET_PARAMS`.
 
 ### SoC integration
 
-Where it stands (2026-11-23). Chili.CHIPS works on the SoC side, on `main`
+Where it stands (2026-12-08). Chili.CHIPS works on the SoC side, on `main`
 too: pull before you edit `1.hw/` or `4.sim/`.
 
 - **Swapped in** ([#48](https://github.com/chili-chips/wireguard-fpga/issues/48), `98cc510`,
   2026-11-17): `1.hw/ip.dpe/dpe_wg_encryptor.sv` and `dpe_wg_decryptor.sv`
   now take this core: standalone `--enc --soc` and `--dec --soc` builds,
   Verilog gzip'd in `soc/*.v.gz` (`4.sim/rtl/sim.mk` unpacks it; lint and LEQ
-  read it as is). The first ones (PipelineC `97097a87`, Vivado 2026.1) left
-  their `latency_profile.json` in `latency_hints/`; the tracked netlists are
-  the 2026-11-23 rebuild with module prefixes (below). With them our benches pass byte
+  read it as is). The tracked netlists are the latest rebuild with module
+  prefixes (below). With them our benches pass byte
   for byte, RFC 8439 tags included. The ports keep the old core's names, so
   the swap was an instance change. Keep the port names and their meaning
   stable; tell us (issue or note here) before changing them.
@@ -287,7 +295,7 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   `TB_PACKET_PARAMS=1`, a different key, nonce, AAD and length per packet,
   packets back to back and overlapping, both directions (128 and 256 bits;
   the old core fails it from the first packet). The DPE wrappers keep up to 4
-  packets in the core: 1420 B 101 clocks a packet either way (was 170 and
+  packets in the core (8 since #119): 1420 B 101 clocks a packet either way (was 170 and
   269), 20 B 26 (was 75 and 74);
   [Throughput in the SoC](README.md#throughput-in-the-soc).
 - **Done: a shorter fixed tag latency** (#40, lever 3). 108 clocks after the
@@ -306,7 +314,7 @@ too: pull before you edit `1.hw/` or `4.sim/`.
 - **Failed authentication: handled.** The decryptor drops a packet whose
   plaintext comes with `is_verified_out` low; the loopback bench flips one
   ciphertext bit and checks the packet is dropped.
-- **Benches that will check this core:** `4.sim/rtl/dpe_wg_encryptor` (12
+- **Benches that check this core:** `4.sim/rtl/dpe_wg_encryptor` (12
   frames, 30 to 2032 IPv4 bytes, stalls on both sides) and
   `4.sim/rtl/dpe_wg_decryptor` (encryptor to decryptor loopback).
   `4.sim/rtl/wg_check.py` rebuilds every frame in Python, tag included
@@ -483,13 +491,11 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   waiver, no patch, and `pypelinec` runs on Python 3.14 as on CI's 3.12. The
   2026-11 SoC builds above used `97097a87` and `4e7a7ced`.
 - **Fast rebuild, proposed for `build.py`** (256 bits; the `--soc` builds take 7 to
-  8 min since 2026-12-04): with a warm synthesis cache and
-  the tracked `latency_hints/` profile, `pypelinec ... --syn_cache <shared
-  store> --latency_hints <profile>.json --no_sweep` rebuilt the `--enc --soc`
-  Verilog in 14 min with no Vivado run, byte-identical to the 2.5 h build
-  (2026-11-17, on `99e5e018`). Proposal: a `build.py --no-sweep` option, and
-  a default `--syn-cache` shared across output directories (today each
-  build's cache sits inside its own copy). Valid while the source is
+  8 min since 2026-12-04): a `build.py --no-sweep` option. With a warm
+  synthesis cache and a kept latency profile, `pypelinec ... --syn_cache
+  <shared store> --latency_hints <profile>.json --no_sweep` rebuilt the
+  `--enc --soc` Verilog in 14 min with no Vivado run, byte-identical to the
+  2.5 h build (2026-11-17, on `99e5e018`). Valid while the source is
   unchanged; a design change needs one full build to re-verify 80 MHz and
   refresh the hints. The prefix renames every module, so on `4e7a7ced` the
   old cache gave 0 hits and a `--no_sweep` build took 90 min and planned about
@@ -509,8 +515,8 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   blocks (13.4k LUT) that is about 180k LUT, 134% of the xc7a200t. The
   shared 128-bit core (63.6k LUT / 56k FF) gives about 70%: the SoC will use
   one shared core for both directions.
-- **Routed timing:** the published 81.32 MHz is synthesis only (1.6% margin).
-  Check timing after place and route, in the SoC.
+- **Routed timing:** the published 256-bit default (81.32 MHz, 1.6% margin) is
+  synthesis only; the SoC profile is routed (above).
 - **Reproducibility:** published results name the PipelineC commit they used,
   which must be `pipelinec.ref` or newer. A newer PipelineC should still build
   and pass, though its timing and area can differ.

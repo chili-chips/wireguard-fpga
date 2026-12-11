@@ -14,7 +14,7 @@ This test program is designed to verify the basic functionality of the CSR HAL f
 
 - **Tested successfully** using both:
   - **ISS model of the CPU**
-  - **RTL model using PicoRV32**
+  - **RTL model using PicoRV32** (before eduBOS5 became the default; not re-run)
 - Functionality:
   - Turns on `LED2`
   - Mirrors `KEY1` to `LED1`

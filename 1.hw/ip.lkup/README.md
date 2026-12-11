@@ -46,10 +46,10 @@ The lookup table contains ENTRY_COUNT entries (default: `RT_ENTRIES` in `lkup_pk
 - Valid: 1 bit (in the `dst` register, bit 8; clear after reset)
 - Prefix: 32 bits
 - Mask: 32 bits
-- Its action, a `route_act_t`: peer ID (8 bits), encrypt (1 bit: through the tunnel to that peer), destination port (3 bits)
+- Its action, a `route_act_t`: peer ID (6 bits), encrypt (1 bit: through the tunnel to that peer), destination port (3 bits)
 - Gateway: 32 bits, the next hop (0: directly connected). It takes no part in the match, so it is a LUTRAM read at the entry the match picks (at the registered index: `rsp_gateway`), not flops behind a 64-way multiplexer. Whether it is set (not 0) is a flop per entry, written with it, so the next-hop select needs no 32-bit compare after the LUTRAM read. The neighbor step costs `lkup_egress` about 0.7k LUTs and 0.2k flops (Yosys `synth_xilinx`); with the gateways in flops it was 2.8k LUTs and 2.2k flops
 
 The neighbor table: 64 entries of IPv4 address (32 bits) and MAC (48 bits) in LUTRAM, 32 sets of 2 ways (`g_way`: one 32-entry RAM per way, `lkup_pkg::NB_WAYS`, `NB_SETS`), and a valid and a pending bit each in flops (clear after reset; the valid word, bits 0 and 1). Yosys maps the ways to 40 `RAM32M` (160 LUTs, as the 80 `RAM64X1D` of the direct-mapped table before [#94](https://github.com/chili-chips/wireguard-fpga/issues/94)).
 
 Previously explained concepts are depicted in the image:
-<img width="1193" height="203" alt="image" src="https://github.com/user-attachments/assets/f559e3b9-e642-424d-a66c-2d44e0d010b7" />
+<img width="100%" alt="Route lookup: IP destination address matched against prefix and mask entries; the matching entry's index reads peer_idx and dst" src="https://github.com/user-attachments/assets/f559e3b9-e642-424d-a66c-2d44e0d010b7" />

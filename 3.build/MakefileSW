@@ -15,6 +15,9 @@ SW_MAIN := $(SW_APP)
 #SW_MAIN := $(SW_TESTS)/csr_test
 
 CSR_BLD := $(BLD_DIR)/csr_build/generated-files
+# the output folder; SW_BLD=<folder> (absolute, it must exist) builds there and
+# leaves the tracked images below alone (4.sim's co-simulation does, and a
+# test firmware such as SW_MAIN=$(SW_TESTS)/store_stress should)
 SW_BLD  := $(BLD_DIR)/sw_build
 
 #=============================================================
@@ -138,7 +141,7 @@ sw_out: sw_elf
 	@# no local paths in the tracked outputs: the build folder and the
 	@# toolchain's install prefix (libgcc) come out of the map file
 	sed -i -E -e 's#$(SW_BLD)/##g' -e 's#[^ ()]*/lib/gcc/#<gcc>/lib/gcc/#g' $(SW_BLD)/main.map
-	python3 imem.INIT.py
+	python3 imem.INIT.py $(SW_BLD)
 
 #------------------------
 .PHONY: program

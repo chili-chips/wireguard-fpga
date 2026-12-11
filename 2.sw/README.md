@@ -28,7 +28,7 @@ The firmware now runs WireGuard's handshake end to end, and talks to Linux WireG
 
 | Area | What is new | Tested |
 |---|---|---|
-| [Sessions](#sessions-from-a-handshake-to-the-data-plane) ([#28](https://github.com/chili-chips/wireguard-fpga/issues/28)) | `wg_session.c`: handshake over UDP, replay check, keys written to the cryptokey table under pause/drain, the [session pool](#session-pool) ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)), CLI `wg ...` | 214 checks; Linux kernel interop, also a rekey |
+| [Sessions](#sessions-from-a-handshake-to-the-data-plane) ([#28](https://github.com/chili-chips/wireguard-fpga/issues/28)) | `wg_session.c`: handshake over UDP, replay check, keys written to the cryptokey table under pause/drain, the [session pool](#session-pool) ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)), CLI `wg ...` | 242 checks; Linux kernel interop, also a rekey |
 | [Cookies](#cookies) ([#29](https://github.com/chili-chips/wireguard-fpga/issues/29)) | `cookie.c`, `xchacha20poly1305.c`: mac2 and cookie replies (message 3) | 271 checks; kernel interop under load |
 | [Timestamps](#timestamps-across-a-reboot) ([#30](https://github.com/chili-chips/wireguard-fpga/issues/30)) | `rtc.c`, `flash.c`: RTC plus a high-water mark in SPI flash; CLI `clock`, `flash id` | host tests: `tests/rtc` 109 checks, `tests/flash` 25; RTL bench with a flash model |
 | [Random numbers](#random-number-generator-lib) ([#2](https://github.com/chili-chips/wireguard-fpga/issues/2)) | `random.c`: BLAKE2s seed from `csr.trng`, ChaCha20 DRBG; refuses on a failed health test | Python reference; RTL bench of the TRNG |
@@ -40,7 +40,7 @@ Still open:
 - the TRNG's entropy, measured on hardware
 - firmware state bugs ([#85](https://github.com/chili-chips/wireguard-fpga/issues/85)-[#89](https://github.com/chili-chips/wireguard-fpga/issues/89))
 
-Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 84,656 of 96 KiB (86%), DMEM 41,940 of 48 KiB with the 4 KiB stack (85%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
+Image: `-march=rv32im`, the unwind tables (`.eh_frame`) dropped in `link_map.lds`. IMEM 89,712 of 96 KiB (91%), DMEM 41,976 of 48 KiB with the 4 KiB stack (85%); see [Memory](#memory). The CLI shows and edits the network configuration and the routing and cryptokey tables from one field list each (`main.cpp`: `show_fields`, `edit_fields`).
 
 ## curve25519 (x25519) lib
 This component provides a minimal Curve25519 (X25519) implementation used for
@@ -71,7 +71,7 @@ It replaced TweetNaCl's X25519, which is written to be short, not fast: 81.3 M c
   Computes the shared secret using scalar multiplication with a peer’s public key.
 
 ### Testing and Validation
-- The implementation was [**successfully tested**](https://github.com/chili-chips/wireguard-fpga/tree/main/99.warmup/7.curve25519) using known-good key pairs and
+- The TweetNaCl version, before ref10, was [**tested**](https://github.com/chili-chips/wireguard-fpga/tree/main/99.warmup/7.curve25519) with known-good key pairs and
   shared secret comparisons.
 - `x25519.c` passes the RFC 7748 vectors (5.2, including the 1000-iteration one, and 6.1), and matches TweetNaCl on 20,000 random and 500 edge-case inputs (u = 0, 1, p-1, p, p+1, 2^255-1, an order-8 point), on the host, under UBSan and ASan.
 
@@ -174,11 +174,11 @@ It implements millisecond and microsecond delays without relying on interrupts o
   Millisecond delay implemented as a wrapper around the microsecond delay.
 
 ### Implementation Notes
-- Reads the `csr.cycle` counter, not `rdcycle` (eduBOS5 has no CSR instructions).
+- Reads the `csr.cycle` counter, not `rdcycle` (eduBOS5 halts on SYSTEM instructions, so no `rdcycle`).
 - Delay accuracy depends on the configured CPU clock frequency.
 - Designed for bare-metal environments without an operating system.
 - Blocking implementation (busy-wait).
-- [**Successfully tested on the hardware.**](https://github.com/chili-chips/wireguard-fpga/tree/main/99.warmup/10.timer)
+- [**Tested on the hardware**](https://github.com/chili-chips/wireguard-fpga/tree/main/99.warmup/10.timer) (the `rdcycle` version, on PicoRV32).
 
 ## Timestamps across a reboot
 A handshake initiation carries a TAI64N timestamp. The responder drops one that is not newer than the last it took from us. So our timestamps must only grow, also across a reboot, and the board has no battery-backed clock ([#30](https://github.com/chili-chips/wireguard-fpga/issues/30)).
@@ -284,6 +284,8 @@ CLI:
 | `save`, `show config`, `erase config` | the configuration in the flash ([Configuration in flash](#configuration-in-flash)) |
 | `wg show` | our public key (saved or not), the peers (current, next and old entry, session age, last handshake, send and receive, the timer state), the pool (free of 63, switches, retired, in place), the handshake slots (free of 8, initiations deferred), the handshake, timer (keepalives sent and received), cookie, load and drop counters |
 | `wg load [on\|off\|auto]` | under load (mac2 required): forced on or off, or detected from the rate (auto, the default); no argument: show it |
+| `version` | the hardware version and build options |
+| `debug` | toggles a console line for each frame the CPU sends or receives (protocol and length) |
 
 **Testing.** [`tests/wg_session`](tests/wg_session), on the host:
 - `make test` drives a peer with `noise.c` against `wg_session.c`: answers, replays and older timestamps, unknown peers, a busy data plane, our initiation, a replayed or misdirected message 2, cookie replies both ways (under load, mac2 from the right and the wrong port), and the table entry written (keys, indices, addresses), the clock only set forward (`rtc_host.c` stands in for `rtc.c`), load detection (on above the rate, off 1 s after, `wg load off|on`), the X25519 calls (counted with `--wrap`: one for an unknown key), and the timers on a fake clock (`rtc_host_advance_ms`) and fake counters: nothing when idle, a keepalive after 10 s of receive-only (its counter from `send_cnt`, `send_cnt` + 1, the peer opens it), a rekey when sending at 120 s, retransmits at 5 s + jitter, the keys rejected at 180 s, giving up at 90 s, a cookie reply then a retransmit with mac2, no rekey as responder, the persistent keepalive, a clock jump of months (a busy boot's retry) that no timer sees, timers that never read the clock (they run before its flash work is done), a clock set that does not end a load. The [session pool](#session-pool) on fake routes: the responder's first session sends nothing before confirmation; a responder rekey keeps sending on the old entry until the first data on the new one; an initiator rekey switches on message 2 and sends a keepalive; the old entry decrypts until retired, a late packet keeps it; a full pool goes in place and counts it; 63 peers, all with sessions. The handshake slots: 8 initiations in flight, a 9th deferred until a slot frees at its retransmit, an initiation to us answered with all busy, every slot freed (and wiped) on message 2, an initiation from the peer, removal and giving up. Keepalives to us ([below](#keepalives)): one confirms a pending responder session, its counter goes into the window (in order and late), a replay, a bad tag, an unknown index, an entry without a session, `REJECT_AFTER_MESSAGES` and a busy data plane are dropped and counted; a replayed keepalive pauses once (the copy none), one older than the window none, one the decryptor took first is dropped under the pause, a 4-byte type-4 message is dropped; it arms no keepalive of ours, but data in the same poll does; a peer that answers only with keepalives gets no new handshake at 15 s (one once they stop); on our initiation the responder's keepalive on the old keys makes us confirm again, one on the new keys stops that; a removed peer's keepalives find no session. The static-static DH on first use (none at `wg key`, `wg peer add`, `wg_peer_add_at`; one at the first handshake), `wg_peer_add_at` and `wg_set_identity` (no X25519; a handshake to it works). A data plane that does not drain: the old entry, the current one and a next one never switched to still lose their keys at their `REJECT_AFTER_TIME`, once each, no retries; `wg peer remove` goes through. `wg key`: the current, old and pending sessions cleared, a handshake slot wiped, a late message 2 dropped (no slot), then message 1 under the new key; the same key again changes nothing. The message limits on hand-set counters: `send_cnt` at `REKEY_AFTER_MESSAGES` rekeys (also as responder), `send_cnt` or `recv_cnt` at `REJECT_AFTER_MESSAGES` rejects, one under them does not. 242 checks.
@@ -347,7 +349,7 @@ make test       # noise.c against noise_ref.py, byte for byte
 make interop    # noise.c against the Linux kernel's WireGuard
 ```
 
-**`make test`** builds both messages and the transport keys from fixed keys, and compares them byte for byte with [`noise_ref.py`](tests/noise/noise_ref.py). That is a second implementation, written separately from the paper on Python's `hashlib` and pyca/cryptography [[SW3]](#sw-references). It also flips each bit position of both messages, and tries a wrong preshared key and a wrong responder: all are refused. With a valid mac1 it tries a bad AEAD, all-zero (low-order) keys, a replayed response and calls out of order: all are refused, and a rejected initiation leaves the handshake state and its outputs untouched. It prints `PASS <n> checks`.
+**`make test`** builds both messages and the transport keys from fixed keys, and compares them byte for byte with [`noise_ref.py`](tests/noise/noise_ref.py). That is a second implementation, written separately from the paper on Python's `hashlib` and pyca/cryptography [[SW3]](#sw-references). It also flips each bit position of both messages, and tries a wrong preshared key and a wrong responder: all are refused. With a valid mac1 it tries a bad AEAD, all-zero (low-order) keys, a replayed response and calls out of order: all are refused, and a rejected initiation leaves the handshake state and its outputs untouched. It prints `PASS <n> checks, <m> failed`.
 
 **`make interop`** checks the handshake against the Linux kernel's WireGuard [[SW2]](#sw-references). A shared misreading of the spec would pass `make test`, but not this. It needs `wireguard-tools` and the `wireguard` module loaded, once:
 
@@ -392,12 +394,12 @@ The CPU runs from block RAM: IMEM (code and constants, the initial `.data`) and 
 
 | | Size | RAMB36 | Used (2026-12) |
 |---|---|---|---|
-| IMEM | 96 KiB | 24 | 84,728 B (86%) |
-| DMEM | 48 KiB | 12 | 41,940 B with the stack (85%) |
+| IMEM | 96 KiB | 24 | 89,712 B (91%) |
+| DMEM | 48 KiB | 12 | 41,976 B with the stack (85%) |
 
 The two were 64 KiB each until the code outgrew its half (#82 took it to 94%), then 72 and 56 KiB, then 80 and 48 KiB, then 96 and 48 KiB for #4 (the configuration in flash, about 10 KB of code with its CLI): 144 KiB, 36 RAMB36. Code is the tighter one.
 
-The deepest call path takes 2,736 B of the 4 KiB stack (each function's frame along its calls, from the disassembly): a `config cryptokeys` prompt waiting in `ask()` while `main_work` answers a handshake (X25519). Before `ask()` ran the main loop's work ([Console](#console)): 2,144 B. `save` takes about 0.9 KB (its 256-byte page buffer included), `show config` 0.7 KB. Measured on the RTL CPU in the co-simulation (the lowest `sp`, 2026-12): 1,088 B in the reboot test (the boots, `config cryptokeys`, `config routes`, `config network`, `save`, `erase config`), 1,008 B with the full saved configuration (its boot, `wg show` of 63 peers); the handshake paths above do not run there (no X25519 on the RTL CPU). DMEM has 7,244 B free beside the 4 KiB stack.
+The deepest call path takes 2,736 B of the 4 KiB stack (each function's frame along its calls, from the disassembly): a `config cryptokeys` prompt waiting in `ask()` while `main_work` answers a handshake (X25519). Before `ask()` ran the main loop's work ([Console](#console)): 2,144 B. `save` takes about 0.9 KB (its 256-byte page buffer included), `show config` 0.7 KB. Measured on the RTL CPU in the co-simulation (the lowest `sp`, 2026-12): 1,088 B in the reboot test (the boots, `config cryptokeys`, `config routes`, `config network`, `save`, `erase config`), 1,008 B with the full saved configuration (its boot, `wg show` of 63 peers); the handshake paths above do not run there (no X25519 on the RTL CPU). DMEM has 7,176 B free beside the 4 KiB stack.
 
 **CI** ([`firmware.yml`](../.github/workflows/firmware.yml)): builds the firmware as shipped (xPack `riscv-none-elf-gcc` 15.2.0-1, `-Os`) and fails if `main.bin` or `imem.INIT.vh` differ from the committed ones (the build is reproducible, so a difference means a stale image); runs `check-image-secrets.sh`; builds at `-O1` and `-O2` too (`MakefileSW OPT=-O2 IMEM_BYTES=1048576 SW_BLD=<scratch> sw_elf`: 102 KB, 117 KB, sizes only); runs the host tests in `tests/*` without sanitizers (`make test SANITIZE=`) and with ASan + UBSan, every finding fatal.
 
@@ -489,7 +491,7 @@ If we assume that each step takes 1-2 instructions (1.5 on average) and that eac
 ## Updating DPE registers and tables
 During the initial WireGuard handshake and subsequent periodic key rotations,  the control plane must update the cryptokey routing table implemented in register memory within the CSR. Since the CSR manages the operation of the DPE, such changes must be made atomically to prevent unpredictable behavior in the DPE. One way to achieve this is by using [Write-Buffered Registers](https://peakrdl-regblock.readthedocs.io/en/latest/udps/write_buffering.html) (WBR). However, implementing 1 bit of WBR  memory requires three flip-flops: one to store the current value, one to hold the future value, and one for the write-enable signal. Therefore, we consider an alternative mechanism for atomic CSR updates based on flow control between the CPU and the DPE. Suppose the CPU needs to update the contents of a routing table implemented using many registers. Before starting the update, the CPU must pause packet processing within the DPE. However, such a pause cannot be implemented using the inherent stall mechanism supported by the AXI protocol (by deactivating the TREADY signal at the end of the pipeline), as a packet that has already entered the DPE must be processed according to the rules in effect at the time of its entry. We introduce a graceful flow control mechanism coordinated through a dedicated Flow Control Register (FCR) to address this.
 
-![ExampleToplogy](../0.doc/Wireguard/wireguard-fpga-muxed-CSR-Flow-Control.webp)
+![CSR flow control](../0.doc/Wireguard/wireguard-fpga-muxed-CSR-Flow-Control.webp)
 
 The atomic CSR update mechanism works as follows:
 1. When the CPU needs to update the routing table, it asserts the PAUSE signal by writing to the FCR register (i.e. `csr.dpe.fcr.pause = 1`).
@@ -501,7 +503,7 @@ The atomic CSR update mechanism works as follows:
 7. The multiplexer returns to its default operation mode and begins accepting packets from the next queue in a round-robin fashion.
 8. As packets start arriving, all components within the DPE gradually transition back to their active states.
 
-![ExampleToplogy](../0.doc/Wireguard/wireguard-fpga-muxed-CSR-Flow-Control-Animated.gif)
+![CSR flow control (animated)](../0.doc/Wireguard/wireguard-fpga-muxed-CSR-Flow-Control-Animated.gif)
 
 # SW references
 - **[SW1]** J. A. Donenfeld, [WireGuard: Next Generation Kernel Network Tunnel](https://www.wireguard.com/papers/wireguard.pdf), section 5.4 (the handshake); [Protocol & Cryptography](https://www.wireguard.com/protocol/); T. Perrin, [The Noise Protocol Framework](https://noiseprotocol.org/noise.html) (rev. 34)

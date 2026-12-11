@@ -5,7 +5,9 @@
 """Native decrypt driver for correctness and performance simulation.
 
 Send reference ciphertext and tags; check the returned plaintext and verdict.
-Tampered tags must still return plaintext with a false verdict. Shared AXI
+Decrypt draws its own packets, not encrypt's, so a direction mix-up fails.
+Tampered packets (one bit of the tag, ciphertext or AAD flipped) must still
+return plaintext with a false verdict. Shared AXI
 helpers check transfers and stalled-beat stability; final assertions reject
 mismatches and incomplete runs. tb_common_sim.py selects packet lengths and
 stress patterns; PERF selects valid packets in perf_tb_common.py's phases.
@@ -52,7 +54,7 @@ dec_state = {
 }
 
 _scoreboard = Scoreboard()
-_params = common.PacketParams()
+_params = common.PacketParams("decrypt")
 # Per-packet coverage facts; chacha20poly1305_tb.py writes them out.
 packet_log = common.PacketLog("decrypt")
 _src = common.ConvergedAxisSource(aead_axis_if_t, AEAD_BEAT_BYTES)
@@ -72,22 +74,38 @@ def _generate_packet(rng: random.Random, packet_idx: int) -> dict:
     else:
         length = rng.randint(common.PACKET_LEN_MIN, common.PACKET_LEN_MAX)
 
-    _params.next_packet(rng)
+    _params.next_packet()
     plaintext, ciphertext, tag = common.generate_packet(rng, length, _params)
 
-    # Always end with a bad tag. Stress also rejects a middle packet to check
+    # Always end with a bad packet. Stress also rejects a middle packet to check
     # tag/verdict alignment when valid packets follow it.
     tamper = packet_idx >= common.NUM_RANDOM_PACKETS or (
         common.STRESS and packet_idx == common.NUM_RANDOM_PACKETS // 2
     )
+    note = ""
     if tamper:
-        tag = bytes([tag[0] ^ 1]) + tag[1:]
+        # Flip one random bit of the tag, the ciphertext or the AAD on the ports.
+        # A ciphertext bit flips the same plaintext bit: the core still returns it.
+        where = rng.choice(("tag", "ciphertext", "aad")[: 3 if _params.aad_len else 2])
+        bit = 1 << rng.randrange(8)
+        if where == "tag":
+            i = rng.randrange(len(tag))
+            tag = tag[:i] + bytes([tag[i] ^ bit]) + tag[i + 1:]
+        elif where == "ciphertext":
+            i = rng.randrange(length)
+            ciphertext = ciphertext[:i] + bytes([ciphertext[i] ^ bit]) + ciphertext[i + 1:]
+            plaintext = plaintext[:i] + bytes([plaintext[i] ^ bit]) + plaintext[i + 1:]
+        else:
+            i = rng.randrange(_params.aad_len)
+            _params.aad = _params.aad[:i] + [_params.aad[i] ^ bit] + _params.aad[i + 1:]
+        note = f" [tampered {where} byte {i}, expect reject]"
 
     return {
         "plaintext": plaintext,
         "ciphertext": ciphertext,
         "tag": tag,
         "expected_verified": int(not tamper),
+        "note": note,
     }
 
 
@@ -100,11 +118,14 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
     if dec_state["in_packet_idx"] < NUM_TOTAL_PACKETS and _src.idle():
         idx = dec_state["in_packet_idx"]
         pkt = _generate_packet(dec_state["rng"], idx)
-        dec_state["gen_log"].append((len(pkt["plaintext"]), pkt["expected_verified"]))
+        dec_state["gen_log"].append(
+            (len(pkt["plaintext"]), pkt["expected_verified"], pkt["note"])
+        )
         _scoreboard.expect(
             pkt["plaintext"],
             idx=idx,
             length=len(pkt["plaintext"]),
+            aad_len=_params.aad_len,
             expected_verified=pkt["expected_verified"],
         )
         # The tag follows ciphertext without padding; the source derives keep.
@@ -126,13 +147,12 @@ def start():
         sim_print(f"Decrypt: phases = {[p['name'] for p in perf.PHASES]}")
         sim_print(f"Decrypt: seed = {perf.SEED}, json = {perf.JSON_PATH or '(none)'}")
         return
-    dec_state["rng"] = random.Random(common.SEED)
+    dec_state["rng"] = common.direction_rng("decrypt")
     sim_print(
         "=== ChaCha20-Poly1305 Decryption Test (non-synthesizable, on-the-fly random vectors) ==="
     )
-    sim_print(f"Decrypt: RNG seed = {common.SEED}")
-    sim_print(f"Decrypt Key: {bytes(common.KEY).hex()}")
-    sim_print(f"Decrypt Nonce: {bytes(common.NONCE).hex()}")
+    sim_print(f"Decrypt: RNG seed = {common.SEED} (its own stream, not encrypt's)")
+    sim_print("Decrypt: a random key, nonce and AAD per packet")
 
 
 @sim_output
@@ -140,8 +160,7 @@ def report_new_packets():
     # Report from @sim_output, after this cycle's input generation.
     while dec_state["printed_gen_count"] < len(dec_state["gen_log"]):
         idx = dec_state["printed_gen_count"]
-        length, expected_verified = dec_state["gen_log"][idx]
-        tamper_note = "" if expected_verified else " [tampered tag, expect reject]"
+        length, _, tamper_note = dec_state["gen_log"][idx]
         sim_print(f"Decrypt: Generated packet {idx} ({length} bytes){tamper_note}")
         dec_state["printed_gen_count"] += 1
 

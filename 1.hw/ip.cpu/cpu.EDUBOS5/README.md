@@ -10,7 +10,7 @@ SPDX-License-Identifier: BSD-3-Clause
   <a href="https://github.com/chili-chips/eduBOS5"><img alt="eduBOS5 logo" width="25%" src="../../../0.doc/artwork/eduBOS5.logo.png"></a>
 </div>
 
-[eduBOS5](https://github.com/chili-chips/eduBOS5) is Chili.CHIPS' compact RV32I RISC-V core (RV32IM as built here), open source under BSD-3-Clause. The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), with its [docs](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md) and validation (riscv-formal, the multicycle proof, timing). The four RTL files here have the same code as eduBOS5 `3434120` (2026-12-06); only their footers differ.
+[eduBOS5](https://github.com/chili-chips/eduBOS5) is Chili.CHIPS' compact RV32I RISC-V core (RV32IM as built here), open source under BSD-3-Clause. The master is the [eduBOS5 repo](https://github.com/chili-chips/eduBOS5), with its [docs](https://github.com/chili-chips/eduBOS5/blob/main/2.rtl/2.eduBOS5/README.md) and validation (riscv-formal, the multicycle proof, timing). The four RTL files here have the same code as eduBOS5 `5a432ad` (2026-12-10); only their footers differ.
 
 Before major work here, check the master for a newer eduBOS5: copy the four files below unchanged and note the commit. Fixes go to the eduBOS5 repo first.
 

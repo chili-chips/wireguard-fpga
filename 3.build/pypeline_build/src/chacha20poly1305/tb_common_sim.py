@@ -71,24 +71,33 @@ WATCHDOG_CYCLES = param(
 PACKET_PARAMS = param(
     "TB_PACKET_PARAMS",
     False,
-    help="random testbenches: every packet has its own random key, nonce, AAD and AAD "
-    "length, on the ports while its beats go in; packets follow back to back, so "
-    "they overlap in the core (#32)",
+    help="random testbenches: every packet also has its own random AAD length "
+    "(0 to 32 bytes; otherwise 29)",
 )
 
 
 class PacketParams:
-    """One direction's key, nonce and AAD inputs, those of the packet being sent."""
+    """One direction's key, nonce and AAD inputs, those of the packet being sent.
 
-    def __init__(self):
+    Every packet has its own random key, nonce and AAD, on the ports while its
+    beats go in; packets follow back to back, so they overlap in the core
+    (#32). A packet that takes another packet's or the other direction's
+    parameters, keystream or tag fails its check. They come from a stream of
+    their own, so they do not move the packet lengths and payloads. The AAD
+    length stays AAD_LEN unless TB_PACKET_PARAMS.
+    """
+
+    def __init__(self, direction=None):
         self.key, self.nonce, self.aad, self.aad_len = KEY, NONCE, AAD, AAD_LEN
+        self._rng = direction_rng(f"{direction}/params") if direction else None
 
-    def next_packet(self, rng):
+    def next_packet(self):
+        rng = self._rng
+        self.key = list(rng.randbytes(len(KEY)))
+        self.nonce = list(rng.randbytes(len(NONCE)))
         if PACKET_PARAMS:
-            self.key = list(rng.randbytes(len(KEY)))
-            self.nonce = list(rng.randbytes(len(NONCE)))
             self.aad_len = rng.choice((0, AAD_MAX_LEN, rng.randint(1, AAD_MAX_LEN)))
-            self.aad = list(rng.randbytes(self.aad_len)) + [0] * (AAD_MAX_LEN - self.aad_len)
+        self.aad = list(rng.randbytes(self.aad_len)) + [0] * (AAD_MAX_LEN - self.aad_len)
 
 
 def input_paused(direction, cycle):
@@ -109,6 +118,15 @@ def output_ready(direction, cycle):
 DEFAULT_SEED = 8439
 
 SEED = param("TB_SEED", DEFAULT_SEED, help="random testbenches: payload and length seed")
+
+
+def direction_rng(stream):
+    """A random stream of its own: `encrypt` keeps SEED's, every other one
+    (decrypt's packets, each direction's parameters) is derived from SEED and
+    its name, so the two directions never send the same traffic."""
+    return random.Random(SEED if stream == "encrypt" else f"{SEED}/{stream}")
+
+
 PACKETS = param(
     "TB_PACKETS",
     0,
@@ -237,6 +255,7 @@ class PacketLog:
         packet.update(
             idx=idx,
             length=result["length"],
+            aad_len=result["aad_len"],
             done=cycle,
             out_stall=stalled_cycles - self._stalled_seen,
             passed=bool(result["passed"]),

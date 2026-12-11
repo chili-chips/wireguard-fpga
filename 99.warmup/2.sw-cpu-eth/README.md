@@ -4,8 +4,5 @@ SPDX-FileCopyrightText: 2026 Chili.CHIPS*ba
 SPDX-License-Identifier: BSD-3-Clause
 -->
 
-TODO: port Ibex-Demo-System to our ALINX FPGA
-  https://github.com/lowRISC/ibex-demo-system/tree/main
-  https://github.com/lowRISC/ibex
-  https://github.com/pulp-platform/riscv-dbg
-  https://github.com/toddmaustin/bringup-bench
+Not started: the project uses eduBOS5 or PicoRV32, not Ibex. The planned port was the
+[Ibex Demo System](https://github.com/lowRISC/ibex-demo-system/tree/main) to the ALINX board.

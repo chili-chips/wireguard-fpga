@@ -13,7 +13,7 @@ The build process for the WireGuard project consists of three steps:
 
 ## Tool Versions
 
-Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 2026-12-09, whose Yosys is also the local one; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
+Build and lint tools as used locally (WSL, 2026-12-10). CI uses OSS CAD Suite 2026-12-09, whose Yosys is also the local one; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
 
 | Tool | In use | Use | Source |
 |---|---|---|---|
@@ -33,7 +33,7 @@ Build and lint tools as used locally (WSL, 2026-11-27). CI uses OSS CAD Suite 20
 | cocotb | 2.1.0 | Pypeline generated-VHDL sim | [cocotb.org](https://www.cocotb.org) |
 | PeakRDL | 1.5.0 (systemrdl-compiler 1.33) | CSR HAL | [peakrdl.readthedocs.io](https://peakrdl.readthedocs.io) |
 | RISC-V GCC | xPack riscv-none-elf-gcc 15.2.0-1 | firmware | [xPack](https://xpack-dev-tools.github.io/riscv-none-elf-gcc-xpack/) |
-| Python | 3.12.3 | scripts, Pypeline | |
+| Python | 3.12 (CI) | scripts, Pypeline | |
 
 ## CSR HAL Compilation
 
@@ -85,7 +85,7 @@ To run synthesis, place-and-route (PnR), and generate the FPGA bitfile, execute:
 make -f MakefileHW
 ```
 
-The project synthesizes with Vivado's default, `-flatten_hierarchy rebuilt` (since 2026-12-02; `none` before). Keep it: PipelineC writes every operator of the crypto core as a module of its own, and with `none` Vivado cannot pack LUTs across them. A build with `none` needed 156k LUTs and did not fit; with the default the SoC took 86k then ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)), and takes 59k with the 2026-12-04 core, 50k since ChaCha20 runs in two passes ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112)).
+The project synthesizes with Vivado's default, `-flatten_hierarchy rebuilt` (since 2026-12-02; `none` before). Keep it: PipelineC writes every operator of the crypto core as a module of its own, and with `none` Vivado cannot pack LUTs across them. A build with `none` needed 156k LUTs and did not fit; with the default the SoC took 86k then ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)), and takes 59k with the 2026-12-04 core, 50k since ChaCha20 runs in two passes ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112)), 45.6k with the Poly1305 and ChaCha20 adds in DSP48E1s (2026-12-05); the shared Poly1305 MAC saves about 1k more.
 
 After the bitfile has been successfully generated, the FPGA device can be programmed using:
 
@@ -104,7 +104,7 @@ Ported to openXC7 v1.0.0 (Yosys 0.69 + nextpnr-himbaechel) on 2026-10-21; built 
 **Build:**
 ```bash
 cd wireguard-fpga/3.build
-make -f MakefileSW               # firmware first: hw_build needs sw_build/imem.INIT.vh
+make -f MakefileSW CROSS=riscv-none-elf- sw_all   # firmware first (hw_build needs sw_build/imem.INIT.vh); default CROSS: Ubuntu's riscv64-unknown-elf-
 cd hw_build.openXC7
 make check-env check-sources     # tools and sources present
 make                             # -> build_artifacts.slang/top.bit

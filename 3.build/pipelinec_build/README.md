@@ -15,13 +15,15 @@ For both *encryption* and *decryption* we will present a diagram that showcases 
 # Encryption
 
 <div align="center">
-    <img width="700" src="./doc/Encryption.png">
+    <img width="70%" src="./doc/Encryption.png">
 </div>
 
-In this section we will present the *encryption* block's structure. The architecture is displayed on the graph above. The goal of the *encryption* block is to take *plaintext* as it's input, the block will cyphere the input text and output the encrypted text. Alongside the encrypted text, as the output of this block we also have the authentiaction tag, both the tag and the encrypted text are streamed one after the other (first the ciphertext and then the tag).
-As the graph above shows, the *encryption* is consisted of four blocks: *chacha20_pipeline_shared*, prep_auth_data*, *poly1305_pipeline_shared* and *append_auth_tag*. In the shared top (`chacha20poly1305_encrypt_decrypt_shared.c`) only *chacha20_pipeline_shared* is shared between *encryption* and *decryption*, through a multiplexer on its input. `poly1305_pipeline_shared` exists but is not included there: each path has its own Poly1305, for throughput.
-A detailed description of each block used for the *encryption* is given bellow.
-We will prsent the two shared blocks in this section, since they are the same for decryption we will only describe them once.
+> The graph predates the shared top: there Poly1305 is not shared (each path has its own `poly1305_mac`), and the last block is `append_auth_tag`.
+
+In this section we will present the *encryption* block's structure. The architecture is displayed on the graph above. The goal of the *encryption* block is to take *plaintext* as its input, the block will encrypt the input text and output the encrypted text. Alongside the encrypted text, as the output of this block we also have the authentication tag, both the tag and the encrypted text are streamed one after the other (first the ciphertext and then the tag).
+As the graph above shows, the *encryption* consists of four blocks: *chacha20_pipeline_shared*, *prep_auth_data*, *poly1305_pipeline_shared* and *append_auth_tag*. In the shared top (`chacha20poly1305_encrypt_decrypt_shared.c`) only *chacha20_pipeline_shared* is shared between *encryption* and *decryption*, through a multiplexer on its input. `poly1305_pipeline_shared` exists but is not included there: each path has its own Poly1305, for throughput.
+A detailed description of each block used for the *encryption* is given below.
+We will present the two shared blocks in this section, since they are the same for decryption we will only describe them once.
 
 
 
@@ -162,10 +164,10 @@ The sharing module presents four distinct, synchronous global interfaces to hide
 
 | Port Name | Direction | Data Type | Role |
 | :--- | :--- | :--- | :--- |
-| `poly1305_mac_encrypt_pipeline_in` | Input | `poly1305_mac_loop_body_in_t` | Input from the Encryption MAC FSM. |
-| `poly1305_mac_decrypt_pipeline_in` | Input | `poly1305_mac_loop_body_in_t` | Input from the Decryption/Verification MAC FSM. |
-| `poly1305_mac_encrypt_pipeline_out` | Output | `u320_t` | Output to the Encryption MAC FSM (new $\mathbf{a}$). |
-| `poly1305_mac_decrypt_pipeline_out` | Output | `u320_t` | Output to the Decryption/Verification MAC FSM (new $\mathbf{a}$). |
+| `poly1305_mac_encrypt_compute_in` | Input | `poly1305_mac_loop_body_in_t` | Input from the Encryption MAC FSM. |
+| `poly1305_mac_decrypt_compute_in` | Input | `poly1305_mac_loop_body_in_t` | Input from the Decryption/Verification MAC FSM. |
+| `poly1305_mac_encrypt_compute_out` | Output | `u320_t` | Output to the Encryption MAC FSM (new $\mathbf{a}$). |
+| `poly1305_mac_decrypt_compute_out` | Output | `u320_t` | Output to the Decryption/Verification MAC FSM (new $\mathbf{a}$). |
 
 ### Sharing and Muxing Logic (`poly1305_mac_sharing_mux`)
 
@@ -174,16 +176,16 @@ The sharing logic manages the input selection via a round-robin approach and the
 #### 1. Input Multiplexing (Round-Robin)
 
 * **Scheduler:** A static register (`is_encrypt`) toggles every clock cycle, defining which client interface is selected to drive the shared pipeline input.
-* **Data Injection:** Data from the selected stream (`_encrypt_in` or `_decrypt_in`) is passed to the shared pipeline input (`poly1305_mac_pipeline_in`).
-* **ID Tagging:** The `is_encrypt` register value is explicitly written to the shared pipeline's ID port (`poly1305_mac_pipeline_in_id`).
-* **Ready Signal:** The ready signals for both input streams (`_in_ready`) are **unconditionally asserted (`= 1`)**. This relies on the surrounding FSM logic to handle synchronization and back-pressure, operating in a highly optimized push-based manner.
+* **Data Injection:** Data from the selected stream (`_encrypt_compute_in` or `_decrypt_compute_in`) is passed to the shared pipeline input (`poly1305_mac_compute_in`).
+* **ID Tagging:** The `is_encrypt` register value is explicitly written to the shared pipeline's ID port (`poly1305_mac_compute_in_id`).
+* **Ready Signal:** The selected input stream's ready (`_in_ready`) is **unconditionally asserted (`= 1`)**. This relies on the surrounding FSM logic to handle synchronization and back-pressure, operating in a highly optimized push-based manner.
 
 #### 2. Output Demultiplexing (ID-Based Routing)
 
-* When a valid result emerges from the shared pipeline (`poly1305_mac_pipeline_out_valid`), the `poly1305_mac_pipeline_out_id` is inspected.
-* If the ID matches the Encrypt tag (1), the result (`u320_t`) is routed to `poly1305_mac_encrypt_pipeline_out`.
-* If the ID matches the Decrypt tag (0), the result is routed to `poly1305_mac_decrypt_pipeline_out`.
-* The valid signal for the corresponding output stream is asserted. Back-pressure handling for the shared pipeline is implicitly managed by the output receiver's readiness, ensuring no data is dropped.
+* When a valid result emerges from the shared pipeline (`poly1305_mac_compute_out_valid`), the `poly1305_mac_compute_out_id` is inspected.
+* If the ID matches the Encrypt tag (1), the result (`u320_t`) is routed to `poly1305_mac_encrypt_compute_out`.
+* If the ID matches the Decrypt tag (0), the result is routed to `poly1305_mac_decrypt_compute_out`.
+* The valid signal for the corresponding output stream is asserted. Output ready is not used: the result is dropped if the receiver is not ready (unused module).
 
 ## append_auth_tag
 
@@ -229,10 +231,12 @@ The module uses a simple two-state FSM to sequence the Ciphertext pass-through a
 # Decryption
 
 <div align="center">
-    <img width="700" src="./doc/chacha20poly1305_decrypt.png">
+    <img width="70%" src="./doc/chacha20poly1305_decrypt.png">
 </div>
 
-The picture above presents the *Decryption* block. We can see right away that this block uses a couple more blocks than it's encryption counterpart. Still, it uses the same *chacha20_pipeline_shared* and *poly305_pipeline_shared* blocks that we described in the previous section. In this section we will showcase in detail the remaining four blocks that are used for the *decryption*: *strip_auth_tag*, *prep_auth_tag*, *poly1305_verify* and *wait_to_verify*.
+> The picture predates the shared top: there Poly1305 is not shared (decryption has its own `poly1305_mac`).
+
+The picture above presents the *Decryption* block. We can see right away that this block uses a couple more blocks than its encryption counterpart. It shares *chacha20_pipeline_shared* with encryption and has its own *poly1305_mac*. In this section we will showcase in detail the four other blocks: *strip_auth_tag*, *prep_auth_data*, *poly1305_verify_decrypt* and *wait_to_verify*.
 
 
 ## strip_auth_tag
@@ -249,7 +253,7 @@ Since the MAC block is identified by the incoming stream's `tlast` signal, the b
 
 This buffer allows the module to peek at the *next* incoming block. If the next block has `tlast=1`, the current block being processed is marked as the last Ciphertext block.
 
-## Inputs and Outputs
+### Inputs and Outputs
 
 | Port Name | Direction | Type | Description |
 | :--- | :--- | :--- | :--- |
@@ -327,7 +331,7 @@ The FSM uses a 16-byte block-based approach for streaming and a static counter t
 
 The `poly1305_verify_decrypt` module is the final arbiter in the authentication process for ChaCha20-Poly1305. Its sole responsibility is to receive the Authentication Tag provided with the incoming message (`poly1305_verify_auth_tag`) and the tag calculated locally by the `poly1305_mac` module (`poly1305_verify_calc_tag`). It performs a single, atomic 128-bit comparison to determine if the message is authentic, outputting a 1-bit match result.
 
-The verification result is critical: if the tags match (1), the decrypted ciphertext is considered valid; if they do not match (0), the ciphertext must be discarded to prevent padding oracle or related attacks.
+The verification result is critical: if the tags match (1), the decrypted ciphertext is considered valid; if they do not match (0), the ciphertext must be discarded: unauthenticated plaintext must never be used.
 
 
 
@@ -368,7 +372,7 @@ It acts as a **synchronous buffer (FIFO)**:
 
 ### Architecture and Components
 
-The module primarily relies on an embedded **Global Stream FIFO** (`verify_fifo`) with a depth of 128 words (2KB of data), large enough to buffer several standard AXI stream packets while the Poly1305 MAC calculation completes.
+The module primarily relies on an embedded **Global Stream FIFO** (`verify_fifo`) with a depth of 128 words (2KB of data), enough for one packet of up to 2 KB while the Poly1305 MAC calculation completes.
 
 ### Inputs and Outputs
 
@@ -393,7 +397,7 @@ The FSM controls the read enable of the FIFO and manages the timing of the verif
 
 **Security Note:** If the verification result (`tags_match_reg`) is 0 in the `OUTPUT_PLAINTEXT` state, the plaintext stream is still ready to output, but the accompanying signal `wait_to_verify_is_verified_out` will be 0. If the zero does occur the system will drop the output plaintext.
 
-## Additional Info:
+## Additional Info
 - [2026-06-05 Claude session](https://claude.ai/share/61743ff1-921b-419f-9294-edb48b317038)
 
 ### End-of-Document

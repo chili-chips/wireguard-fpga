@@ -13,8 +13,6 @@ the fixed-vector testbench.
 """
 import wireguard_env  # noqa: F401
 
-import random
-
 from pypeline import (
     MAIN,
     final,
@@ -48,7 +46,7 @@ enc_state = {
 }
 
 _scoreboard = Scoreboard()
-_params = common.PacketParams()
+_params = common.PacketParams("encrypt")
 # Per-packet coverage facts; chacha20poly1305_tb.py writes them out.
 packet_log = common.PacketLog("encrypt")
 _src = common.ConvergedAxisSource(aead_axis_if_t, AEAD_BEAT_BYTES)
@@ -71,10 +69,10 @@ def drive_in_word() -> aead_axis_if_t.stream_t:
         # Generate one packet and its independent reference when the source is idle.
         idx = enc_state["in_packet_idx"]
         length = common.next_packet_length(enc_state["rng"], idx)
-        _params.next_packet(enc_state["rng"])
+        _params.next_packet()
         plaintext, ciphertext, tag = common.generate_packet(enc_state["rng"], length, _params)
         enc_state["gen_log"].append(length)
-        _scoreboard.expect(ciphertext + tag, idx=idx, length=length)
+        _scoreboard.expect(ciphertext + tag, idx=idx, length=length, aad_len=_params.aad_len)
         _src.send(plaintext)
         enc_state["in_packet_idx"] += 1
 
@@ -93,13 +91,12 @@ def start():
         sim_print(f"Encrypt: phases = {[p['name'] for p in perf.PHASES]}")
         sim_print(f"Encrypt: seed = {perf.SEED}, json = {perf.JSON_PATH or '(none)'}")
         return
-    enc_state["rng"] = random.Random(common.SEED)
+    enc_state["rng"] = common.direction_rng("encrypt")
     sim_print(
         "=== ChaCha20-Poly1305 Encryption Test (non-synthesizable, on-the-fly random vectors) ==="
     )
     sim_print(f"Encrypt: RNG seed = {common.SEED}")
-    sim_print(f"Encrypt Key: {bytes(common.KEY).hex()}")
-    sim_print(f"Encrypt Nonce: {bytes(common.NONCE).hex()}")
+    sim_print("Encrypt: a random key, nonce and AAD per packet")
 
 
 @sim_output

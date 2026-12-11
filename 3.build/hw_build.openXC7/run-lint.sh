@@ -79,12 +79,20 @@
 #         LINT_TOPS="top ..." bash run-lint.sh   the tops the verilator, yosys
 #                                          and slang phases elaborate (default:
 #                                          top and BLOCK_TOPS)
+#         LINT_REQUIRE_TOOLS=1 bash run-lint.sh phase ...
+#                                          every phase named must run: one whose
+#                                          tool, plugin or PYPELINEC is not found
+#                                          FAILS instead of being skipped; a
+#                                          phase the view leaves out ("chip view
+#                                          only") is still skipped. CI sets it
+#                                          and names the phases it has tools for
 #
 # The generated ChaCha20-Poly1305 cores of the encryptor and the decryptor are
 # black boxes (gen_core_bb.py), as in run-leq.sh; a clocked shell in the checkrtl
 # phase.
 #
-# A phase whose tool is not found is skipped. The tool commands can be
+# A phase whose tool is not found is skipped (FAILED with LINT_REQUIRE_TOOLS=1,
+# so a tool gone from a new OSS CAD Suite cannot pass CI). The tool commands can be
 # overridden: VERILATOR, YOSYS (+ YOSYS_ARGS), YOSYS_CONFIG, SLANG, PYTHON, VERIBLE,
 # VIVADO, GHDL, GHDL_YOSYS (+ GHDL_YOSYS_ARGS, default "-m ghdl"; default YOSYS) and
 # PYPELINEC (PipelineC's src/pypelinec, as for pypeline_build/build.py).
@@ -203,7 +211,16 @@ PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 declare -A RESULT
-skip() { RESULT[$1]="skipped ($2)"; echo "-- $1: skipped, $2"; }
+# a phase not run: its tool (plugin, PYPELINEC, Xilinx stubs) not found; with
+# LINT_REQUIRE_TOOLS=1 that fails it. skip_view: a phase the view leaves out
+skip() {
+  if [ "${LINT_REQUIRE_TOOLS:-0}" = 1 ]; then
+    RESULT[$1]="FAILED (not run: $2; LINT_REQUIRE_TOOLS=1)"; echo "-- $1: FAILED, not run: $2"
+  else
+    RESULT[$1]="skipped ($2)"; echo "-- $1: skipped, $2"
+  fi
+}
+skip_view() { RESULT[$1]="skipped (chip view only)"; echo "-- $1: skipped, chip view only"; }
 
 # waiver regexes of one phase: the lines "<phase> <regex>" of the waivers file;
 # a regex that never matches keeps grep -v -f from dropping every line when
@@ -389,9 +406,9 @@ VLT
 }
 
 run_yosys() {
-  have "$YOSYS" || { skip yosys "$YOSYS not found"; return; }
   # the SIM_ONLY models (PLL clocks) are behavioural: check the netlist of the chip view only
-  [ $VIEW = sim ] && { skip yosys "chip view only"; return; }
+  [ $VIEW = sim ] && { skip_view yosys; return; }
+  have "$YOSYS" || { skip yosys "$YOSYS not found"; return; }
   bb || { skip yosys "no Xilinx stubs"; return; }
   local t rc
   : > yosys.log
@@ -414,8 +431,8 @@ run_yosys() {
 # dmem_vld). One finding per flop, at its source line; the rules are in
 # run-lint-reset.py.
 run_reset() {
+  [ $VIEW = sim ] && { skip_view reset; return; }
   have "$YOSYS" || { skip reset "$YOSYS not found"; return; }
-  [ $VIEW = sim ] && { skip reset "chip view only"; return; }
   bb || { skip reset "no Xilinx stubs"; return; }
   local t rc
   : > reset.log; : > reset.out
@@ -466,8 +483,8 @@ run_reset() {
 # reads stop write_json). One finding per memory, at its source line; the
 # rules are in run-lint-ram.py.
 run_ram() {
+  [ $VIEW = sim ] && { skip_view ram; return; }
   have "$YOSYS" || { skip ram "$YOSYS not found"; return; }
-  [ $VIEW = sim ] && { skip ram "chip view only"; return; }
   bb || { skip ram "no Xilinx stubs"; return; }
   local t rc syn
   : > ram.log; : > ram.out
@@ -491,8 +508,8 @@ run_ram() {
 # nextpnr can put the flop in the I/O tile (run-lint-iob.py). Uses the reset
 # phase's netlist of top when this run made one
 run_iob() {
+  [ $VIEW = sim ] && { skip_view iob; return; }
   have "$YOSYS" || { skip iob "$YOSYS not found"; return; }
-  [ $VIEW = sim ] && { skip iob "chip view only"; return; }
   bb || { skip iob "no Xilinx stubs"; return; }
   local rc
   if [[ " $PHASES " != *" reset "* ]] || [ ! -s reset.top.json ]; then
@@ -554,8 +571,8 @@ CHECKRTL_DATA=(
   '*.pcpi_mul.rs1'                            # PicoRV32: multiplier operand
 )
 run_checkrtl() {
+  [ $VIEW = sim ] && { skip_view checkrtl; return; }
   have "$YOSYS" || { skip checkrtl "$YOSYS not found"; return; }
-  [ $VIEW = sim ] && { skip checkrtl "chip view only"; return; }
   bb || { skip checkrtl "no Xilinx stubs"; return; }
   rm -rf checkrtl.* checkrtl_models
   if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl' > checkrtl.log 2>&1 ||
@@ -723,8 +740,8 @@ EOT
 }
 
 vivado_phase() {  # $1 phase: skip without Vivado or in the sim view, else run it once
+  [ $VIEW = sim ] && { skip_view $1; return 1; }
   have "$VIVADO" || { skip $1 "$VIVADO not found"; return 1; }
-  [ $VIEW = sim ] && { skip $1 "chip view only"; return 1; }
   vivado_run || { failed $1 "Vivado: $(cat vivado.err)" "$W/vivado.log"; return 1; }
 }
 

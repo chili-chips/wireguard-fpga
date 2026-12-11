@@ -26,6 +26,9 @@ env:
   VERILATOR_SHA: 7d00ea0d
   CHECKRTL_SHA: 805c2dcf                # chipsalliance/uhdm2rtlil, 2026-12-10
   OSS_CAD_SUITE_VERSION: '2026-12-09'
+  # a phase named below whose tool is not found fails, not skips: a tool gone
+  # from a new suite must not pass the gate
+  LINT_REQUIRE_TOOLS: 1
 
 jobs:
   run-lint:

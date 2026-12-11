@@ -1,7 +1,1 @@
-<!--
-SPDX-FileCopyrightText: 2026 Chili.CHIPS
-
-SPDX-License-Identifier: BSD-3-Clause
--->
-
 @AGENTS.md

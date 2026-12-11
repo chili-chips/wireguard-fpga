@@ -160,9 +160,12 @@ else
 endif
 
 #------------------------
+# the waveform in WaveCrux (under WSL, its Windows .exe works too:
+# WAVECRUX=/mnt/d/1.Tools/WaveCrux/wavecrux_pro.exe)
+WAVECRUX ?= wavecrux
 wave:
-	cd $(OUT); \
-	gtkwave --saveonexit --slider-zoom --logfile sim.log --dump wave.fst &
+	@case "$(WAVECRUX)" in *.exe) w=$$(wslpath -w $(OUT)/wave.fst);; *) w=$(OUT)/wave.fst;; esac; \
+	    "$(WAVECRUX)" "$$w" >/dev/null 2>&1 &
 
 # -----------------------------------------------------------------------------
 # Project:     WireGuard-FPGA

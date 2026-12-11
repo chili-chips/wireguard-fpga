@@ -2,14 +2,16 @@
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
-"""RFC 8439 vectors for the one-block MAC testbench, as (name, key, message, tag).
+"""RFC 8439 vectors for the MAC testbench (mac_components_tb.py, mode `mac`),
+as (name, key, message, tag).
 
 The MAC takes only whole 16-byte blocks with bit 128 set, the AEAD's padded
 form, so these are the vectors whose Poly1305 input is whole blocks: the
 AEAD vectors of 2.8.2 (10 blocks) and A.5 (19 blocks, a partial ciphertext
 block zero-padded), an empty plaintext and AAD (the lengths block alone),
 and the A.3 Poly1305 vectors #1 and #5-#11, which hit the reduction edges.
-Every tag is the RFC's own; each is also checked against `cryptography`.
+Every tag is the RFC's own, except the empty AEAD's, which `cryptography`
+computes; each is also checked against `cryptography`.
 """
 import struct
 

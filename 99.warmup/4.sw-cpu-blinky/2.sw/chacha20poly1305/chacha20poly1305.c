@@ -1,13 +1,12 @@
 /**
  * @file chacha20poly1305.c
- * @brief ChaCha20-Poly1305 AEAD implementation
+ * @brief ChaCha20-Poly1305 AEAD implementation (RFC 8439)
  */
 
 #include "chacha20poly1305.h"
 #include "chacha20.h"
 #include "poly1305.h"
 #include "string_bare.h"
-#include <stdlib.h>
 
 // Helper function to encode a 64-bit value in little-endian format
 static void encode_le64(uint8_t *dst, uint64_t value)
@@ -33,6 +32,49 @@ static void poly1305_key_gen(uint8_t *poly1305_key, const uint8_t *key, const ui
     memcpy(poly1305_key, block, 32);
 }
 
+// Feed zero bytes up to the next multiple of 16
+static void poly1305_pad16(poly1305_ctx *ctx, size_t len)
+{
+    static const uint8_t zeros[16] = {0};
+    if (len % 16 != 0)
+        poly1305_update(ctx, zeros, 16 - (len % 16));
+}
+
+// Tag over AAD || pad || ciphertext || pad || le64(AAD length) || le64(ciphertext length).
+// The pieces are fed to Poly1305 one after the other, so no buffer holds the
+// whole message and there is no length limit.
+static void aead_tag(
+    uint8_t *auth_tag,
+    const uint8_t *key,
+    const uint8_t *nonce,
+    const uint8_t *ciphertext,
+    size_t ciphertext_len,
+    const uint8_t *aad,
+    size_t aad_len)
+{
+    // Poly1305 one-time key = first 32 bytes of ChaCha20 keystream with counter 0
+    uint8_t poly1305_key[32];
+    poly1305_key_gen(poly1305_key, key, nonce);
+
+    poly1305_ctx ctx;
+    poly1305_init(&ctx, poly1305_key);
+
+    if (aad && aad_len > 0)
+        poly1305_update(&ctx, aad, aad_len);
+    poly1305_pad16(&ctx, aad_len);
+
+    poly1305_update(&ctx, ciphertext, ciphertext_len);
+    poly1305_pad16(&ctx, ciphertext_len);
+
+    uint8_t lengths[16];
+    encode_le64(lengths, aad_len);
+    encode_le64(lengths + 8, ciphertext_len);
+    poly1305_update(&ctx, lengths, sizeof(lengths));
+
+    poly1305_finish(&ctx, auth_tag);
+    memset(poly1305_key, 0, sizeof(poly1305_key));
+}
+
 int chacha20poly1305_encrypt(
     uint8_t *ciphertext,
     uint8_t *auth_tag,
@@ -43,39 +85,12 @@ int chacha20poly1305_encrypt(
     const uint8_t *aad,
     size_t aad_len)
 {
-    // 1. Generate Poly1305 one-time key using the first 32 bytes of ChaCha20 keystream with counter 0
-    uint8_t poly1305_key[32];
-    poly1305_key_gen(poly1305_key, key, nonce);
-
-    // 2. Encrypt plaintext using ChaCha20 starting with counter 1
+    // 1. Encrypt plaintext using ChaCha20 starting with counter 1
     chacha20_encrypt(ciphertext, plaintext, plaintext_len, key, nonce, 1);
 
-    // 3. Prepare the authenticated data for Poly1305
-    // Allocate memory for AAD || padding || ciphertext || padding || AAD length || ciphertext length
-    size_t aad_padding = (16 - (aad_len % 16)) % 16;
-    size_t ciphertext_padding = (16 - (plaintext_len % 16)) % 16;
-    size_t auth_data_len = aad_len + aad_padding + plaintext_len + ciphertext_padding + 16;
+    // 2. Compute the Poly1305 tag over AAD and ciphertext
+    aead_tag(auth_tag, key, nonce, ciphertext, plaintext_len, aad, aad_len);
 
-    uint8_t *auth_data = (uint8_t *)calloc(auth_data_len, 1);
-    if (!auth_data)
-        return -1; // Memory allocation failure
-
-    // Copy AAD
-    if (aad && aad_len > 0)
-        memcpy(auth_data, aad, aad_len);
-
-    // Copy ciphertext after AAD (and padding)
-    memcpy(auth_data + aad_len + aad_padding, ciphertext, plaintext_len);
-
-    // Append AAD and ciphertext lengths as little-endian 64-bit integers
-    uint8_t *lengths = auth_data + aad_len + aad_padding + plaintext_len + ciphertext_padding;
-    encode_le64(lengths, aad_len);
-    encode_le64(lengths + 8, plaintext_len);
-
-    // 4. Compute the Poly1305 tag over the authenticated data
-    poly1305_mac(auth_tag, poly1305_key, auth_data, auth_data_len);
-
-    free(auth_data);
     return 0;
 }
 
@@ -89,41 +104,14 @@ int chacha20poly1305_decrypt(
     const uint8_t *aad,
     size_t aad_len)
 {
-    // 1. Generate Poly1305 one-time key using the first 32 bytes of ChaCha20 keystream with counter 0
-    uint8_t poly1305_key[32];
-    poly1305_key_gen(poly1305_key, key, nonce);
-
-    // 2. Prepare the authenticated data for Poly1305
-    size_t aad_padding = (16 - (aad_len % 16)) % 16;
-    size_t ciphertext_padding = (16 - (ciphertext_len % 16)) % 16;
-    size_t auth_data_len = aad_len + aad_padding + ciphertext_len + ciphertext_padding + 16;
-
-    uint8_t *auth_data = (uint8_t *)calloc(auth_data_len, 1);
-    if (!auth_data)
-        return -1; // Memory allocation failure
-
-    // Copy AAD
-    if (aad && aad_len > 0)
-        memcpy(auth_data, aad, aad_len);
-
-    // Copy ciphertext after AAD (and padding)
-    memcpy(auth_data + aad_len + aad_padding, ciphertext, ciphertext_len);
-
-    // Append AAD and ciphertext lengths as little-endian 64-bit integers
-    uint8_t *lengths = auth_data + aad_len + aad_padding + ciphertext_len + ciphertext_padding;
-    encode_le64(lengths, aad_len);
-    encode_le64(lengths + 8, ciphertext_len);
-
-    // 3. Compute and verify the Poly1305 tag
+    // 1. Compute and verify the Poly1305 tag, before decrypting anything
     uint8_t calculated_tag[16];
-    poly1305_mac(calculated_tag, poly1305_key, auth_data, auth_data_len);
-
-    free(auth_data);
+    aead_tag(calculated_tag, key, nonce, ciphertext, ciphertext_len, aad, aad_len);
 
     if (!poly1305_verify(auth_tag, calculated_tag))
         return -1; // Authentication failed
 
-    // 4. Decrypt ciphertext using ChaCha20 starting with counter 1
+    // 2. Decrypt ciphertext using ChaCha20 starting with counter 1
     chacha20_decrypt(plaintext, ciphertext, ciphertext_len, key, nonce, 1);
 
     return 0;

@@ -51,7 +51,7 @@
 //
 //  This shows total allocation. Actual resources take much less: DMEM decodes
 //  its address up to the next power of two of its size. Past its end, below
-//  that (0x1000_E000 - 0x1000_FFFF), reads and writes are
+//  that (0x1000_C000 - 0x1000_FFFF), reads and writes are
 //  undefined (a write may be lost, or land anywhere in DMEM); only addresses
 //  above it alias into DMEM
 //==========================================================================

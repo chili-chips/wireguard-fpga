@@ -1209,7 +1209,7 @@ Standalone [paired-path](paired_path_tb.py) and
 The native paired-path modes check the 256-bit MAC, authentication framing, and
 tag append/strip paths. The hardware-style modes check the 128-bit MAC (`mac`:
 every length from 1 to 20 blocks, alone and back to back with different keys,
-gaps and stalls on every interface, both contexts finishing at once, the RFC 8439
+gaps and stalls on every interface, several contexts finishing at once, the RFC 8439
 vectors), its body pipeline, the arithmetic, and the 256-bit MAC's shared compute
 units (`sharing`). Both cover backpressure and use independent reference results.
 

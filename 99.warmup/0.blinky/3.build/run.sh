@@ -1,43 +1,46 @@
 #!/bin/bash
+# Build the blinky bitstream with Vivado and program the board.
+#
+#   VIVADO           the vivado command (default: vivado on PATH)
+#   VIVADO_SETTINGS  optional settings64.sh to source first
+#
+# e.g. VIVADO=~/Xilinx/2026.2/Vivado/bin/vivado 3.build/run.sh
 
-# Set the base path for the Vivado installation
-VIVADO_BASE_PATH="/home/user/FPGA/tools/"
+set -e
 
-# Check if the user has set the VIVADO_BASE_PATH environment variable
-if [ -n "$VIVADO_BASE_PATH_ENV" ]; then
-    VIVADO_BASE_PATH=$VIVADO_BASE_PATH_ENV
+VIVADO="${VIVADO:-vivado}"
+
+if [ -n "$VIVADO_SETTINGS" ]; then
+    if [ ! -f "$VIVADO_SETTINGS" ]; then
+        echo "Error: Vivado settings file does not exist at $VIVADO_SETTINGS"
+        exit 1
+    fi
+    source "$VIVADO_SETTINGS"
 fi
 
-# Path to the Vivado settings script
-VIVADO_SETTINGS="${VIVADO_BASE_PATH}Xilinx/Vivado/2024.2/settings64.sh"
-
-# Check if the Vivado settings file exists
-if [ ! -f "$VIVADO_SETTINGS" ]; then
-    echo "Error: Vivado settings file does not exist at $VIVADO_SETTINGS"
+if ! command -v "$VIVADO" > /dev/null; then
+    echo "Error: $VIVADO not found: put vivado on PATH or set VIVADO"
     exit 1
 fi
 
-# Source Vivado environment settings
-source $VIVADO_SETTINGS
-
-# Define the directory containing your TCL scripts
-SCRIPT_DIR="."
+# The TCL scripts use paths relative to this directory
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
 
 # Check if the build.tcl exists
-if [ ! -f "$SCRIPT_DIR/build.tcl" ]; then
+if [ ! -f "build.tcl" ]; then
     echo "Error: build.tcl does not exist in $SCRIPT_DIR"
     exit 1
 fi
 
 # Check if the program-board.tcl exists
-if [ ! -f "$SCRIPT_DIR/program-board.tcl" ]; then
+if [ ! -f "program-board.tcl" ]; then
     echo "Error: program-board.tcl does not exist in $SCRIPT_DIR"
     exit 1
 fi
 
 # Run the build TCL script with Vivado
-vivado -mode batch -source "$SCRIPT_DIR/build.tcl"
+"$VIVADO" -mode batch -source build.tcl
 
 # Run the programming TCL script with Vivado
-vivado -mode batch -source "$SCRIPT_DIR/program-board.tcl"
-
+"$VIVADO" -mode batch -source program-board.tcl

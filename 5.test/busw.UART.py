@@ -18,8 +18,13 @@ C_BUSW = 0x0E                           # Enter DMEM/CSR write data mode
 C_BUSR = 0x0F                           # Enter DMEM/CSR read data mode
 C_IMWR = 0x1A                           # Enter IMEM write-single-instruction mode
 
-ComPort = serial.Serial('/dev/ttyUSB0')
-#ComPort = serial.Serial('COM3')
+# usage: python3 busw.UART.py [port]    default /dev/ttyUSB0 (Windows: COM3, ...)
+# Exit status 1 on a timeout, C_TOUT or a checksum mismatch
+PORT = sys.argv[1] if len(sys.argv) > 1 else '/dev/ttyUSB0'
+try:
+    ComPort = serial.Serial(PORT)
+except serial.SerialException as e:
+    sys.exit(f"Error: cannot open {PORT}: {e}")
 ComPort.baudrate = 115200               # set Baud rate to 115200, fixed on FPGA side
 ComPort.bytesize = serial.EIGHTBITS     # Number of data bits = 8
 ComPort.parity   = serial.PARITY_NONE   # No parity
@@ -79,7 +84,9 @@ if rcs == C_TOUT and checksum != C_TOUT:
     sys.exit("Error: C_TOUT, nothing written: no bus ready within 2.1 s, or an address "
              "neither DMEM nor CSR. The session is over (no EOP sent)")
 if rcs != checksum:
-    print("Error: checksum mismatch")
+    ComPort.write(struct.pack('B', int(C_EOP)))          #End the session: the bus back to the CPU
+    ComPort.close()
+    sys.exit(f"Error: checksum mismatch: {hex(rcs)} received, {hex(checksum)} expected")
 if checksum == C_TOUT:
     print("Note: checksum 0x07 equals C_TOUT; read the word back to be sure it landed")
 

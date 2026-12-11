@@ -48,7 +48,8 @@ MODES = {
 }
 SUITE = ("default", "stress", "closure")
 
-# The testbenches send one fixed AAD, so only one of these classes can be hit.
+# The random modes keep the AAD length fixed (only its bytes are random), so
+# only one of these classes can be hit; TB_PACKET_PARAMS varies it.
 # They stay bins so that the gap shows in every report (see PERMANENT).
 AAD_CLASSES = ("0", "1-15", "16", "17-31", str(AAD_MAX_LEN))
 
@@ -291,9 +292,14 @@ def collect(raw):
         lanes = _lanes(metadata, direction)
         universe = stimulus_universe(direction, beat_bytes, lanes, max_bytes)
         counts = Counter()
-        counts[("aad_class", aad_class(aad_len))] = len(packets)
         for packet, context in zip(packets, context_bins(direction, packets)):
-            for item in packet_bins(direction, packet["length"], beat_bytes, aad_len, lanes, max_bytes):
+            # Each packet's own AAD length (TB_PACKET_PARAMS varies it); older
+            # runs logged none, so the run's fixed one stands in.
+            packet_aad_len = packet.get("aad_len", aad_len)
+            counts[("aad_class", aad_class(packet_aad_len))] += 1
+            for item in packet_bins(
+                direction, packet["length"], beat_bytes, packet_aad_len, lanes, max_bytes
+            ):
                 counts[item] += 1
             for item in context:
                 counts[item] += 1
@@ -464,7 +470,7 @@ def _waive(table, reason, spec, directions=DIRECTIONS):
                 table[f"{direction}/{coverpoint}:{name}"] = reason
 
 
-_R_AAD = "out of scope: every packet carries the same 29-byte AAD"
+_R_AAD = "out of scope: every packet carries a 29-byte AAD"
 _R_LENGTHS = "the random lengths miss it; closure mode reaches it"
 _R_TAMPER = "needs a valid packet after a tampered one, which only stress mode sends"
 
@@ -474,13 +480,19 @@ _waive(PERMANENT, _R_AAD, {"aad_class": "0 1-15 16 32", "pairs_class": "one"})
 
 # Holes of each mode on its own (the permanent ones are added by waivers()).
 HOLES = {"default": {}, "stress": {}, "closure": {}}
-# Default: 12 random-ish lengths. 5 lanes (the built hardware) also miss two final lanes.
+# Default: 12 random-ish lengths, each direction its own. 5 lanes (the built
+# hardware) also miss two final lanes on encrypt.
 _waive(HOLES["default"], _R_LENGTHS, {
     "len_class": "1 32 33-63 1024 1025-2031 2032",
     "len_tail16": "2 3 6 8..13",
     "len_tail_beat": "1..4 6..13 18 19 21 22 24..30",
     "poly_final": "lane2 lane4",
-})
+}, ("encrypt",))
+_waive(HOLES["default"], _R_LENGTHS, {
+    "len_class": "1 32 33-63 65-127 1024 1025-2031 2032",
+    "len_tail16": "3..5 7 8 10 11 13 14",
+    "len_tail_beat": "1 3..5 7 8 10 11 13 14 18..21 23..27 29 30",
+}, ("decrypt",))
 _waive(HOLES["default"], _R_TAMPER, {"verdict_seq": "fail_to_pass"}, ("decrypt",))
 # Stress: directed lengths, but few residues.
 _waive(HOLES["stress"], _R_LENGTHS, {
@@ -488,8 +500,8 @@ _waive(HOLES["stress"], _R_LENGTHS, {
     "len_tail_beat": "2..11 13 14 18..30",
 }, ("encrypt",))
 _waive(HOLES["stress"], _R_LENGTHS, {
-    "len_tail16": "2..6 8..11 13 14",
-    "len_tail_beat": "2..11 13 14 18..22 24..30",
+    "len_tail16": "3..11 13 14",
+    "len_tail_beat": "2..11 13 14 19..30",
 }, ("decrypt",))
 # Closure: the length plan, ending in the one tampered packet.
 _waive(HOLES["closure"], _R_TAMPER, {"verdict_seq": "fail_to_pass"}, ("decrypt",))

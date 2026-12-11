@@ -23,7 +23,7 @@ SPDX-License-Identifier: BSD-3-Clause
 [![Verible](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/verible?label=Verible)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/verible.yml)
 [![Firmware](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/firmware?label=Firmware)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/firmware.yml)
 [![REUSE](https://badgen.net/github/checks/chili-chips/wireguard-fpga/main/reuse?label=REUSE)](https://github.com/chili-chips/wireguard-fpga/actions/workflows/reuse.yml)
-[![openXC7:Pass (DUMMY switch)](https://badgen.net/badge/openXC7/Pass/green)](3.build/README.md#hw-compilation---openxc7 "Pass with the DUMMY switch on v1.0.0; the real switch does not route yet (#68)")
+[![openXC7:Pass (DUMMY switch)](https://badgen.net/badge/openXC7/Pass/green)](3.build/README.md#hw-compilation---openxc7 "Pass with the DUMMY switch on openXC7 main (seed sweep 2026-11-23 on v1.0.0); the real switch does not route yet (#68)")
 
 # Wireguard FPGA
 Virtual Private Networks (VPNs) are the central and indispensable component of Internet security. They comprise a set of technologies that connect geographically dispersed, heterogeneous networks through encrypted tunnels, creating the impression of a homogenous private network on the public shared physical medium. 
@@ -45,7 +45,7 @@ This project aims to bridge these gaps with an `open-source, FPGA-based` impleme
  
    ⭐ **OpenXC7** PNR
 
-   ⭐ **SV2V** SystemVerilog-to-Verilog HDL converter
+   ⭐ **Yosys** `read_slang` SystemVerilog frontend (**SV2V** as an option)
    
 and taps into ⭐ **Verilog-Ethernet** open-source IP library in order to compose a coherent hardware-software SOC for secure networking.
 
@@ -53,7 +53,7 @@ and taps into ⭐ **Verilog-Ethernet** open-source IP library in order to compos
 ## A Glimpse into History 
 We have contributed to the **Blackwire** project, which is a 100Gbps hardware implementation of Wireguard switch based on AMD/Xilinx-proprietary AlveoU50 PC-accelerator card (SmartNIC form-factor), and implementable only with proprietary Vivado toolchain. 
 
-While working on the _Blackwire_, we have touched multiple sections, and focused on the novel algorithm for [_Balanced Binary Tree Search_](0.doc/Wireguard/Scalable-Balanced-Pipelined-IPv6-Lookup.pdf) of IP tables. However, the _Blackwire_ hardware platform is expensive and priced out of reach of most educational institutions. Its gateware is written in SpinalHDL, a nice and powerfull but a niche HDL, which has not taken roots in the industry. While _Blackwire_ is now released to open-source, that decision came from their financial hardship -- It was originaly meant for sale. Moreover, the company behind it is subject to disputes and obligations that bring into question the legality of ownership over the codebase they "donated" to the open source community. 
+While working on the _Blackwire_, we have touched multiple sections, and focused on the novel algorithm for [_Balanced Binary Tree Search_](0.doc/Wireguard/Scalable-Balanced-Pipelined-IPv6-Lookup.pdf) of IP tables. However, the _Blackwire_ hardware platform is expensive and priced out of reach of most educational institutions. Its gateware is written in SpinalHDL, a nice and powerful but a niche HDL, which has not taken roots in the industry. While _Blackwire_ is now released to open-source, that decision came from their financial hardship -- It was originaly meant for sale. Moreover, the company behind it is subject to disputes and obligations that bring into question the legality of ownership over the codebase they "donated" to the open source community. 
 
 ## Back to the Future
 To make the hardware Wireguard truly accessible in the genuine spirit of open-source movement, this project implements it:
@@ -71,16 +71,16 @@ To make the hardware Wireguard truly accessible in the genuine spirit of open-so
 # Project Outline
 
 ## Scope
-The Phase1 (This!) is primarily **Proof of Concept**, i.e. not full-featured, and definitely not a deployable product. It is envisoned as a mere on-ramp, a springboard for future build-up and optimizations.
+The Phase1 (This!) is primarily **Proof of Concept**, i.e. not full-featured, and definitely not a deployable product. It is envisioned as a mere on-ramp, a springboard for future build-up and optimizations.
 
-The Phase2 continuation project is therefore also in the plans, to maximize efficiency and overall useability, such as by increasing the number of channels, facilitating management with GUI apps, or something else as identified by the community feedback.
+The Phase2 continuation project is therefore also in the plans, to maximize efficiency and overall usability, such as by increasing the number of channels, facilitating management with GUI apps, or something else as identified by the community feedback.
 
 ## Recognized Challenges 
 1) HW/SW partitioning, interface, interactions and workload distribution
     - While, contrary to _Blackwire_, we don’t rely on an external PC connected via PCIE, we will still have an on-chip RISC-V CPU with intricate hardware interface and significant Embedded Software component that controls the backbone of wire-speed datapath
 
 2) HW/SW co-development, integration and debugging
-    - Standard simulation is impractical for the project of this size and complexity. We therefore intend to put to test and good use the very promissing new [VProc ISS](https://www.linkedin.com/posts/simon-southwell-7684482_riscv-iss-embeddedsoftware-activity-7217116220754411520-08xZ?utm_source=share&utm_medium=member_desktop) [Ref6]
+    - Standard simulation is impractical for the project of this size and complexity. We therefore intend to put to test and good use the very promising new [VProc ISS](https://www.linkedin.com/posts/simon-southwell-7684482_riscv-iss-embeddedsoftware-activity-7217116220754411520-08xZ?utm_source=share&utm_medium=member_desktop) [Ref6]
     - It’s also impractical and expensive to provide full test systems with real traffic generators and checkers to all developers. We therefore plan to rent some space for a central lab that will host two test systems, then provide remote access to all developers
 
 3)	Real-life, at-speed testing
@@ -125,7 +125,7 @@ The data plane consists of several IP cores, including data plane engine (DPE) a
 - _Per-Packet Demultiplexer_ - forwarding packets to Tx FIFOs based on packet type and destination
 - _Tx FIFOs_ - clock domain crossing, bus width conversion, and store & forward packet handling
 
-_ChaCha20-Poly1305 Encryptor/Decryptor_ are using [RFC 8439's](https://datatracker.ietf.org/doc/html/rfc8439) AEAD (Authenticated Encryption Authenticated Data) construction based on [ChaCha20](http://cr.yp.to/chacha.html) for symmetric encryption and [Poly1305](http://cr.yp.to/mac.html) for authentication.
+_ChaCha20-Poly1305 Encryptor/Decryptor_ are using [RFC 8439's](https://datatracker.ietf.org/doc/html/rfc8439) AEAD (Authenticated Encryption with Associated Data) construction based on [ChaCha20](http://cr.yp.to/chacha.html) for symmetric encryption and [Poly1305](http://cr.yp.to/mac.html) for authentication.
 
 The details of hardware architecture can be found in the [README.md](./1.hw/README.md) in the `1.hw/` directory.
 
@@ -137,11 +137,11 @@ The details of hardware architecture can be found in the [README.md](./1.hw/READ
 
 The conceptual class diagram provides an overview of the components in the software part of the system without delving into implementation details. The focus is on the WireGuard Agent, which implements the protocol's handshake procedures, along with the following supplementary components:
 - [Curve25519](http://cr.yp.to/ecdh.html) - an ECDH algorithm implementation for establishing a shared secret using a public-private key pair between two remote parties connected via an insecure channel, such as the Internet
-- ChaCha20-Poly1305 - an AEAD algorithm implementation for encryption and authentication of static keys and nonce values to prevent replay attacks
+- ChaCha20-Poly1305 - an AEAD algorithm implementation that encrypts and authenticates the static key and the TAI64N timestamp in the handshake (the timestamp prevents replay)
 - XChaCha20-Poly1305 - the XAEAD that encrypts and authenticates the cookie in cookie reply messages, against DoS (see [Cookies](2.sw/README.md#cookies))
 - [BLAKE2s](https://www.blake2.net) - an implementation of the BLAKE2s hash function for MAC authentication and keyed hashing, per [RFC7693](https://datatracker.ietf.org/doc/html/rfc7693)
 - [RNG](2.sw/README.md#random-number-generator-lib) - a ChaCha20 DRBG, seeded from the ring-oscillator TRNG ([`1.hw/ip.infra/trng`](1.hw/ip.infra/trng/README.md)); it supplies the ephemeral keys, receiver indices and secrets
-- Timer - cycle-counter timer; rekey, retry, and keepalive timers are planned
+- Timer - cycle-counter timer; the session timers (rekey, retry, keepalive, key expiry) are in `wg_session.c` ([Timers](2.sw/README.md#timers))
 - [HKDF](https://eprint.iacr.org/2010/264) - an implementation of the algorithm for expanding the ECDH result
 - [Noise handshake](2.sw/README.md#noise-handshake) - WireGuard's Noise_IKpsk2 initiation and response, and the transport keys; tested against Linux WireGuard
 - [RTC](2.sw/README.md#timestamps-across-a-reboot) - a real-time clock for the TAI64N timestamp, kept increasing across a reboot by a mark in flash
@@ -198,7 +198,7 @@ Details: [3.build/pypeline_build](3.build/pypeline_build/README.md).
 The [Wireguard FPGA test bench](4.sim/README.md) aims to have a flexible approach to simulation which allows a common test environment to be used whilst selecting between alternative CPU components, one of which uses the [_VProc_ virtual processor](https://github.com/wyvernSemi/vproc) co-simulation element. This allows simulations to be fully HDL, with a RISC-V processor RTL implementation (eduBOS5 or PicoRV32), or to co-simulate software using the virtual processor, with a significant speed up in simulation times. The test bench has the following features:
 
 * A [_VProc_](https://github.com/wyvernSemi/vproc) virtual processor based [`soc_cpu.VPROC`](4.sim/models/README.md#soc_cpuvproc) component
-  * [Selectable](4.sim/README.md#auto-selection-of-soc_cpu-component) between this or an RTL softcore
+  * [Selectable](4.sim/README.md#selecting-the-soc_cpu-component) between this or an RTL softcore
   * Can run natively compiled test code
   * Can run the application compiled natively with the [auto-generated co-sim HAL](3.build/README.md#csr-hal-compilation)
   * Can run RISC-V compiled code using the [rv32 RISC-V ISS model](4.sim/models/rv32/README.md)
@@ -208,10 +208,10 @@ The [Wireguard FPGA test bench](4.sim/README.md) aims to have a flexible approac
 * The [_udpIpPg VIP_](https://github.com/wyvernSemi/udpIpPg) is used to drive the logic's four ethernet ports in a four port [`bfm_ethernet`](4.sim/models/README.md#the-bfm_ethernet-ethernet-driver-module) block.
   * An [MDIO slave interface](4.sim/models/README.md#the-bfm_phy_mdio-mdio-slave-driver-module) is also provided that maps *mem_model* memory areas to the registers with instantiated *mem_model* components
 
-The figure below shows an oveview block diagram of the test bench HDL.
+The figure below shows an overview block diagram of the test bench HDL.
 
 <div align="center">
-   <img src="https://github.com/user-attachments/assets/98cb3a19-11c7-4470-a4e1-41c503429e14" width=600>
+   <img width="60%" alt="Test bench block diagram" src="https://github.com/user-attachments/assets/98cb3a19-11c7-4470-a4e1-41c503429e14">
 </div>
 
 More details on the architecture and usage of the Wireguard test bench can be found in the [README.md](4.sim/README.md) in the `4.sim` directory.
@@ -339,7 +339,7 @@ Getting a good feel for our Fmax is also a goal of this take. Artix-7 does not s
 ## Take2
 **Implementation of a basic, statically pre-configured Wireguard link**
 
-It it in this take that we start creating hardware Datapath and hardening Wireguard encryption protocols, all using Vivado and Xilinx primitives.
+It is in this take that we start creating hardware Datapath and hardening Wireguard encryption protocols, all using Vivado and Xilinx primitives.
 
 - ✅ Integration of collected RTL blocks into a coherent HW system that implements the basic Wireguard datapath for a handful of manually pre-configured channels.
   - Corundum FPGA-based NIC and platform for opensource Ethernet development [Ref3]
@@ -377,9 +377,9 @@ This work package is about hardware/software codesign and integration. The firmw
 **VPN Tunnel: Session initialization, maintenance, and secure closure**
 
 This is about managing the bring-up, maintenance and tear-down of VPN tunnels between two devices.
-- [ ] Session Initialization: Starting the handshake process to establish secure communication with another device
-- [ ] Session Maintenance: Keeping the session active through the regular exchange of control messages, which allows detection and recovery from problems such as connection interruptions
-- [ ] Session Closure: Securely close the VPN tunnel when communication is no longer needed, ensuring that all temporary keys and sensitive data are deleted
+- ✅ Session Initialization: Starting the handshake process to establish secure communication with another device (simulation and Linux WireGuard interop; board test pending)
+- ✅ Session Maintenance: Keeping the session active through the regular exchange of control messages, which allows detection and recovery from problems such as connection interruptions (rekey, retransmit, keepalive, session pool; simulation, board test pending)
+- ✅ Session Closure: Securely close the VPN tunnel when communication is no longer needed, ensuring that all temporary keys and sensitive data are deleted (key expiry wipe, stack scrub; simulation, board test pending)
 
 ## Take5
 **Testing, Profiling and Porting to OpenXC7**
@@ -392,7 +392,7 @@ This is about managing the bring-up, maintenance and tear-down of VPN tunnels be
   - This is challenging, as openXC7 has thus far been crashing for NES SV
   - Ported to openXC7 v1.0.0 (Yosys 0.69 + nextpnr-himbaechel) on 2026-10-21, now with `read_slang` instead of sv2v; built from openXC7 main since 2026-11-26 ([3.build](3.build/README.md#hw-compilation---openxc7))
 
-- ✅ Timing closure with openXC7 v1.0.0: eduBOS5 meets every clock at the default seed 2 (seed sweep 2026-11-23, [#3](https://github.com/chili-chips/wireguard-fpga/issues/3)); RX margins are thin, so sweep again after RTL changes. With the DUMMY switch: the real switch does not route yet ([#68](https://github.com/chili-chips/wireguard-fpga/issues/68)). We build openXC7 main since 2026-11-26
+- ✅ Timing closure with openXC7 v1.0.0: eduBOS5 meets every clock at the default seed 2 (seed sweep 2026-11-23, [#3](https://github.com/chili-chips/wireguard-fpga/issues/3), before the TRNG, RTC and flash; to be swept again on main); RX margins are thin, so sweep again after RTL changes. With the DUMMY switch: the real switch does not route yet ([#68](https://github.com/chili-chips/wireguard-fpga/issues/68)). We build openXC7 main since 2026-11-26
   - This is definitely challenging, given that openXC7 is currently without accurate timing-driven STA
 
 - ✅ Filing bug tickets with open source developers for issues found in their tools, supporting them all the way to the resolution
@@ -469,7 +469,7 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
  <a href="https://github.com/JulianKemmerer/PipelineC#what-is-pypelinec"><img width="50%" alt="PypelineC logo" src="0.doc/artwork/pypelinec.logo.png"></a>
 </div>
 
-**openXC7**, with **Yosys** at its core, turns RTL into a loadable FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL+headers+RegMap docs. **Verilator**, **slang** and **Verible** keep our RTL clean, and Verilator runs the SoC co-simulation. **cocotb** with **GHDL** verifies the generated crypto cores. **WaveCrux** decodes our waveforms: Ethernet, AXI-Stream and ChaCha20-Poly1305, and checks every tag. **[checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl)** (`8ce297e2`), a Yosys plugin, checks our clock and reset domain crossings in CI. **LintCrux** runs GHDL, Verilator, Verible, slang and svlint in one CI gate. **fpgacapZero** is our open on-chip logic analyzer, in place of the closed-source ChipScope ILA. **[sv2v](https://github.com/zachjs/sv2v)** converted our SystemVerilog for the first openXC7 port, and is still there as `FRONTEND=sv2v`. But, that's not everything that made this project possible -- Thank you all for these wonderful tools :sparkles:.
+**openXC7**, with **Yosys** at its core, turns RTL into a loadable FPGA bitfile. **PeakRDL** turns our SystemRDL file into CSR RTL+headers+RegMap docs. **Verilator**, **slang** and **Verible** keep our RTL clean, and Verilator runs the SoC co-simulation. **cocotb** with **GHDL** verifies the generated crypto cores. **WaveCrux** decodes our waveforms: Ethernet, AXI-Stream and ChaCha20-Poly1305, and checks every tag. **[checkrtl](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl)** (`805c2dcf`), a Yosys plugin, checks our clock and reset domain crossings in CI. **LintCrux** runs GHDL, Verilator, Verible, slang and svlint in one CI gate. **fpgacapZero** is our open on-chip logic analyzer, in place of the closed-source ChipScope ILA. **[sv2v](https://github.com/zachjs/sv2v)** converted our SystemVerilog for the first openXC7 port, and is still there as `FRONTEND=sv2v`. But, that's not everything that made this project possible -- Thank you all for these wonderful tools :sparkles:.
 
 <div align="center"> 
   <a href="https://github.com/openXC7"><img alt="openXC7 logo" width="35%" src="0.doc/artwork/openXC7.logo.png"></a>
@@ -501,15 +501,15 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
 ### Community Outreach
 **Spotlight:** [IEEE Xplore paper](https://ieeexplore.ieee.org/document/11773138), "High-Throughput ChaCha20-Poly1305 Accelerator for WireGuard VPN Using PipelineC", at the [18th International Conference on Human System Interaction (HSI 2026)](https://hsi2026.welcometohsi.org/), Sarajevo, July 15-17, 2026
 
-<p align="center">
+<div align="center">
   <a href="https://ieeexplore.ieee.org/document/11773138"><img alt="IEEE Xplore: High-Throughput ChaCha20-Poly1305 Accelerator for WireGuard VPN Using PipelineC; HSI 2026, Sarajevo, July 15-17; International Burch University, IEEE Industrial Electronics Society, Gdansk University of Technology" width="60%" src="0.doc/conference-papers/hsi-2026.ieee-xplore.png"></a>
-</p>
+</div>
 
 **Spotlight:** [FPGA Conference Europe 2025, Munich](https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-share-7347534736002605056-S4I2/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU): Simon Southwell on this project's co-simulation ([slides](0.doc/conference-papers/FPGA-Conf-Europe--CoSim.2025-07-03.pdf))
 
-<p align="center">
+<div align="center">
   <a href="https://www.linkedin.com/posts/simon-southwell-7684482_had-a-great-time-at-the-fpga-conference-europe-share-7347534736002605056-S4I2/?utm_source=share&utm_medium=member_desktop&rcm=ACoAAAJv-TcBSi_5ff0VNMrInrT-xg44YF3jnyU"><img alt="Simon Southwell's LinkedIn post: FPGA Conference Europe 2025, Munich" width="60%" src="0.doc/conference-papers/fpga-conference-europe-2025.southwell.png"></a>
-</p>
+</div>
 
 **Sampler of relevant Postings:**
 
@@ -546,7 +546,7 @@ If it was not for **Julian Kemmerer's** unreserved support helping us move our t
 | PipelineC (Pypeline) | [PipelineC#397](https://github.com/JulianKemmerer/PipelineC/issues/397) | feature: faster sweep, with less repeated whole-design synthesis ([#38](https://github.com/chili-chips/wireguard-fpga/issues/38)) | open |
 | PipelineC (Pypeline) | [PipelineC#398](https://github.com/JulianKemmerer/PipelineC/issues/398) | feature: formal equivalence (LEQ) between the Python source and the generated HDL ([#42](https://github.com/chili-chips/wireguard-fpga/issues/42)) | open |
 | PipelineC (Pypeline) | [PipelineC#400](https://github.com/JulianKemmerer/PipelineC/issues/400) | feature: unique module names per top (`--module_prefix`); the encrypt and decrypt netlists share 419 names ([#59](https://github.com/chili-chips/wireguard-fpga/issues/59)) | fixed in 4e7a7ced (`--module_prefix`), closed; `soc/*.v.gz` rebuilt with it 2026-11-23 (65.6 MHz, simulation only) |
-| PipelineC (Pypeline) | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) | fails on Python 3.14: a `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | fixed in 52ece57c, which [`pipelinec.ref`](3.build/pypeline_build/pipelinec.ref) names |
+| PipelineC (Pypeline) | [PipelineC#417](https://github.com/JulianKemmerer/PipelineC/issues/417) | fails on Python 3.14: a `Reg[...]` annotation with a factory-local type (`make_dwidth_widen`) ([#107](https://github.com/chili-chips/wireguard-fpga/issues/107)) | fixed in 52ece57c; [`pipelinec.ref`](3.build/pypeline_build/pipelinec.ref) names a newer commit |
 | PipelineC (Pypeline) | [PipelineC#418](https://github.com/JulianKemmerer/PipelineC/issues/418) | feature: native simulation with random start values, to find a missing reset ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) | open |
 | PipelineC (Pypeline) | [PipelineC#419](https://github.com/JulianKemmerer/PipelineC/issues/419) | native simulation rejects a clock with a reset imported by name ([#111](https://github.com/chili-chips/wireguard-fpga/issues/111)) | open |
 | JanusHDL | [#1](https://github.com/chili-chips/wireguard-fpga/issues/1) | 0.17.0: what simulates and what does not | all listed items fixed in 0.21.0, `+define+SYNTHESIS` workaround removed; on 0.22.0 the full co-simulation ends (15 min 38 s), on 0.31.0 with `--strict` in 347 s; the crypto benches: [#64](https://github.com/chili-chips/wireguard-fpga/issues/64) |

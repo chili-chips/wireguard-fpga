@@ -1,25 +1,40 @@
 /**
  * @file poly1305.c
- * @brief Simple implementation of Poly1305 MAC algorithm
+ * @brief Simple implementation of Poly1305 MAC algorithm (RFC 8439)
+ *
+ * The 130-bit numbers are kept in five 26-bit limbs (the "donna-32" layout).
+ * A 26-bit limb times a 26-bit limb (times 5 at most) fits in 64 bits, and a
+ * sum of five such products still fits, so a 32-bit CPU needs only
+ * 32x32->64-bit multiplies (MUL + MULHU on RV32IM).
+ *
+ * Reduction uses 2^130 = 5 (mod 2^130 - 5): whatever spills over bit 130
+ * comes back in at the bottom times 5.
  */
 
 #include "poly1305.h"
 #include "string_bare.h"
 
 #define BLOCK_SIZE 16
+#define MASK26 0x3ffffffu
 
 /**
- * @brief 130-bit prime: 2^130 - 5
+ * @brief Read a 32-bit little-endian value (byte by byte: no alignment needed)
  */
-static const uint64_t PRIME[3] = {0xFFFFFFFFFFFFFFFB, 0xFFFFFFFFFFFFFFFF, 0x3};
-
-/**
- * @brief Structure to hold a 320-bit unsigned integer for Poly1305 calculations
- */
-typedef struct
+static uint32_t load_le32(const uint8_t *p)
 {
-    uint64_t limbs[5]; // 64-bit limbs
-} uint320_t;
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/**
+ * @brief Write a 32-bit value little-endian
+ */
+static void store_le32(uint8_t *p, uint32_t v)
+{
+    p[0] = (uint8_t)(v);
+    p[1] = (uint8_t)(v >> 8);
+    p[2] = (uint8_t)(v >> 16);
+    p[3] = (uint8_t)(v >> 24);
+}
 
 /**
  * @brief Apply clamping to the 'r' part of the key
@@ -38,131 +53,169 @@ static void clamp(uint8_t r[16])
 }
 
 /**
- * @brief Copy bytes to a uint320_t
+ * @brief Split a 16-byte little-endian number into five 26-bit limbs
  *
- * @param dst Destination uint320_t
- * @param src Source byte array
- * @param len Number of bytes to copy (max 40)
+ * Limb i holds bits 26*i .. 26*i+25; it starts in byte 3*i at bit 2*i.
  */
-static void bytes_to_uint320(uint320_t *dst, const uint8_t *src, size_t len)
+static void bytes_to_limbs(uint32_t limbs[5], const uint8_t b[16])
 {
-    memset(dst->limbs, 0, sizeof(dst->limbs));
-
-    for (size_t i = 0; i < len && i < 40; i++)
-    {
-        size_t limb_idx = i / 8;
-        size_t bit_shift = (i % 8) * 8;
-        dst->limbs[limb_idx] |= ((uint64_t)src[i]) << bit_shift;
-    }
+    limbs[0] = (load_le32(b + 0)) & MASK26;
+    limbs[1] = (load_le32(b + 3) >> 2) & MASK26;
+    limbs[2] = (load_le32(b + 6) >> 4) & MASK26;
+    limbs[3] = (load_le32(b + 9) >> 6) & MASK26;
+    limbs[4] = (load_le32(b + 12) >> 8);
 }
 
 /**
- * @brief Add two uint320_t values
+ * @brief Hash one 16-byte block: h = (h + block + hibit * 2^128) * r mod p
  *
- * @param res Result: a + b
- * @param a First operand
- * @param b Second operand
+ * @param hibit 1 for a full block; 0 for the padded last block, which
+ *              already carries its 0x01 byte
  */
-static void uint320_add(uint320_t *res, const uint320_t *a, const uint320_t *b)
+static void poly1305_block(poly1305_ctx *ctx, const uint8_t m[16], uint32_t hibit)
 {
-    uint64_t carry = 0;
+    const uint32_t r0 = ctx->r[0], r1 = ctx->r[1], r2 = ctx->r[2], r3 = ctx->r[3], r4 = ctx->r[4];
 
-    for (int i = 0; i < 5; i++)
+    // r * 5 for the limbs that wrap past 2^130 (2^130 = 5 mod p)
+    const uint32_t s1 = r1 * 5, s2 = r2 * 5, s3 = r3 * 5, s4 = r4 * 5;
+
+    // h += m
+    uint32_t m_limbs[5];
+    bytes_to_limbs(m_limbs, m);
+    uint32_t h0 = ctx->h[0] + m_limbs[0];
+    uint32_t h1 = ctx->h[1] + m_limbs[1];
+    uint32_t h2 = ctx->h[2] + m_limbs[2];
+    uint32_t h3 = ctx->h[3] + m_limbs[3];
+    uint32_t h4 = ctx->h[4] + m_limbs[4] + (hibit << 24); // bit 128 = bit 24 of limb 4
+
+    // h * r, schoolbook, with the wrapped products folded back times 5
+    uint64_t d0 = (uint64_t)h0 * r0 + (uint64_t)h1 * s4 + (uint64_t)h2 * s3 + (uint64_t)h3 * s2 + (uint64_t)h4 * s1;
+    uint64_t d1 = (uint64_t)h0 * r1 + (uint64_t)h1 * r0 + (uint64_t)h2 * s4 + (uint64_t)h3 * s3 + (uint64_t)h4 * s2;
+    uint64_t d2 = (uint64_t)h0 * r2 + (uint64_t)h1 * r1 + (uint64_t)h2 * r0 + (uint64_t)h3 * s4 + (uint64_t)h4 * s3;
+    uint64_t d3 = (uint64_t)h0 * r3 + (uint64_t)h1 * r2 + (uint64_t)h2 * r1 + (uint64_t)h3 * r0 + (uint64_t)h4 * s4;
+    uint64_t d4 = (uint64_t)h0 * r4 + (uint64_t)h1 * r3 + (uint64_t)h2 * r2 + (uint64_t)h3 * r1 + (uint64_t)h4 * r0;
+
+    // Carry each limb into the next; the carry out of limb 4 comes back times 5
+    uint32_t c;
+    c = (uint32_t)(d0 >> 26); h0 = (uint32_t)d0 & MASK26;
+    d1 += c; c = (uint32_t)(d1 >> 26); h1 = (uint32_t)d1 & MASK26;
+    d2 += c; c = (uint32_t)(d2 >> 26); h2 = (uint32_t)d2 & MASK26;
+    d3 += c; c = (uint32_t)(d3 >> 26); h3 = (uint32_t)d3 & MASK26;
+    d4 += c; c = (uint32_t)(d4 >> 26); h4 = (uint32_t)d4 & MASK26;
+    h0 += c * 5; c = h0 >> 26; h0 &= MASK26;
+    h1 += c;
+
+    ctx->h[0] = h0;
+    ctx->h[1] = h1;
+    ctx->h[2] = h2;
+    ctx->h[3] = h3;
+    ctx->h[4] = h4;
+}
+
+void poly1305_init(poly1305_ctx *ctx, const uint8_t *key)
+{
+    uint8_t r_bytes[16];
+
+    // r = first half of the key, clamped as the spec says
+    memcpy(r_bytes, key, 16);
+    clamp(r_bytes);
+    bytes_to_limbs(ctx->r, r_bytes);
+
+    // s = second half of the key, added at the end
+    for (int i = 0; i < 4; i++)
+        ctx->s[i] = load_le32(key + 16 + 4 * i);
+
+    // Accumulator starts at 0
+    memset(ctx->h, 0, sizeof(ctx->h));
+    ctx->leftover = 0;
+}
+
+void poly1305_update(poly1305_ctx *ctx, const uint8_t *message, size_t message_length)
+{
+    // Top up a partly filled block first
+    if (ctx->leftover > 0)
     {
-        uint64_t sum = a->limbs[i] + b->limbs[i] + carry;
-        carry = (sum < a->limbs[i]) || (sum == a->limbs[i] && carry);
-        res->limbs[i] = sum;
+        size_t want = BLOCK_SIZE - ctx->leftover;
+        if (want > message_length)
+            want = message_length;
+        memcpy(ctx->buffer + ctx->leftover, message, want);
+        ctx->leftover += want;
+        message += want;
+        message_length -= want;
+        if (ctx->leftover < BLOCK_SIZE)
+            return;
+        poly1305_block(ctx, ctx->buffer, 1);
+        ctx->leftover = 0;
+    }
+
+    // Full blocks straight from the message
+    while (message_length >= BLOCK_SIZE)
+    {
+        poly1305_block(ctx, message, 1);
+        message += BLOCK_SIZE;
+        message_length -= BLOCK_SIZE;
+    }
+
+    // Keep the rest for later
+    if (message_length > 0)
+    {
+        memcpy(ctx->buffer, message, message_length);
+        ctx->leftover = message_length;
     }
 }
 
-/**
- * @brief Multiply two uint320_t values
- *
- * @param res Result: a * b
- * @param a First operand
- * @param b Second operand
- */
-static void uint320_mul(uint320_t *res, const uint320_t *a, const uint320_t *b)
+void poly1305_finish(poly1305_ctx *ctx, uint8_t *auth_tag)
 {
-    uint320_t temp;
-    memset(&temp, 0, sizeof(temp));
-
-    // Schoolbook multiplication algorithm
-    for (int i = 0; i < 5; i++)
+    // Last partial block: append the 0x01 byte, zero-fill, no 2^128 bit
+    if (ctx->leftover > 0)
     {
-        uint64_t carry = 0;
-        for (int j = 0; j < 5 - i; j++)
-        {
-            uint64_t high;
-            uint64_t low;
-            uint64_t product = a->limbs[i] * b->limbs[j];
-            uint64_t old_value = temp.limbs[i + j];
-
-            // Add previous value and carry
-            low = product + old_value;
-            high = (low < product) ? 1 : 0;
-            low += carry;
-            high += (low < carry) ? 1 : 0;
-
-            temp.limbs[i + j] = low;
-            carry = high;
-        }
+        ctx->buffer[ctx->leftover] = 1;
+        for (size_t i = ctx->leftover + 1; i < BLOCK_SIZE; i++)
+            ctx->buffer[i] = 0;
+        poly1305_block(ctx, ctx->buffer, 0);
     }
 
-    memcpy(res, &temp, sizeof(uint320_t));
-}
+    uint32_t h0 = ctx->h[0], h1 = ctx->h[1], h2 = ctx->h[2], h3 = ctx->h[3], h4 = ctx->h[4];
+    uint32_t c;
 
-/**
- * @brief Reduce a uint320_t modulo 2^130 - 5
- *
- * @param a Value to reduce
- */
-static void uint320_mod_prime(uint320_t *a)
-{
-    // First, handle the high bits (greater than or equal to 2^130)
-    uint64_t mask = 0x3FFFFFFFFFF; // 2^130 - 1
-    uint64_t high_bits = a->limbs[2] & ~mask;
-    if (high_bits || a->limbs[3] || a->limbs[4])
-    {
-        // We have bits above 2^130, need to reduce
+    // Fully carry h, so every limb is below 2^26
+    c = h1 >> 26; h1 &= MASK26;
+    h2 += c; c = h2 >> 26; h2 &= MASK26;
+    h3 += c; c = h3 >> 26; h3 &= MASK26;
+    h4 += c; c = h4 >> 26; h4 &= MASK26;
+    h0 += c * 5; c = h0 >> 26; h0 &= MASK26;
+    h1 += c;
 
-        // Clear high bits
-        a->limbs[2] &= mask;
-        a->limbs[3] = 0;
-        a->limbs[4] = 0;
+    // g = h + 5 - 2^130 = h - p; if g is not negative, h >= p and the result is g
+    uint32_t g0 = h0 + 5; c = g0 >> 26; g0 &= MASK26;
+    uint32_t g1 = h1 + c; c = g1 >> 26; g1 &= MASK26;
+    uint32_t g2 = h2 + c; c = g2 >> 26; g2 &= MASK26;
+    uint32_t g3 = h3 + c; c = g3 >> 26; g3 &= MASK26;
+    uint32_t g4 = h4 + c - (1u << 26);
 
-        // Multiply high bits by 5 and add to low bits
-        uint320_t mul5;
-        memset(&mul5, 0, sizeof(mul5));
+    // Pick h or g without a branch (constant time): mask = all ones if g >= 0
+    uint32_t mask = (g4 >> 31) - 1;
+    h0 = (h0 & ~mask) | (g0 & mask);
+    h1 = (h1 & ~mask) | (g1 & mask);
+    h2 = (h2 & ~mask) | (g2 & mask);
+    h3 = (h3 & ~mask) | (g3 & mask);
+    h4 = (h4 & ~mask) | (g4 & mask);
 
-        // high_bits * 5
-        mul5.limbs[0] = (high_bits >> 2) * 5;
+    // Repack the 26-bit limbs into four 32-bit words (bits above 128 drop)
+    uint32_t w0 = h0 | (h1 << 26);
+    uint32_t w1 = (h1 >> 6) | (h2 << 20);
+    uint32_t w2 = (h2 >> 12) | (h3 << 14);
+    uint32_t w3 = (h3 >> 18) | (h4 << 8);
 
-        // Add to original value
-        uint320_add(a, a, &mul5);
-    }
+    // tag = (h + s) mod 2^128
+    uint64_t f;
+    f = (uint64_t)w0 + ctx->s[0];             store_le32(auth_tag + 0, (uint32_t)f);
+    f = (uint64_t)w1 + ctx->s[1] + (f >> 32); store_le32(auth_tag + 4, (uint32_t)f);
+    f = (uint64_t)w2 + ctx->s[2] + (f >> 32); store_le32(auth_tag + 8, (uint32_t)f);
+    f = (uint64_t)w3 + ctx->s[3] + (f >> 32); store_le32(auth_tag + 12, (uint32_t)f);
 
-    // Check if result is still >= 2^130 - 5
-    if ((a->limbs[2] & mask) == mask &&
-        a->limbs[1] == 0xFFFFFFFFFFFFFFFF &&
-        a->limbs[0] >= 0xFFFFFFFFFFFFFFFB)
-    {
-
-        // Subtract 2^130 - 5
-        uint64_t borrow = 0;
-        uint64_t diff;
-
-        diff = a->limbs[0] - 0xFFFFFFFFFFFFFFFB;
-        borrow = (diff > a->limbs[0]) ? 1 : 0;
-        a->limbs[0] = diff;
-
-        diff = a->limbs[1] - 0xFFFFFFFFFFFFFFFF - borrow;
-        borrow = (diff > a->limbs[1]) || (diff == a->limbs[1] && borrow);
-        a->limbs[1] = diff;
-
-        a->limbs[2] -= borrow;
-        a->limbs[2] &= mask; // Ensure top bits are zero
-    }
+    // Wipe the key material
+    memset(ctx, 0, sizeof(*ctx));
 }
 
 /**
@@ -175,78 +228,17 @@ static void uint320_mod_prime(uint320_t *a)
  */
 void poly1305_mac(uint8_t *auth_tag, const uint8_t *key, const uint8_t *message, size_t message_length)
 {
-    uint8_t r_bytes[16]; // r part of the key
-    uint8_t s_bytes[16]; // s part of the key
-
-    // Split key into r and s components
-    memcpy(r_bytes, key, 16);
-    memcpy(s_bytes, key + 16, 16);
-
-    // Clamp r according to the spec
-    clamp(r_bytes);
-
-    // Convert r and s to uint320_t
-    uint320_t r, s, a;
-    memset(&a, 0, sizeof(a)); // Initialize accumulator to 0
-    bytes_to_uint320(&r, r_bytes, 16);
-    bytes_to_uint320(&s, s_bytes, 16);
-
-    // Process message in 16-byte blocks
-    size_t blocks = message_length / BLOCK_SIZE;
-    size_t remain = message_length % BLOCK_SIZE;
-
-    // Process full blocks
-    for (size_t i = 0; i < blocks; i++)
-    {
-        uint320_t n;
-        bytes_to_uint320(&n, message + (i * BLOCK_SIZE), BLOCK_SIZE);
-
-        // Set the high bit (2^128)
-        n.limbs[2] |= 0x1;
-
-        // a += n
-        uint320_add(&a, &a, &n);
-
-        // a *= r
-        uint320_t temp = a;
-        uint320_mul(&a, &temp, &r);
-
-        // a %= p
-        uint320_mod_prime(&a);
-    }
-
-    // Process remaining bytes
-    if (remain > 0)
-    {
-        uint8_t last_block[BLOCK_SIZE] = {0};
-        memcpy(last_block, message + (blocks * BLOCK_SIZE), remain);
-
-        // Add the padding byte
-        last_block[remain] = 0x01;
-
-        uint320_t n;
-        bytes_to_uint320(&n, last_block, BLOCK_SIZE);
-
-        // a += n
-        uint320_add(&a, &a, &n);
-
-        // a *= r
-        uint320_t temp = a;
-        uint320_mul(&a, &temp, &r);
-
-        // a %= p
-        uint320_mod_prime(&a);
-    }
-
-    // a += s
-    uint320_add(&a, &a, &s);
-
-    // Copy the first 16 bytes to output
-    memcpy(auth_tag, &a, 16);
+    poly1305_ctx ctx;
+    poly1305_init(&ctx, key);
+    poly1305_update(&ctx, message, message_length);
+    poly1305_finish(&ctx, auth_tag);
 }
 
 /**
  * @brief Verify if two Poly1305 tags match
+ *
+ * Constant time: looks at all 16 bytes whatever they hold, so the run time
+ * does not tell an attacker how many leading bytes were right.
  *
  * @param tag1 First tag to compare
  * @param tag2 Second tag to compare
@@ -254,10 +246,11 @@ void poly1305_mac(uint8_t *auth_tag, const uint8_t *key, const uint8_t *message,
  */
 int poly1305_verify(const uint8_t *tag1, const uint8_t *tag2)
 {
-    uint64_t *a_hi = (uint64_t *)(tag1);
-    uint64_t *a_lo = (uint64_t *)(tag1 + 8);
-    uint64_t *b_hi = (uint64_t *)(tag2);
-    uint64_t *b_lo = (uint64_t *)(tag2 + 8);
+    uint32_t diff = 0;
 
-    return (a_hi[0] == b_hi[0]) && (a_lo[0] == b_lo[0]);
+    for (int i = 0; i < POLY1305_TAG_SIZE; i++)
+        diff |= (uint32_t)(tag1[i] ^ tag2[i]);
+
+    // diff is 0..255: (diff - 1) >> 31 is 1 only for diff == 0
+    return (int)((diff - 1) >> 31);
 }

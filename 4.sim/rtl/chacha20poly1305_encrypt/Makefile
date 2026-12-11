@@ -13,6 +13,9 @@ SEED   = off
 
 include ../sim.mk
 
+# the bench prints RESULT: PASS or RESULT: FAIL; a run without PASS fails too
+CHECK = @grep -q "RESULT: PASS" $(OUT)/sim.log && ! grep -q "RESULT: FAIL" $(OUT)/sim.log
+
 # -----------------------------------------------------------------------------
 # Project:     WireGuard-FPGA
 # Description: NLnet-funded open-source implementation

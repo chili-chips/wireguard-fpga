@@ -3,3 +3,11 @@ https://github.com/JulianKemmerer/PipelineC/blob/master/examples/pypeline/chacha
 https://github.com/JulianKemmerer/PipelineC/blob/master/docs/pypeline_sim_DESIGN.md#pipelined-native-sim-non---comb-pypelinec---sim
 
 https://github.com/JulianKemmerer/PipelineC/blob/master/docs/pypeline_DESIGN.md
+
+Files here:
+- wireguard-pypeline-sim-light: the README's opening image (.drawio source, .png export).
+- Sims-Illustrated---Starring-Pypeline, pypeline-sim-debug-diagram-light,
+  PypelineC-Sim-ORIGINAL: illustrations for the PipelineC write-up (2026-08/09).
+- Pepper.png: the chili logo used in the diagrams.
+- VITIS-Reference.png: a style reference for the opening image (C++ to Vitis HLS to RTL).
+- diagram.html: the build's hierarchy browser, copied on 2026-11-20 (before #32).

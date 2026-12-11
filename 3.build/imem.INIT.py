@@ -11,9 +11,9 @@ import os
 import sys
 import struct
 
-inp_file = './sw_build/main.bin'
-
-out_dir  = './sw_build/'
+# the build folder (MakefileSW SW_BLD): main.bin in, imem.INIT.vh out
+out_dir  = sys.argv[1] if len(sys.argv) > 1 else './sw_build/'
+inp_file = os.path.join(out_dir, 'main.bin')
 out_file = os.path.join(out_dir, 'imem.INIT.vh')
 
 imem_text = ''

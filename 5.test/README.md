@@ -12,6 +12,8 @@ SPDX-License-Identifier: BSD-3-Clause
 |---|---|---|---|
 | `wireguard-fpga.2026-12-04.4f86fff.bit` | `4f86fff` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.624 ns on the 80 MHz clock |
 
+This bitfile predates five firmware commits. Its `config routes` asks `Entry index (0-63) [0]:` (no `auto`, no out-of-order refusal, #118), and it lacks the no-drain key removal: the messages of step 7's last paragraph need a newer build.
+
 Load it over JTAG, from `3.build/hw_build.Vivado`:
 
 ```
@@ -24,7 +26,7 @@ From the simplest to the whole system: go on only when a step passes. Steps 1 to
 
 ### 1. UART CLI
 
-Open the terminal at 115200 baud (`minicom -D /dev/ttyUSB0`), then load the bitfile.
+Open the terminal at 115200 baud (`minicom -b 115200 -D /dev/ttyUSB0`), then load the bitfile.
 
 | Do | Pass |
 |---|---|
@@ -50,7 +52,7 @@ sudo ping -i 0.01 -c 10000 -s 1472 192.168.1.98     # the longest frames, 100 s
 
 ### 3. Routing in the clear, at full rate
 
-The CPU answers the pings of step 2. Here the data plane forwards by itself. Host A on eth2 (192.168.10.2), host B on eth3 (192.168.20.2), each with its port as the gateway. Two entries with `config routes`, Encrypt 0: 192.168.10.0 to interface 2, 192.168.20.0 to interface 3.
+The CPU answers the pings of step 2. Here the data plane forwards by itself. First `config network`: eth2 192.168.10.1/24, eth3 192.168.20.1/24. Host A on eth2 (192.168.10.2), host B on eth3 (192.168.20.2), each with its port as the gateway. Two entries with `config routes`, Encrypt 0: 192.168.10.0 to interface 2, 192.168.20.0 to interface 3.
 
 ```
 ping 192.168.20.2               # from host A; the first one is lost to ARP
@@ -86,7 +88,7 @@ One board and a PC with `wireguard-tools`: the handshake, the keys and the data 
 
 ### 5. WireGuard between two boards
 
-The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable.
+The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable. That section uses static test keys; for WireGuard sessions, set up the peers with `wg key` and `wg peer add` as in step 4.
 
 **Pass:** host A pings host B; on the cable there are only WireGuard packets (UDP 51820) and ARP, nothing in the clear; `iperf3` between the hosts for 10 minutes.
 
@@ -112,7 +114,7 @@ A port without link can hold the data plane (it does not drain). Then the consol
 
 ## Lab Test and Validation Setup
 
-After connecting the Alinx AX7201 boards with cables according to the topology, the FPGA must programmed as described in
+After connecting the Alinx AX7201 boards with cables according to the topology, load the bitfile from [Bitfiles](#bitfiles), or build one as described in
 [build process](../3.build/README.md#hw-compilation---vivado).
 
 <div align="center">
@@ -122,10 +124,10 @@ After connecting the Alinx AX7201 boards with cables according to the topology, 
 The AX7201 board provides a USB UART interface, which is used as the WireGuard CLI. A connection to the CLI can be established using a serial terminal application such as minicom:
 
 ```
-minicom -D /dev/ttyUSB0
+minicom -b 115200 -D /dev/ttyUSB0
 ```
 
-Once connected to the CLI, the FPGA can be reset (or reconfigured). This will generate a welcome message on the terminal, as shown in the figure below.
+Once connected to the CLI, the FPGA can be reset (or reconfigured). This will generate a welcome message on the terminal, as shown in the figure below. The figure is from an older firmware: today's banner also prints the hardware version, the configuration source and each port's address and MAC, and `help` lists more commands.
 
 <div align="center">
   <img width="70%" src="../0.doc/Wireguard/wireguard_cli.png">
@@ -176,13 +178,13 @@ Network configuration:
   eth3 subnet mask:  0.0.0.0
   eth4 IP address:   0.0.0.0
   eth4 subnet mask:  0.0.0.0
-  MAC address:       CC:BA:CA:CA:BD:AF
+  MAC address:       CE:BA:CA:CA:BD:AF
   WireGuard on eth:  1
   WireGuard port:    51820
-  eth1 MAC:          CC:BA:CA:CA:BD:AF
-  eth2 MAC:          CC:BA:CA:CA:BD:B0
-  eth3 MAC:          CC:BA:CA:CA:BD:B1
-  eth4 MAC:          CC:BA:CA:CA:BD:B2
+  eth1 MAC:          CE:BA:CA:CA:BD:AF
+  eth2 MAC:          CE:BA:CA:CA:BD:B0
+  eth3 MAC:          CE:BA:CA:CA:BD:B1
+  eth4 MAC:          CE:BA:CA:CA:BD:B2
 (wireguard-fpga)#
 ```
 
@@ -212,13 +214,13 @@ Network configuration:
   eth3 subnet mask:  0.0.0.0
   eth4 IP address:   0.0.0.0
   eth4 subnet mask:  0.0.0.0
-  MAC address:       CC:BA:CA:CA:FA:89
+  MAC address:       CE:BA:CA:CA:FA:89
   WireGuard on eth:  1
   WireGuard port:    51820
-  eth1 MAC:          CC:BA:CA:CA:FA:89
-  eth2 MAC:          CC:BA:CA:CA:FA:8A
-  eth3 MAC:          CC:BA:CA:CA:FA:8B
-  eth4 MAC:          CC:BA:CA:CA:FA:8C
+  eth1 MAC:          CE:BA:CA:CA:FA:89
+  eth2 MAC:          CE:BA:CA:CA:FA:8A
+  eth3 MAC:          CE:BA:CA:CA:FA:8B
+  eth4 MAC:          CE:BA:CA:CA:FA:8C
 (wireguard-fpga)#
 ```
 
@@ -230,7 +232,7 @@ Enter new routing table entry:
   Entry index (0-63, or auto) [auto]: 0
   Destination IP address [0.0.0.0]: 192.168.20.0
   Subnet mask [0.0.0.0]: 255.255.255.0
-  Peer index (0-63) [0]: 1
+  Peer index (0-63; a WireGuard peer if Encrypt is 1) [0]: 1
   Encrypt (0/1: through the tunnel to the peer) [0]: 1
   Destination interface (0-7) [0]: 1
   Gateway (0.0.0.0: directly connected) [0.0.0.0]:
@@ -242,7 +244,7 @@ Enter new routing table entry:
   Entry index (0-63, or auto) [auto]: 1
   Destination IP address [0.0.0.0]: 192.168.10.0
   Subnet mask [0.0.0.0]: 255.255.255.0
-  Peer index (0-63) [0]: 0
+  Peer index (0-63; a WireGuard peer if Encrypt is 1) [0]: 0
   Encrypt (0/1: through the tunnel to the peer) [0]: 0
   Destination interface (0-7) [0]: 2
   Gateway (0.0.0.0: directly connected) [0.0.0.0]:
@@ -252,17 +254,17 @@ Routing table entry updated.
 (wireguard-fpga)#
 ```
 
-Next, we still need to configure the WireGuard peer: its MACs are the two nodes' eth1 MACs. A key goes in as base64, as WireGuard tools print it (`wg genkey`, 44 characters). Or press Enter and give 64 hex digits, 8 per prompt, starting from key byte 31: the key is one little-endian 256-bit number (`csr.rdl`).
+Next, we still need to configure the WireGuard peer: its MACs are the two nodes' eth1 MACs. These are static test keys, a data-plane test with no handshake: the entries are cleared at boot and not saved (`save` stores their encrypt route as a drop route). For a real tunnel, use `wg key` and `wg peer add` on both nodes, as in step 4. A key goes in as base64, as WireGuard tools print it (`wg genkey`, 44 characters). Or press Enter and give 64 hex digits, 8 per prompt, starting from key byte 31: the key is one little-endian 256-bit number (`csr.rdl`).
 
 ```
 (wireguard-fpga)# config cryptokeys
 Enter new cryptokey table entry:
   Entry index (1-63) [1]:
-  Local MAC address [000000000000]: CCBACACABDAF
+  Local MAC address [000000000000]: CEBACACABDAF
   Local IP address [0.0.0.0]: 192.168.1.98
   Local port (0-65535) [0]: 51820
   Local ID (8 hex digits) [00000000]: CCBACA01
-  Remote MAC address [000000000000]: CCBACACAFA89
+  Remote MAC address [000000000000]: CEBACACAFA89
   Remote IP address [0.0.0.0]: 192.168.1.99
   Remote port (0-65535) [0]: 51820
   Remote ID (8 hex digits) [00000000]: CCBACA41
@@ -286,12 +288,13 @@ Enter new cryptokey table entry:
   Decryption key (8th 8 hex digits) [00000000]: 76543210
   Reset send/recv counters? (y/n) [n]: y
 Cryptokey table entry updated.
-  (1) Local MAC: CCBACACABDAF, Local IP: 192.168.1.98, Local port: 51820, Local ID: 0xCCBACA01
-    Remote MAC: CCBACACAFA89, Remote IP: 192.168.1.99, Remote port: 51820, Remote ID: 0xCCBACA41
+  (1) Valid: 1, Local MAC: CEBACACABDAF, Local IP: 192.168.1.98, Local port: 51820, Tag: 1, Local ID: 0xCCBACA01
+    Remote MAC: CEBACACAFA89, Remote IP: 192.168.1.99, Remote port: 51820, Remote ID: 0xCCBACA41
     Encryption key: 0x0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
     Decryption key: 0xFEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210
     Send counter: 0x0000000000000000
     Recv counter: 0x0000000000000000
+    Recv window: 0x0000000000000000
 (wireguard-fpga)#
 ```
 
@@ -303,7 +306,7 @@ Enter new routing table entry:
   Entry index (0-63, or auto) [auto]: 0
   Destination IP address [0.0.0.0]: 192.168.10.0
   Subnet mask [0.0.0.0]: 255.255.255.0
-  Peer index (0-63) [0]: 1
+  Peer index (0-63; a WireGuard peer if Encrypt is 1) [0]: 1
   Encrypt (0/1: through the tunnel to the peer) [0]: 1
   Destination interface (0-7) [0]: 1
   Gateway (0.0.0.0: directly connected) [0.0.0.0]:
@@ -315,7 +318,7 @@ Enter new routing table entry:
   Entry index (0-63, or auto) [auto]: 1
   Destination IP address [0.0.0.0]: 192.168.20.0
   Subnet mask [0.0.0.0]: 255.255.255.0
-  Peer index (0-63) [0]: 0
+  Peer index (0-63; a WireGuard peer if Encrypt is 1) [0]: 0
   Encrypt (0/1: through the tunnel to the peer) [0]: 0
   Destination interface (0-7) [0]: 2
   Gateway (0.0.0.0: directly connected) [0.0.0.0]:
@@ -331,11 +334,11 @@ Finally, we need to configure the WireGuard peer:
 (wireguard-fpga)# config cryptokeys
 Enter new cryptokey table entry:
   Entry index (1-63) [1]:
-  Local MAC address [000000000000]: CCBACACAFA89
+  Local MAC address [000000000000]: CEBACACAFA89
   Local IP address [0.0.0.0]: 192.168.1.99
   Local port (0-65535) [0]: 51820
   Local ID (8 hex digits) [00000000]: CCBACA41
-  Remote MAC address [000000000000]: CCBACACABDAF
+  Remote MAC address [000000000000]: CEBACACABDAF
   Remote IP address [0.0.0.0]: 192.168.1.98
   Remote port (0-65535) [0]: 51820
   Remote ID (8 hex digits) [00000000]: CCBACA01
@@ -359,12 +362,13 @@ Enter new cryptokey table entry:
   Decryption key (8th 8 hex digits) [00000000]: 89ABCDEF
   Reset send/recv counters? (y/n) [n]: y
 Cryptokey table entry updated.
-  (1) Local MAC: CCBACACAFA89, Local IP: 192.168.1.99, Local port: 51820, Local ID: 0xCCBACA41
-    Remote MAC: CCBACACABDAF, Remote IP: 192.168.1.98, Remote port: 51820, Remote ID: 0xCCBACA01
+  (1) Valid: 1, Local MAC: CEBACACAFA89, Local IP: 192.168.1.99, Local port: 51820, Tag: 1, Local ID: 0xCCBACA41
+    Remote MAC: CEBACACABDAF, Remote IP: 192.168.1.98, Remote port: 51820, Remote ID: 0xCCBACA01
     Encryption key: 0xFEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210
     Decryption key: 0x0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF
     Send counter: 0x0000000000000000
     Recv counter: 0x0000000000000000
+    Recv window: 0x0000000000000000
 (wireguard-fpga)#
 ```
 
@@ -388,10 +392,12 @@ The image shows the first encrypted packet (ICMP Echo Request) captured between 
 ## WireGuard Test Scripts
 
 Here are the scripts for testing certain functionalities of the complete build (HW + SW) and for debugging:
-- `loopback.UART.py` - For loopback testing of the UART controller and peripheral hardware (CP2102), the script generates data blocks consisting of repeating characters A–Z and sends them over the serial port to the FPGA. Once the data is received back from the FPGA, it is compared with the originally sent data to verify correctness.
-- `imwr.UART.py` - For replacing a single instruction in IMEM (as described in the [UART Data Flow](/1.hw/README.md#uart-data-flow)), the script sends the C_IMWR command followed by a 2-byte address and a 4-byte instruction. With PicoRV32 this modifies the program in real time without resetting the CPU; with eduBOS5 use it only while the CPU is stopped or in reset.
+- `loopback.UART.py` - For loopback testing of the UART controller and peripheral hardware (CP2102), through the CLI echo of the application firmware (2.sw/app), idle at its prompt. It sends lines of A–Z, checks each echo byte for byte, and waits for the prompt before the next line, so the 64-byte RX FIFO never overflows.
+- `imwr.UART.py ADDR INSTR` - For replacing a single instruction in IMEM (as described in the [UART Data Flow](/1.hw/README.md#uart-data-flow)), the script sends the C_IMWR command followed by a 2-byte address and a 4-byte instruction. Take both from the listing of the firmware the board runs (`3.build/sw_build/main.dump`). With PicoRV32 this modifies the program in real time without resetting the CPU; with eduBOS5 use it only while the CPU is stopped or in reset.
 - `busr.UART.py` - Used for reading data from the DMEM/CSR address space (as described in the [UART Data Flow](/1.hw/README.md#uart-data-flow)). Includes an example of reading the GPIO register.
 - `busw.UART.py` - Used for writing data to the DMEM/CSR address space (as described in the [UART Data Flow](/1.hw/README.md#uart-data-flow)). Includes an example of writing to the GPIO register.
-- `dump_packet.UART.py` - For reading an entire Ethernet packet (structure `eth_raw_packet_t`) from DMEM, including both hexadecimal and textual display of the payload.
+- `dump_packet.UART.py` - For reading an entire Ethernet packet (structure `eth_raw_packet_t`) from DMEM, including both hexadecimal and textual display of the payload. It reads `eth_packet_rx` (or `--symbol eth_packet_tx`) at the address `nm` finds in the firmware's ELF (`--elf`, default `3.build/sw_build/main.elf`: it must be the build the board runs), or at `--addr`.
+
+Each script takes the serial port (default `/dev/ttyUSB0`; its usage line at the top says how) and exits with status 1 on a timeout, a `C_TOUT` or a checksum or echo mismatch.
 
 

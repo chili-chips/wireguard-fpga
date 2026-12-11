@@ -18,14 +18,15 @@ The data plane consists of several IP cores, including data plane engine (DPE) a
 - _1G MAC_ - execution of the 1G Ethernet protocol (framing, flow control, FCS, etc.)
 - _Rx FIFOs_ - clock domain crossing, bus width conversion, and store & forward packet handling
 - _Per-Packet Round Robin Multiplexer_ - servicing Rx FIFOs on a per-packet basis using a round-robin algorithm
-- _Header Parser_ - extraction of WireGuard-related information from packet headers (IP addresses, UDP ports, WireGuard message type, peer ID, etc.)
+- _Header Parser_ (in the disassembler) - extraction of WireGuard-related information from packet headers (IP addresses, UDP ports, WireGuard message type, peer ID, etc.)
+- _Wireguard/UDP Packet Disassembler_ - finding the WireGuard data packets and their peer for decryption of tunneled traffic; handshakes go to the CPU, packets of an unknown receiver index are dropped
 - _Wireguard Decryptor_ - decapsulation of the payload from the WireGuard data packet and decryption and authentication of tunneled traffic
-- _Ingress/Egress IP Lookup Engines_ - routing/forwarding table lookup, mapping packets to the appropriate WireGuard peer, and making packet accept/reject decisions
+- _IP Lookup Engine_ (`lkup_egress`) - routing/forwarding table lookup, mapping packets to the appropriate WireGuard peer, and making packet accept/reject decisions
 - _Wireguard Encryptor_ - encryption, authentication and encapsulation of the encrypted packet into a WireGuard data packet for tunneling to the remote peer
 - _Per-Packet Demultiplexer_ - forwarding packets to Tx FIFOs based on packet type and destination
 - _Tx FIFOs_ - clock domain crossing, bus width conversion, and store & forward packet handling
 
-_ChaCha20-Poly1305 Encryptor/Decryptor_ are using [RFC 8439's](https://datatracker.ietf.org/doc/html/rfc8439) AEAD (Authenticated Encryption Authenticated Data) construction based on [ChaCha20](http://cr.yp.to/chacha.html) for symmetric encryption and [Poly1305](http://cr.yp.to/mac.html) for authentication.
+_ChaCha20-Poly1305 Encryptor/Decryptor_ are using [RFC 8439's](https://datatracker.ietf.org/doc/html/rfc8439) AEAD (Authenticated Encryption with Associated Data) construction based on [ChaCha20](http://cr.yp.to/chacha.html) for symmetric encryption and [Poly1305](http://cr.yp.to/mac.html) for authentication.
 
 ## Hardware Data Flow
 The hardware architecture features three clock signal domains:
@@ -49,7 +50,7 @@ The cores within the DPE transmit packets via the AXI4-Stream interface with sta
 - `TUSER[5:3] = src` – Internal source address of the packet (0 - _CPU_, 1 - _eth1_, 2 - _eth2_, 3 - _eth3_, 4 - _eth4_).
 - `TUSER[2:0] = dst` – Internal destination address of the packet (0 - _CPU_, 1 - _eth1_, 2 - _eth2_, 3 - _eth3_, 4 - _eth4_, 7 - _broadcast_).
 
-`TID[5:0]` carries the peer index within the DPE (a result of the peer table lookup): a cryptokey entry, `DPE_ID_W` = (64) bits, so no other value exists. Between the DPE and the CPU (`csr.cpu_fifo.*.control.tid`, [#97](https://github.com/chili-chips/wireguard-fpga/issues/97)) it marks every decrypted frame the CPU gets (an ICMP echo request to us, or one whose next hop has no MAC yet) with its peer, and pins the CPU's reply to that peer ([Neighbor Table](#neighbor-table-from-a-route-to-a-mac), Pings through the tunnel); 0 on every other frame neither `bypass_all` nor encrypted. Entry 0 is never a peer, so `tid` 0 means none.
+`TID[5:0]` carries the peer index within the DPE (a result of the peer table lookup): a cryptokey entry, `DPE_ID_W` = 6 bits (64 entries), so no other value exists. Between the DPE and the CPU (`csr.cpu_fifo.*.control.tid`, [#97](https://github.com/chili-chips/wireguard-fpga/issues/97)) it marks every decrypted frame the CPU gets (an ICMP echo request to us, or one whose next hop has no MAC yet) with its peer, and pins the CPU's reply to that peer ([Neighbor Table](#neighbor-table-from-a-route-to-a-mac), Pings through the tunnel); 0 on every other frame neither `bypass_all` nor encrypted. Entry 0 is never a peer, so `tid` 0 means none.
 
 ![DPEPacketTransfer](../0.doc/Wireguard/hw_st_if_packet_data.png)
 
@@ -119,7 +120,7 @@ The example is based on a capture of real Wireguard traffic, recorded and decode
 - 10.9.0.2 - WireGuard peer B
 - 10.10.0.1 - the end-user host at site B
 
-![ExampleToplogy](../0.doc/Wireguard/wireguard-fpga-muxed-Example-Topology.png)
+![ExampleTopology](../0.doc/Wireguard/wireguard-fpga-muxed-Example-Topology.png)
 
 To illustrate the operation of the system as a whole, we will follow the step-by-step passage of packets through the system in several phases:
 - Sending a Handshake Initiation from peer A
@@ -164,7 +165,7 @@ A packet is WireGuard for this peer only if it is IPv4 UDP to the device's own a
 ![Example4](../0.doc/Wireguard/wireguard-fpga-muxed-Example-4-A-Handshake-Response.webp)
 
 26. On peer A, the 1G MAC receives the incoming Ethernet frame and calculates the FCS on the fly. If the frame is valid, it is forwarded to the Rx FIFO (from _if1_).
-27. Once the entire packet is stored, the Rx FIFO signals the Roung-Robin Multiplexer.
+27. Once the entire packet is stored, the Rx FIFO signals the Round-Robin Multiplexer.
 28. The Round-Robin Multiplexer services the packet from the FIFO and injects it into the data plane pipeline.
 29. The Header Parser extracts important information from the packet header (including the destination IP address, UDP port and type of WireGuard message). The packet is UDP to `wg_ip:wg_port` and of type _Handshake Response_, so the WireGuard/UDP Packet Disassembler marks it for the control plane (`bypass_all`, `bypass_stage`, destination CPU). The ChaCha20-Poly1305 Decryptor forwards it without any further processing.
 30. The IP Lookup Engine keeps that destination: a handshake to this peer needs no table search. Similar to the previous step, the ChaCha20-Poly1305 Encryptor and the WireGuard/UDP Packet Assembler forward the packet without any additional processing.

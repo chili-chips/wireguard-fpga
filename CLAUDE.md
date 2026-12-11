@@ -81,6 +81,7 @@ PYPELINEC=<PipelineC>/src/pypelinec bash $S/run-lint.sh ghdl ghdl-verilator  # P
 VIVADO=~/Xilinx/2026.2/Vivado/bin/vivado bash $S/run-lint.sh cdc check-timing methodology  # Vivado report_cdc, check_timing, report_methodology on top (one run, ~3 min; core a black box); skipped without Vivado, so not in CI
 CHECKRTL=<checkrtl.so> bash $S/run-lint.sh checkrtl  # CDC, reset domains, async resets on the Yosys netlist of top, and its clocks against top.xdc (rule sdc) (~10 s, in CI): plugin of chipsalliance/uhdm2rtlil, built for the Yosys in use; default: the one in Yosys' plugins directory; skipped without it. Black boxes (BUFGMUX, the crypto core, ...) become plain-RTL models, loaded by the plugin's `checkrtl_models` pass (8ce297e2 or newer) from `checkrtl_models/` (`-dir`) and `one-clock.txt` (its README.md: method, how to add one; `run-tests.sh` there)
 VIEW=sim bash $S/run-lint.sh              # simulation view (SIM_ONLY)
+LINT_REQUIRE_TOOLS=1 bash $S/run-lint.sh  # a named phase whose tool is missing fails, not skips (CI)
 CPU=picorv32 bash $S/run-lint.sh          # the other CPU (default: the one top.filelist lists)
 bash $S/run-format.sh --check             # Verible format of our own RTL
 bash $S/run-leq.sh <gold 1.hw> <gate 1.hw> # prove a cleanup keeps the logic

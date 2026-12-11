@@ -11,7 +11,7 @@ SPDX-License-Identifier: BSD-3-Clause
 
 * [Introduction](#introduction)
 * [VerilatorSimCtrl (interactive run control)](#verilatorsimctrl-interactive-run-control)
-* [Auto-selection of soc_cpu Component](#auto-selection-of-soc_cpu-component)
+* [Selecting the soc_cpu Component](#selecting-the-soc_cpu-component)
 * [_VProc_ Software](#vproc-software)
   * [Other Software Use Cases](#other-software-use-cases)
     * [Natively Compiled Application](#natively-compiled-application)
@@ -22,6 +22,8 @@ SPDX-License-Identifier: BSD-3-Clause
   * [RTL-Only Simulation Makefile](#rtl-only-simulation-makefile)
     * [UART bus master test](#uart-bus-master-test-uart_bus_stress)
     * [UART session test](#uart-session-test-uart_sop_test)
+    * [Reboot test](#reboot-test-uart_reboot_test)
+    * [Preload test](#preload-test-uart_preload_test)
   * [Sanity and regression](#sanity-and-regression)
   * [JanusHDL](#janushdl)
 * [Debugging Code](#debugging-code)
@@ -29,7 +31,7 @@ SPDX-License-Identifier: BSD-3-Clause
   * [ISS Software](#iss-software)
 * [The mem_model Co-Simulation Sparse Memory Model](#the-mem_model-co-simulation-sparse-memory-model)
 * [Driving the Wireguard Logic Ethernet Ports](#driving-the-wireguard-logic-ethernet-ports)
-  * [_udpIpPg_ Software](#udpippg-software)
+  * [udpIpPg Software](#udpippg-software)
   * [System-Level Ethernet Simulation](#system-level-ethernet-simulation)
     * [PCAP replay/record quickstart](#pcap-replayrecord-quickstart-vusermainpcap)
 * [HAL](#hal)
@@ -80,15 +82,18 @@ Key commands at the `VerSimCtrl>` prompt:
 - Units: `ps | ns | us | ms | s | cycle(s)`; default is cycles if omitted.
 - Each command flushes waves; in the viewer, reload and zoom to the end to see the new range.
 
-## Auto-selection of soc_cpu Component
+## Selecting the soc_cpu Component
 
-The Wireguard's top level component has the required RTL files listed in <tt>1.hw/top.filelist</tt>. This includes files for the soc_cpu, under the directory <tt>ip.cpu</tt>. The simulation build make file ([see below](#building-and-running-code)) will process the <tt>top.filelist</tt> file to generate a new local copy, having removed all references to the files under the <tt>ip.cpu</tt> directory. Since the VProc <tt>soc_cpu</tt> component is a test model, the <tt>soc_cpu.VPROC.sv</tt> HDL file is placed in <tt>4.sim/models</tt> whilst the rest of the HDL files come from the VProc and mem_model repositories (auto-checked out by the make file, if necessary). These are referenced within the make file, along with the other test models that are used in the test bench. Thus the VProc device is selected for the simulation as the CPU component.
+<tt>1.hw/top.filelist</tt> lists the RTL, including the <tt>soc_cpu</tt> files under <tt>ip.cpu</tt>. The make file variable <tt>CPU</tt> selects the CPU ([see below](#building-and-running-code)):
+
+- <tt>CPU=vproc</tt> (default): the make file writes a local copy of <tt>top.filelist</tt> without the <tt>ip.cpu</tt> files (<tt>imem.sv</tt> included) and uses <tt>4.sim/models/soc_cpu.VPROC.sv</tt>. The VProc and mem_model HDL is in <tt>4.sim/models/cosim</tt> (<tt>tb.filelist</tt>); only <tt>verilator_sim_ctrl.sv</tt> comes from the VProc clone.
+- <tt>CPU=rtl</tt>: keeps the CPU that <tt>1.hw/top.filelist</tt> lists (eduBOS5 by default) and drops <tt>soc_cpu.VPROC.sv</tt> ([RTL-Only Simulation Makefile](#rtl-only-simulation-makefile)).
 
 ## VProc Software
 
 The VProc software consists of DPI-C code for communication and synchronisation with the simulation, for both the memory model and VProc itself. On top of this are the APIs for VProc and mem_model for use by the running code. In the case of VProc there is a low level C API) or, if preferred, a C++ API. In Wireguard, the VProc <tt>soc_cpu</tt> is node 0, and so the entry point for user software is <tt>VUserMain0</tt>, in place of <tt>main</tt>.
 
-The _VProc_ software is compiled into libraries located in `4.sim/models/cosim/lib`, with the headers in `4.sim/models/cosim/include (see [here](models/cosim/README.md) for more details). The C++ API is defined in a class <tt>VProc</tt> (defined in <tt>VProcClass.h</tt>), and a constructor creates an API object, defining the node for which it is connected:
+The _VProc_ software is compiled into `libvproc.a` from the VProc and mem_model clones ([Building and Running Code](#building-and-running-code); the models: [models/cosim](models/cosim/README.md)). The C++ API is defined in a class <tt>VProc</tt> (defined in <tt>VProcClass.h</tt>), and a constructor creates an API object, defining the node for which it is connected:
 
 ```c++
 VProc (const uint32_t node);
@@ -106,7 +111,7 @@ For these methods, the address argument is agnostic to being a byte address or a
 ```c++
 int  tick (const unsigned ticks);
 ```
-This method's units of the <tt>ticks</tt> argument are in clock cycles, as per the clock that the VProc HDL is connected to. A basic VProc program, then, is shown below:
+This method's units of the <tt>ticks</tt> argument are in clock cycles, as per the clock that the VProc HDL is connected to. An example of native test code (the original <tt>usercode/VUserMain0.cpp</tt>; today that file calls the firmware, [see below](#natively-compiled-application)):
 
 ```c++
 #include "VProcClass.h"
@@ -148,7 +153,7 @@ extern "C" void VUserMain0(void)
         vp0->tick(GO_TO_SLEEP);
 }
 ```
-The above code is a slightly abbreviated version of the code in <tt>4.sim/usercode</tt>. Note that the <tt>VUserMain0</tt> function must have C linkage as the VProc software that calls it is in C (as all the programming logic interfaces, including DPI-C, are C). The API also has a set of other methods for finer access control which are listed below, and more details can be found in the [VProc manual](https://github.com/wyvernSemi/vproc/blob/master/doc/VProc.pdf).
+Note that the <tt>VUserMain0</tt> function must have C linkage as the VProc software that calls it is in C (as all the programming logic interfaces, including DPI-C, are C). The API also has a set of other methods for finer access control which are listed below, and more details can be found in the [VProc manual](https://github.com/wyvernSemi/vproc/blob/master/doc/VProc.pdf).
 
 ```c++
     int  writeByte    (const unsigned   byteaddr, const unsigned    data, const int delta=0);
@@ -247,15 +252,15 @@ This reflects the available models as detailed in the _Configuring ISS timing mo
 
 ## Building and Running Code
 
-A <tt>MakefileVProc.mk</tt> file is provided in the <tt>4.sim/</tt> directory to compile the user *VProc* software, for both the `soc_cpu` and _udpIpPg_ components, and to build and run the test bench HDL. The make file will compile all the user code or, where an ISS build is selected (see make file variables below) the provided `soc_cpu` user code that's the _rv32_ ISS integration software. By default, the make file will compile the firmware in <tt>2.sw/app</tt>, with the <tt>VUserMain0.cpp</tt> that calls it, for `soc_cpu` and `VUserMainUdp.cpp` for _udpIpPg_ located in <tt>4.sim/usercode</tt>, but the directory and list of files to compile can be specified on the command line (see below). The `VUserMainUdp.cpp` file contains the `VUserMain<n>` entry points for all four instantiated _udpIpPg_ modules (nodes 1 to 4). To alter which files to compile, the make file `USER_C` variable can be updated to list a set of C++ files for the `soc_cpu`. Similarly, the `UDP_C` variable can be updated with a list of files for the Ethernet components. The location of the source files is in the variable `USRCODEDIR`, which may also be altered. Any modifications can be done to the make file itself, or on the command line. E.g., to add additional files to the `soc_cpu` build:
+A <tt>MakefileVProc.mk</tt> file is provided in the <tt>4.sim/</tt> directory to compile the user *VProc* software, for both the `soc_cpu` and _udpIpPg_ components, and to build and run the test bench HDL. The make file will compile all the user code or, where an ISS build is selected (see make file variables below) the provided `soc_cpu` user code that's the _rv32_ ISS integration software. By default, the make file will compile the firmware in <tt>2.sw/app</tt>, with the <tt>VUserMain0.cpp</tt> that calls it, for `soc_cpu` and `VUserMainUdp.cpp` for _udpIpPg_ located in <tt>4.sim/usercode</tt>, but the directory and list of files to compile can be specified on the command line (see below). The `VUserMainUdp.cpp` file contains the `VUserMain<n>` entry points for all four instantiated _udpIpPg_ modules (nodes 1 to 4). `USER_C` lists extra files linked beside the firmware: `VUserMain0.cpp` is always added, so do not list it. The `UDP_C` variable lists the files for the Ethernet components. The location of the source files is in the variable `USRCODEDIR`, which may also be altered. Any modifications can be done to the make file itself, or on the command line. E.g., to add a file:
 
 ```
-make -f MakefileVProc.mk USER_C="VUserMain0.cpp MyTest1Class.cpp"
+make -f MakefileVProc.mk USER_C="MyTest1Class.cpp"
 ```
 
 If many variants of software build are required then either scripts can be constructed with the various command line variable modification calls to `make` or other make files which set these variables and call the common make file. This is useful in managing source code for multiple tests located in different directories, compiling for ISS (perhaps also calling the RISC-V application build), or for compiling application code natively which will have a different set of source files.
 
-The user software is compiled into a local static library, <tt>libuser.a</tt>, which is linked to the simulation code within Verilator along with <tt>libvproc.a</tt>. The make file builds <tt>libvproc.a</tt> with *VProc*'s own Verilator make file: *VProc*, *mem_model*, the VerilatorSimCtrl node and, with <tt>BUILD=ISS</tt>, the ISS integration code. It clones *VProc* and *mem_model* next to the repository, one directory per version (<tt>../../vproc-ae80e5b5-&lt;patch sha&gt;</tt>, <tt>../../mem_model-c7b9c62</tt>; the VProc directory also names the hash of its patch), and takes their C headers from there. Neither library is tracked. A change of <tt>CPU</tt>, <tt>BUILD</tt>, of the model versions or of <tt>ISS_BUS_CREDIT</tt> deletes the objects and both libraries (stamp file <tt>obj/.build</tt>), so DEFAULT and ISS builds cannot mix. The HDL for these models is in <tt>4.sim/models/cosim</tt>, at the same versions. <tt>models/cosim/lib/libcosimlnx.a</tt> and <tt>models/cosim/include</tt> are not used by the build.
+The user software is compiled into a local static library, <tt>libuser.a</tt>, which is linked to the simulation code within Verilator along with <tt>libvproc.a</tt>. The make file builds <tt>libvproc.a</tt> with *VProc*'s own Verilator make file: *VProc*, *mem_model*, the VerilatorSimCtrl node and, with <tt>BUILD=ISS</tt>, the ISS integration code. It clones *VProc* and *mem_model* next to the repository, one directory per version (<tt>../../vproc-ae80e5b5-&lt;patch sha&gt;</tt>, <tt>../../mem_model-c7b9c62</tt>; the VProc directory also names the hash of its patch), and takes their C headers from there. Neither library is tracked. A change of <tt>CPU</tt>, <tt>BUILD</tt>, the model versions, <tt>ISS_BUS_CREDIT</tt>, <tt>USER_C</tt>, <tt>UDP_C</tt>, <tt>WG_E2E</tt> or <tt>WG_TIME_SCALE</tt> deletes the objects and both libraries (stamp file <tt>obj/.build</tt>), so DEFAULT and ISS builds cannot mix. The HDL for these models is in <tt>4.sim/models/cosim</tt>, at the same versions. <tt>models/cosim/lib/libcosimlnx.a</tt> and <tt>models/cosim/include</tt> are not used by the build.
 
 The <tt>MakefileVProc.mk</tt> make file has a target <tt>help</tt>, which produces the following output:
 
@@ -267,7 +272,7 @@ make -f MakefileVProc.mk rungui/gui    Build and run GUI simulation
 make -f MakefileVProc.mk clean         clean previous build artefacts
 
 Command line configurable variables:
-  USER_C:           list of user source code files (default VUserMain0.cpp)
+  USER_C:           extra user source files for libuser; BUILD=DEFAULT adds VUserMain0.cpp itself, do not list it (default blank)
   USRCODEDIR:       directory containing user source code (default $(CURDIR)/usercode)
   OPTFLAG:          Optimisation flag for VProc code (default -g)
   TIMINGOPT:        Verilator timing flags (default --timing)
@@ -279,6 +284,9 @@ Command line configurable variables:
   WAVECRUX:         WaveCrux program (default wavecrux; a Windows .exe works under WSL)
   BUILD:            Select build type from DEFAULT or ISS (default DEFAULT)
   CPU:              vproc (VProc soc_cpu) or rtl (the RTL soc_cpu in 1.hw/top.filelist) (default vproc)
+  SW_MAIN:          CPU=rtl: the firmware's main.cpp folder, built into obj/sw_build (default blank: 2.sw/app)
+  FW_BIN:           CPU=rtl: run this main.bin, not built (default blank: build SW_MAIN)
+  CROSS:            CPU=rtl: RISC-V toolchain prefix (default riscv-none-elf- if on PATH, else riscv64-unknown-elf-)
   SIM:              verilator or janushdl; janushdl has the run target only (default verilator)
   XPROP:            SIM=janushdl: merge (an if or case on X takes both ways, listed at the end) or standard (default merge)
   JHDL_FLAGS:       SIM=janushdl: more jhdl options (default --strict: code IEEE 1800 forbids is an error)
@@ -296,18 +304,18 @@ Command line configurable variables:
   NPROC:            jobs of the generated C++ build (default all the cores)
 ```
 
-By default, without a named target, the simulation executable will be built but not run. With a <tt>run</tt> target, the simulation executable is built and then executed in batch mode. To fire up waveforms after the run, a target of <tt>rungui</tt> or </tt>gui</tt> can be used. A target of <tt>clean</tt> removes all intermediate files of previous compilations.
+By default, without a named target, the simulation executable will be built but not run. With a <tt>run</tt> target, the simulation executable is built and then executed in batch mode. To fire up waveforms after the run, a target of <tt>rungui</tt> or <tt>gui</tt> can be used. A target of <tt>clean</tt> removes all intermediate files of previous compilations.
 
-The make file has a set of variables (with default settings) that can be overridden on running <tt>make</tt>. E.g. <tt>make VAR=NewVal</tt>. The help output shows these variables with brief descriptions. Entries with multiple values should be enclosed in double quotes. By default the firmware is built for the host, but if <tt>BUILD</tt> is set to <tt>ISS</tt>, then the rv32 ISS and VProc program is compiled and, in this case, the <tt>USER_C</tt> and <tt>USRCODEDIR</tt> are ignored as the make file compiles the supplied source code for the ISS.
+The make file has a set of variables (with default settings) that can be overridden on running <tt>make</tt>. E.g. <tt>make VAR=NewVal</tt>. The help output shows these variables with brief descriptions. Entries with multiple values should be enclosed in double quotes. By default the firmware is built for the host, but if <tt>BUILD</tt> is set to <tt>ISS</tt>, then the rv32 ISS and VProc program is compiled: node 0 is the ISS, and the <tt>USER_C</tt> files are still linked.
 
-The <tt>USER_C</tt> and <tt>USRCODEDIR</tt> make file variables allow different (and multiple) user source file names to override the defaults, and to change the location of where the user code is located (if not the ISS build). This allows different programs to be run by simply changing these variables, and to organise the different source code in different directories etc. By default, the VProc code is compiled for debugging (<tt>-g</tt>), but this can be overridden by changing <tt>OPTFLAG</tt>. The trace and timing options can also be overridden to allow a faster executable. The Wireguard <tt>top.filelist</tt> filename can be overridden to allow multiple configurations to be selected from, if required. The processing of this file to remove the listed <tt>soc_cpu</tt> HDL files is selected on a pattern (<tt>ip.cpu</tt>) but this can be changed using <tt>SOCCPUMATCH</tt>. If any additional options for Verilator are required, then these can be added to <tt>USRSIMOPTS</tt>. WaveCrux is selected with <tt>WAVECRUX</tt>, and the session it suggests with <tt>WAVESESSION</tt>.
+The <tt>USER_C</tt> and <tt>USRCODEDIR</tt> make file variables add user source files and change where the user code is located. Node 0's code stays <tt>VUserMain0.cpp</tt> (the firmware) or the ISS; replacing it needs a change to <tt>MakefileVProc.mk</tt>. By default, the VProc code is compiled for debugging (<tt>-g</tt>), but this can be overridden by changing <tt>OPTFLAG</tt>. The trace and timing options can also be overridden to allow a faster executable. The Wireguard <tt>top.filelist</tt> filename can be overridden to allow multiple configurations to be selected from, if required. The processing of this file to remove the listed <tt>soc_cpu</tt> HDL files is selected on a pattern (<tt>ip.cpu</tt>) but this can be changed using <tt>SOCCPUMATCH</tt>. If any additional options for Verilator are required, then these can be added to <tt>USRSIMOPTS</tt>. WaveCrux is selected with <tt>WAVECRUX</tt>, and the session it suggests with <tt>WAVESESSION</tt>.
 
-The simulation ends when the test is done: the last receiving UDP node (<tt>VUserMainUdp.cpp</tt>: both frames in; <tt>VUserMainPcap.cpp</tt>: every replayed frame in) sets the _udpIpPg_ halt, and <tt>tb.sv</tt> stops 10 us later. <tt>TIMEOUTUS</tt>, in microseconds, is the time limit for a test that never finishes. Some example commands using the make file are shown below:
+The simulation ends when the test is done: the last receiving UDP node (<tt>VUserMainUdp.cpp</tt>: both frames in and checked, see [below](#system-level-ethernet-simulation); <tt>VUserMainPcap.cpp</tt>: every replayed frame in) sets the _udpIpPg_ halt, and <tt>tb.sv</tt> stops 10 us later. <tt>TIMEOUTUS</tt>, in microseconds, is the time limit for a test that never finishes. Some example commands using the make file are shown below:
 
 ```
 make -f MakefileVProc.mk run                                                   # Build and run the firmware natively (usercode/VUserMain0.cpp calls it)
 make -f MakefileVProc.mk                                                       # Build but don't run default code
-make -f MakefileVProc.mk USER_C="test1.cpp subfuncs.cpp" USRCODEDIR=test1 run  # Build and run test1.cpp and subfuncs.cpp in test1/
+make -f MakefileVProc.mk USER_C="test1.cpp subfuncs.cpp" USRCODEDIR=test1 run  # Also link test1.cpp and subfuncs.cpp from test1/
 make -f MakefileVProc.mk BUILD=ISS gui                                         # Build and run ISS simulation and show waves
 make -f MakefileVProc.mk clean                                                 # Clean all intermediate files
 ```
@@ -320,7 +328,7 @@ Configuration of the timing model can done from the supplied integration code in
 * <tt>rv32_timing_config::risc_v_core_e::PICORV32&nbsp;&nbsp;&nbsp;&nbsp;</tt> : picoRV32 timings
 * <tt>rv32_timing_config::risc_v_core_e::EDUBOS5STG2&nbsp;</tt> : 2 stage eduBOS5
 * <tt>rv32_timing_config::risc_v_core_e::EDUBOS5STG3&nbsp;</tt> : 3 stage eduBOS5
-* <tt>rv32_timing_config::risc_v_core_e::IBEXMULSGL&nbsp;&nbsp;</tt> : IBEX single cycle multipler
+* <tt>rv32_timing_config::risc_v_core_e::IBEXMULSGL&nbsp;&nbsp;</tt> : IBEX single cycle multiplier
 * <tt>rv32_timing_config::risc_v_core_e::IBEXMULFAST&nbsp;</tt> : IBEX fast multi-cycle multiplier
 * <tt>rv32_timing_config::risc_v_core_e::IBEXMULSLOW&nbsp;</tt> : IBEX slow multi-cycle multiplier
 
@@ -328,18 +336,17 @@ As detailed in the _RISC-V Compiled Application_ section above, the ISS can be c
 
 ### Running ISS code
 
-When the test bench is built for the rv32 ISS, the actual 'user' application code is run on the RISC-V ISS model itself, and is compiled using the normal RISC-V GNU toochain to produce a binary file that the ISS can load and run. As described above, the code that is run is slected with the </tt>vusermain.cfg</tt> file and the </tt>-t</tt> option. The various flags configure the ISS and determines when the ISS is halted (if at all). An example assembly file is provided in <tt>4.sim/models/rv32/riscvtest/main.s</tt> (as well as a recompiled <tt>main.bin</tt>). This assembly code reproduces the functionality of the example <tt>VuserMain0.cpp</tt> program discussed previously, writing to memory, reading back and comparing for a mismatch. The example assembly code is compiled with:
+When the test bench is built for the rv32 ISS, the actual 'user' application code is run on the RISC-V ISS model itself, and is compiled using the normal RISC-V GNU toolchain to produce a binary file that the ISS can load and run. As described above, the code that is run is selected with the <tt>vusermain.cfg</tt> file and the <tt>-t</tt> option. The various flags configure the ISS and determines when the ISS is halted (if at all). An example assembly file is provided in <tt>4.sim/models/rv32/riscvtest/main.s</tt> (as well as a pre-compiled <tt>main.bin</tt>). This assembly code reproduces the functionality of the example <tt>VUserMain0.cpp</tt> program discussed previously, writing to memory, reading back and comparing for a mismatch. The example assembly code is compiled with:
 
 ```
-$riscv64-unknown-elf-as.exe -fpic -march=rv32imafdc -aghlms=main.list -o main.o main.s
-$riscv64-unknown-elf-ld.exe main.o -Ttext 0 -Tdata 1000 -melf32lriscv -o main.bin
+cd models/rv32/riscvtest && bash rv_asm.sh    # RISCV_PREFIX=riscv-none-elf- for the xPack toolchain
 ```
 In this instance, the code is set to compile to use the MAFDC extensions (maths, atomic, float, double and compressed). To run this code the <tt>vusermain.cfg</tt> is set to:
 
 ```
 vusermain0 -x 0x10000000 -X 0x20000000 -rEHRca -t ./models/rv32/riscvtest/main.bin
 ```
-This sets the address region that will be sent to the HDL <tt>soc_cpu</tt> bus to be between byte addresses 0x10000000 and 0x1FFFFFFF. All other accesses will use the direct memory model's API, with no simulation transactions. The next set of options turn on run-time disassembly (<tt>-r</tt>), exit on <tt>ebreak</tt> (<tt>-E</tt>) or unimplemented instruction (<tt>-H</tt>), dump registers (<tt>-R</tt>) and CSR register (<tt>-c</tt>) and display the registers in ABI format (<tt>-a</tt>). The pre-compiled example program binary is then selected with the <tt>-t</tt> option. Of course, many of these options are not necessary and, for example, the output flags (<tt>-rRca</tt>) can be removed and the program will still run correctly. In the <tt>4.sim/</tt> directory, using <tt>make</tt> to build and run the code gives the following output:
+This sets the address region that will be sent to the HDL <tt>soc_cpu</tt> bus to be between byte addresses 0x10000000 and 0x1FFFFFFF. All other accesses will use the direct memory model's API, with no simulation transactions. The next set of options turn on run-time disassembly (<tt>-r</tt>), exit on <tt>ebreak</tt> (<tt>-E</tt>) or unimplemented instruction (<tt>-H</tt>), dump registers (<tt>-R</tt>) and CSR register (<tt>-c</tt>) and display the registers in ABI format (<tt>-a</tt>). The pre-compiled example program binary is then selected with the <tt>-t</tt> option. Of course, many of these options are not necessary and, for example, the output flags (<tt>-rRca</tt>) can be removed and the program will still run correctly. In the <tt>4.sim/</tt> directory, using <tt>make</tt> to build and run the code gives output like this (captured with older Verilator and VProc versions):
 
 ```
 $make -f MakefileVProc.mk BUILD=ISS run
@@ -396,13 +403,13 @@ CSR state:
   mtime      = 0x0006263f2bfc6bcf
   mtimecmp   = 0xffffffffffffffff
 Exited running ./models/rv32/riscvtest/main.bin
-- /mnt/hgfs/winhome/simon/git/Wireguard-fpga/4.sim/tb.sv:44: Verilog $finish
+- tb.sv:...: Verilog $finish
 ```
 Note that the disassembled output is a mixture of 32-bit and compressed 16-bit instructions, with the compressed instruction hexadecimal values shown followed by a <tt>'</tt> character and the instruction heximadecimal value in the lower 16-bits. Unlike for the native compiled code use cases, unless the HDL has changed, the test bench does not need to be re-built when the RISC-V source code is changed or a different binary is to be run, just the RISC-V code is re-compiled or the <tt>vusermain.cfg</tt> updated to point to a different binary file.
 
 ### RTL-Only Simulation Makefile
 
-`CPU=rtl` keeps the real `soc_cpu` RTL that `1.hw/top.filelist` selects (PicoRV32 or eduBOS5), running the firmware in `3.build/sw_build`. VProc then only drives the sim control and the UDP/IPv4 BFMs (nodes 1-4). The program is not compiled in: `MakefileVProc.mk` turns `3.build/sw_build/main.bin` into `obj/imem.INIT.hex`, and `imem.sv` reads it at time 0 (`$readmemh`, `tb.sv` `IMEM_INIT_FILE`). So a firmware rebuild leaves the Verilator C++ unchanged (all ccache hits). Synthesis and lint keep the default, `imem.INIT.vh` built in. `4.sim/Makefile` is a short wrapper for it:
+`CPU=rtl` keeps the real `soc_cpu` RTL that `1.hw/top.filelist` selects (PicoRV32 or eduBOS5), running the firmware. VProc then only drives the sim control and the UDP/IPv4 BFMs (nodes 1-4). `MakefileVProc.mk` builds the firmware from source (`3.build/MakefileSW SW_BLD=obj/sw_build`) whenever a `2.sw` source, `MakefileSW` or `soc_pkg.sv` changes, so the run tests the code as it is, not the committed `3.build/sw_build` image, and never writes that image. `SW_MAIN=<folder>` builds another `main.cpp` (a test firmware), `FW_BIN=<main.bin>` runs a ready image, `CROSS=<prefix>` picks the RISC-V gcc (default the xPack `riscv-none-elf-` if on `PATH`, as CI, else `riscv64-unknown-elf-`). The program is not compiled in: `MakefileVProc.mk` turns `main.bin` into `obj/imem.INIT.hex`, and `imem.sv` reads it at time 0 (`$readmemh`, `tb.sv` `IMEM_INIT_FILE`). So a firmware rebuild leaves the Verilator C++ unchanged (all ccache hits). Synthesis and lint keep the default, `imem.INIT.vh` built in. `4.sim/Makefile` is a short wrapper for it:
 
 | Command | Does |
 |---|---|
@@ -424,9 +431,10 @@ The UART can master the bus (`busw`/`busr`, [5.test](../5.test)) while the CPU r
 - The block bench [`rtl/uart_bus`](rtl/uart_bus/tb.sv) holds a CPU request on the bus past a UART write: the write must wait for its grant and land once, or answer `C_TOUT` (`run-sanity.sh`).
 
 ```
-cd 3.build && make -f MakefileSW SW_MAIN='$(SW_TESTS)/store_stress' sw_all
-cd 4.sim   && make sim TIMEOUTUS=7000 USRSIMOPTS="-GUART_BUS_STRESS_N=4"
+cd 4.sim && make sim SW_MAIN=../2.sw/tests/store_stress TIMEOUTUS=7000 USRSIMOPTS="-GUART_BUS_STRESS_N=4"
 ```
+
+`SW_MAIN` builds that firmware into `obj/sw_build`; the tracked `3.build/sw_build` images stay as they are.
 
 It ends with `CHK_UART_BUS: PASS` or `FAIL`.
 
@@ -455,7 +463,7 @@ cd 4.sim && make -f MakefileVProc.mk CPU=rtl TRACE=0 run USRSIMOPTS="-GUART_REBO
 
 #### Preload test (`UART_PRELOAD_TEST`)
 
-`-GUART_PRELOAD_TEST=1` with `FLASH_INIT=<image>` checks that a saved configuration is restored at boot ([#4](https://github.com/chili-chips/wireguard-fpga/issues/4)). The flash model (`spi_flash_model.sv`, 32 KiB in `tb.sv`) starts with the image: `2.sw/tests/config`'s `make preload` writes `build/flash_preload.hex`, copy A of a record made by `config.c` itself (generated, not checked in): a key pair (private key bytes 0xA0 ..), peers 5 (key 0xB0 .., a preshared key, keepalive 25 s) and 2 (key 0xD0 ..), saved from entries 1 and 2, the UDP test's routes 0, 1 and 63 (its default route last, [#118](https://github.com/chili-chips/wireguard-fpga/issues/118)), encrypt routes 10 (to peer 5) and 12 (to peer 2), a plain route 11, a hand-made encrypt route 13 (saved as a drop route), eth3 192.168.30.1/24 with WireGuard on it, UDP port 51999. The boot adds the peers in number order: peer 2 gets entry 1, peer 5 entry 2, so a route that named the entry, not the peer, would point at the wrong peer. At the prompt, `bfm_uart` reads over the UART bus: route 10 on entry 2, route 12 on entry 1, route 13 on entry 0, all encrypt; routes 11, 0, 1 and 63 valid; eth3's address and WireGuard's address and port as saved; then `wg show`: our public key with "(saved)", both peers on their entries, peer 5's keepalive. With `-GUART_PRELOAD_TEST=2` and `flash_full.hex`, the full image: 63 peers (peer 5 saved from entry 1, peers 1 to 4 from entries 2 to 5) and routes 3 to 62 encrypt to peers 3 to 62 (63 is the default route); after the boot peer n is on entry n, so route 3's peer index must be 3, not the 4 it was saved from; `wg show` lists the 63 peers (`TIMEOUTUS=120000`: the boot and that output take longer than the default). It prints `UART_PRELOAD_TEST: PASS` or `FAIL`, and when LED1 came. `run-regression.sh` runs both (`cosim-preload`, about 4 min with the build; `cosim-preload-full`, about 16 min).
+`-GUART_PRELOAD_TEST=1` with `FLASH_INIT=<image>` checks that a saved configuration is restored at boot ([#4](https://github.com/chili-chips/wireguard-fpga/issues/4)). The flash model (`spi_flash_model.sv`, 32 KiB in `tb.sv`) starts with the image: `2.sw/tests/config`'s `make preload` writes `build/flash_preload.hex`, copy A of a record made by `config.c` itself (generated, not checked in): a key pair (private key bytes 0xA0 ..), peers 5 (key 0xB0 .., a preshared key, keepalive 25 s) and 2 (key 0xD0 ..), saved from entries 1 and 2, the UDP test's routes 0, 1 and 63 (its default route last, [#118](https://github.com/chili-chips/wireguard-fpga/issues/118)), encrypt routes 10 (to peer 5) and 12 (to peer 2), a plain route 11, a hand-made encrypt route 13 (saved as a drop route), eth3 192.168.30.1/24 with WireGuard on it, UDP port 51999. The boot adds the peers in number order: peer 2 gets entry 1, peer 5 entry 2, so a route that named the entry, not the peer, would point at the wrong peer. At the prompt, `bfm_uart` reads over the UART bus: route 10 on entry 2, route 12 on entry 1, route 13 on entry 0, all encrypt; routes 11, 0, 1 and 63 valid; eth3's address and WireGuard's address and port as saved; then `wg show`: our public key with "(saved)", both peers on their entries, peer 5's keepalive. With `-GUART_PRELOAD_TEST=2` and `flash_full.hex`, the full image: 63 peers (peer 5 saved from entry 1, peers 1 to 4 from entries 2 to 5) and routes 3 to 62 encrypt to peers 3 to 62 (63 is the default route); after the boot peer n is on entry n, so route 3's peer index must be 3, not the 4 it was saved from; `wg show` lists the 63 peers (`TIMEOUTUS=120000`: the boot and that output take longer than the default). It prints `UART_PRELOAD_TEST: PASS` or `FAIL`, and when LED1 came. `run-regression.sh` runs both (`cosim-preload`, about 5 min with the build; `cosim-preload-full`, about 7 min; `run-regression.sh` estimates at `JOBS=8`).
 
 ```
 cd 2.sw/tests/config && make preload
@@ -476,7 +484,7 @@ The speed-up (#4): the payload read four bytes a CPU access with SCK running on 
 
 ### Sanity and regression
 
-`bash run-sanity.sh` (about 8 min, after every change: the RTL-CPU co-simulation about 5 min, its build most of it) runs the firmware's host tests, `3.build/check-image-secrets.sh` (no key in the firmware image, #4), the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (before a push; about 13.5 min side by side at the default `JOBS`, about 42 min with `JOBS=1`) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than 101, 101 and 99, or 20-byte ones more than 10.5, 10.5 and 8.2), simulators, the VProc-CPU co-simulation, the UART bus stress, the [reboot test](#reboot-test-uart_reboot_test) (`cosim-reboot`, about 10 min at `JOBS=4`, beside `cosim-e2e`), the [preload test](#preload-test-uart_preload_test) (`cosim-preload`), the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 3.5 min, the firmware on the ISS; `cosim-pcap-host`, about 7.5 min, the firmware compiled for the host) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
+`bash run-sanity.sh` (about 8 min, after every change: the RTL-CPU co-simulation about 5 min, its build most of it) runs the firmware's host tests, `3.build/check-image-secrets.sh` (no key in the firmware image, #4), the data-path block benches and the co-simulation with the RTL CPU. `bash run-regression.sh` (before a push; about 13.5 min side by side at the default `JOBS`, about 42 min with `JOBS=1`) runs the sanity set, then the other benches, the DPE throughput (`make perf`: it fails when encrypt, decrypt or mixed 1420-byte packets take more clocks per frame than 101, 101 and 101, or 20-byte ones more than 10.5, 10.5 and 9.4), simulators, the VProc-CPU co-simulation, the UART bus stress, the [reboot test](#reboot-test-uart_reboot_test) (`cosim-reboot`, about 10 min at `JOBS=4`, beside `cosim-e2e`), the [preload test](#preload-test-uart_preload_test) (`cosim-preload`), the [PCAP replay](#pcap-replayrecord-quickstart-vusermainpcap) (`cosim-pcap`, about 5 min, the firmware on the ISS; `cosim-pcap-host`, about 7.5 min, the firmware compiled for the host) and the [end-to-end WireGuard test](#end-to-end-wireguard-test). Both print one line per run, keep logs in `4.sim/logs/`, and exit 1 if any run fails. Run them in a local copy: the co-simulation builds in `4.sim`.
 
 `run-regression.sh` runs side by side, `JOBS` at a time (`-j N` or `JOBS=N`; default half the cores, at most one run per 3 GB of free memory), the longest first (by the last passes' times in `logs/regression/.times`, else estimates, so `cosim-e2e` starts first on a fresh copy too), each in a folder of its own with its share of the cores (`NPROC`; `sanity` up to 2 slots, `cosim-e2e` 3 of 8): a bench in `rtl/<bench>/output-<name>/` (`make OUT=`), a co-simulation in `logs/regression/<name>/` (`make -f MakefileVProc.mk RUN_DIR=`, a folder below `4.sim`). A passed run's folder is removed, a failed one's kept for debugging; `KEEP=1` keeps them all (about 5 GB). The lines still come in list order. `JOBS=1` runs one after the other in the usual folders, as before. One regression at a time per checkout; Ctrl-C stops every run.
 
@@ -535,22 +543,22 @@ Details of the memory model can be found in the [README.md](models/cosim/README.
 
 ## Driving the Wireguard Logic Ethernet Ports
 
-The Wireguard FPGA logic has interfaces for four Ethernet ports, transferring UDP/Ipv4 packets over GMII for 1GbE. Accompanying each Ethernet port is also an MDIO interface used for configuring the PHY with IEEE 802.3 Clause 22 registers. In order to drive these interfaces, the test bench has a [`bfm_ethernet`](models/README.md#the-bfm_ethernet-ethernet-driver-module) module based on the [udpIpPg VIP](https://github.com/wyvernSemi/udpIpPg) to generate packets over GMII, along with  [bfm_phy_mdio blocks](models/README.md#the-bfm_phy_mdio-mdio-slave-driver-module) to respond to the MDIO transactions and which map the registers to address ranges within in the [mem_model's](https://github.com/wyvernSemi/mem_model) memory space via instantiated mem_model HDL components.
+The Wireguard FPGA logic has interfaces for four Ethernet ports, transferring UDP/IPv4 packets over GMII for 1GbE. Accompanying each Ethernet port is also an MDIO interface used for configuring the PHY with IEEE 802.3 Clause 22 registers. In order to drive these interfaces, the test bench has a [`bfm_ethernet`](models/README.md#the-bfm_ethernet-ethernet-driver-module) module based on the [udpIpPg VIP](https://github.com/wyvernSemi/udpIpPg) to generate packets over GMII, along with  [bfm_phy_mdio blocks](models/README.md#the-bfm_phy_mdio-mdio-slave-driver-module) to respond to the MDIO transactions and which map the registers to address ranges within in the [mem_model's](https://github.com/wyvernSemi/mem_model) memory space via instantiated mem_model HDL components.
 
 <div align="center"><img width= "500" src="https://github.com/user-attachments/assets/5d441c97-9d9f-43d7-99da-d5156b7d106d"></div>
 
 More details on the ethernet driver and udpIpPg can be found in the  [README.md](models/udpIpPg/README.md) file in 4.sim/models/udpIpPg.
 
-### _udpIpPg_ Software
+### udpIpPg Software
 
-Since the _udpIpPg_ bus functional model is based around a _VProc_ component, just as is the [`soc_cpu.VPROC`](#vproc-software), the basic structure usage the same, but with a different API suitable for UDP datagram generation and payload reception. For each of the four instantiated _udpIpPg_ blocks in the `bfm_ethernet` module, there is a `VUserMain<n>` entry point, where `<n>` ranges from 1 to 4 for these models. The basic API for the user code is fairly simple and is as follows:
+Since the _udpIpPg_ bus functional model is based around a _VProc_ component, just as is the [`soc_cpu.VPROC`](#vproc-software), the basic structure is the same, but with a different API suitable for UDP datagram generation and payload reception. For each of the four instantiated _udpIpPg_ blocks in the `bfm_ethernet` module, there is a `VUserMain<n>` entry point, where `<n>` ranges from 1 to 4 for these models. The basic API for the user code is fairly simple and is as follows:
 
 ```c++
 class udpIpPg  : public udpVProc
 {
 public:
     // Constructor
-    udpVProc(int nodeIn);
+    udpIpPg(int nodeIn);
 
     // Function to register user callback function to receive packets
     void           registerUsrRxCbFunc (pUsrRxCbFunc_t pFunc, void* hdlIn);
@@ -567,9 +575,9 @@ public:
     // Method to set the halt output signal
     void           UdpVpSetHalt(uint32_t val);
 
-}
+};
 ```
-Construction of the API object is just a matter of calling the constructor with the node numbeor associated with the _VProc_ for this instance. This shoul mathc the `VUserMain<n>` "main" enntry point. The `registerUsrRxCbFunc` method allows a user supplied callback function to be registered that will be called for each received packet. As well as the pointer to the callback function, and optional `hdl` handle void pointer can be specified which will be passed to the callback function when called. This can be used, for example, as a pointer to a buffer or queue in which to place received data. The callback function itelef has two parameters. The first is of type `rxInfo_t`, which is a structure containing certain information about the received packet.
+Construction of the API object is just a matter of calling the constructor with the node number associated with the _VProc_ for this instance. This should match the `VUserMain<n>` "main" entry point. The `registerUsrRxCbFunc` method allows a user supplied callback function to be registered that will be called for each received packet. As well as the pointer to the callback function, and optional `hdl` handle void pointer can be specified which will be passed to the callback function when called. This can be used, for example, as a pointer to a buffer or queue in which to place received data. The callback function itself has two parameters. The first is of type `rxInfo_t`, which is a structure containing certain information about the received packet.
 
 ```c++
     // Structure for received packet information
@@ -583,9 +591,9 @@ typedef struct {
 } rxInfo_t;
 ```
 
-The callback strcuture parameter has information about the source MAC and PIv4 addresses, as well as the source and destination ports. The payload, if any, will be in the `rx_payload[]` buffer, with the length of this given in `rx_len`.
+The callback structure parameter has information about the source MAC and IPv4 addresses, as well as the source and destination ports. The payload, if any, will be in the `rx_payload[]` buffer, with the length of this given in `rx_len`.
 
-Generation and transmitting of packets is done in two stages. An ethernet packet, encoded with IPv4 and UDP, is constructed into a frame buffer using the `genUdpIpPkt` method. The first parameter is a simple configuration structure (see below), followed by a frame buffer pointer with sufficent space for the packet, which won't be more than 2Kbytes.
+Generation and transmitting of packets is done in two stages. An ethernet packet, encoded with IPv4 and UDP, is constructed into a frame buffer using the `genUdpIpPkt` method. The first parameter is a simple configuration structure (see below), followed by a frame buffer pointer with sufficient space for the packet, which won't be more than 2Kbytes.
 
 ```c++
 // Structure definition for transmit parameters
@@ -602,7 +610,7 @@ public:
 } udpConfig_t;
 ```
 
-A pointer to a buffer with a payload followed by the length of the payload make up the last two parameters. Note that the type of the buffers are `uint32_t`, but each entry represents a byte or symbol since the encoding procesess internally can expand the byte data to more than 8 bits for cetain protocols, and consistency between all buffers in the encoding is maintained. The method returns the total length of the packet upon return.
+A pointer to a buffer with a payload followed by the length of the payload make up the last two parameters. Note that the type of the buffers are `uint32_t`, but each entry represents a byte or symbol since the encoding process internally can expand the byte data to more than 8 bits for certain protocols, and consistency between all buffers in the encoding is maintained. The method returns the total length of the packet upon return.
 
 Once the packet has been constructed it is sent over the GMII interface in the logic simulation, via _VProc_, with a call to the `UdpVpSendRawEthFrame`, which is provided with the frame buffer pointer and the length returned by `genUdpIpPkt`. When no packet is to be transmitted, the interface must send idle symbols, and the `UdpVpSendIdle` method does just this, specifying the number of clock cycles. This is comparable to the `tick` method for the `soc_cpu.VPROC` [software](#vproc-software).
 
@@ -622,18 +630,27 @@ With the addition of the UdpIpPg Virtual Processor module and accompanying C++ d
   ```cpp
   pUdp.registerUsrRxCbFunc(rxCallback, nullptr);
   ```
+  The callback gets only frames that pass _udpIpPg_'s own checks (CRC, MAC, IPv4 and UDP checksums), and drops the rest with a warning. So `VUserMainUdp.cpp`'s receivers (nodes 2 and 4) override `processFrame` instead: they see every frame and compare it with the one their sender sent.
+
+- **What the UDP test checks**
+  Node 1 sends a 64-byte payload to node 2, node 3 a 93-byte one to node 4, both a pseudo-random pattern from `SEED` (which `MakefileVProc.mk` exports). Each received IPv4 frame must be the frame sent, byte for byte, but for what the data plane rewrites (`lkup_egress.sv`): the destination MAC is the node's (the neighbor table), the source MAC its port's (`CC:BA:CA:CA:00:0N`), the TTL 1 lower, with a right IPv4 header checksum. The length, the IPv4 and UDP headers (UDP checksum too) and every payload byte must be as sent. Frames that are not IPv4 (the firmware's gratuitous ARPs) are left out. Each difference prints a `UDP_TEST: FAIL` line; with none, the last frame prints `All frames received, as sent: UDP_TEST PASS`. `run-sanity.sh` and `run-regression.sh` need that line and fail on any `UDP_TEST ... FAIL`.
 
 - This mechanism now makes system-level testing of the Ethernet data path trivial—no manual RTL testbench tweaks are required. You can script packet streams, verify traffic, and log every received packet directly in your C++ test harness.
 
 - Example Console Log:
 
 ```text
-MAC src      = D89EF3887EC3
-IPv4 src     = C0A81908
-UDP src port = 0400
-UDP dst port = 0401
-Payload (64 bytes):
-00 04 08 0C 10 14 18 1C 20 24 28 2C 30 34 38 3C ......
+=== Received packet on node 2 ===
+  MAC src      = CCBACACA0002
+  IPv4 src     = C0A81908, TTL 254
+  UDP src port = 0400
+  UDP dst port = 0401
+  Payload (64 bytes):
+ 51 E2 10 FB 21 00 1A A7 CF E5 BB D6 15 06 89 FB
+ ......
+Node2: frame as sent (headers as routed, payload)
+...
+=== All frames received, as sent: UDP_TEST PASS ===
 ```
 
 #### PCAP replay/record quickstart (VUserMainPcap)
@@ -667,7 +684,7 @@ On the RISC-V core they are loads and stores: `lw`, and `sb`, `sh` or `sw` as wi
 
 > **Why `CSR_VP_GAP`.** The host runs the firmware in zero simulated time between two accesses. Without the gap, accesses come back to back, faster than any core issues them, and a polling loop costs one _VProc_ round trip (a thread switch between simulator and C code) per bus cycle, which makes the co-simulation slower in wall-clock time than the RTL core. The 8 cycles are about what a core spends on the instructions between two accesses. To change it: `make -f MakefileVProc.mk clean`, then `make -f MakefileVProc.mk OPTFLAG="-g -DCSR_VP_GAP=<n>" run`.
 
-The firmware source has no co-simulation code but three spots:
+The firmware source has no co-simulation code but four spots:
 
 - **Entry point:** every _VProc_ node starts at `VUserMain<n>`, and the simulator has its own `main()`. So the firmware is compiled with `-Dmain=fw_main`, and [`usercode/VUserMain0.cpp`](usercode/VUserMain0.cpp) calls it.
 - **Halt and reboot:** `ebreak` and `jr zero` (`2.sw/app/main.cpp`) become a loop that ticks the _VProc_ node, so the simulation runs on to its end.
@@ -724,9 +741,9 @@ make -f MakefileVProc.mk run WG_E2E=1
 | `6-cookie` | under load (`wg load on`): a cookie reply; the peer's next initiation with mac2 is answered |
 | `8-keepalive-confirms` | the responder session of `6-cookie`, pending, confirmed by the peer's keepalive alone: the routes switch to it |
 | `9-input-lost` | `help`, then at once, unpaced, 100 bytes while the firmware prints the help: its 64-byte RX FIFO overflows ([#102](https://github.com/chili-chips/wireguard-fpga/issues/102)); `input lost` once, the burst dropped, a new prompt; the next command works |
-| `10-net-change` | last, as it moves the device's addresses ([#88](https://github.com/chili-chips/wireguard-fpga/issues/88)): a fresh session (the peer initiates, its data confirms), then `config network` gives eth1 192.168.1.99, UDP port 51821 and a new MAC; a gratuitous ARP out of eth1 (the peer) and eth2 (the LAN host, which takes the gateway's new MAC); the peer's data to the new endpoint decrypts to the LAN, and the LAN's reaches the peer from the new MAC, address and port; the entry read back holds them, its tag kept |
+| `10-net-change` | after the session checks, as it moves the device's addresses ([#88](https://github.com/chili-chips/wireguard-fpga/issues/88)): a fresh session (the peer initiates, its data confirms), then `config network` gives eth1 192.168.1.99, UDP port 51821 and a new MAC; a gratuitous ARP out of eth1 (the peer) and eth2 (the LAN host, which takes the gateway's new MAC); the peer's data to the new endpoint decrypts to the LAN, and the LAN's reaches the peer from the new MAC, address and port; the entry read back holds them, its tag kept |
 | `11-erase` | `erase config` (asked, y): "Erased"; `show config`: both copies empty, unsaved changes; both copies read 0xFF (16 KiB); the running configuration stays |
-| `2t-ttl` | TTL ([#93](https://github.com/chili-chips/wireguard-fpga/issues/93)), last, so the other checks' counters stay as they were (every routed packet is checked all along with its TTL 1 lower and its checksum right: the peer's and the LAN's packets byte for byte, node 3's at the LAN host): node 3 to the LAN host with TTL 2 arrives with 1; with TTL 1 it is dropped, and node 3 gets an ICMP Time Exceeded from eth3's address and MAC quoting its header and UDP header; 20 at once: the data plane hands the CPU at most its bucket (16), the rest counted (`ttl`), the CPU answers at most its budget (10), the rest counted (`show drops`); the LAN's packet with TTL 2 reaches the peer with inner TTL 1; the peer's with inner TTL 1 is dropped and counted, never to the CPU |
+| `2t-ttl` | TTL ([#93](https://github.com/chili-chips/wireguard-fpga/issues/93)), after `11-erase`, so the other checks' counters stay as they were (every routed packet is checked all along with its TTL 1 lower and its checksum right: the peer's and the LAN's packets byte for byte, node 3's at the LAN host): node 3 to the LAN host with TTL 2 arrives with 1; with TTL 1 it is dropped, and node 3 gets an ICMP Time Exceeded from eth3's address and MAC quoting its header and UDP header; 20 at once: the data plane hands the CPU at most its bucket (16), the rest counted (`ttl`), the CPU answers at most its budget (10), the rest counted (`show drops`); the LAN's packet with TTL 2 reaches the peer with inner TTL 1; the peer's with inner TTL 1 is dropped and counted, never to the CPU |
 | `2w-ping` | pings through the tunnel ([#97](https://github.com/chili-chips/wireguard-fpga/issues/97)), after `2t-ttl`: the peer pings eth2's address twice through the tunnel; the data plane hands each decrypted echo request to the CPU with its peer (`tid`), and the firmware's echo replies come back encrypted to the peer (opened and checked: from the address pinged, its id, sequence and data); nothing reaches the peer or the LAN in the clear; an echo reply and a UDP packet to that address through the tunnel are dropped and counted (`show drops`: "Through the tunnel to us" 2) |
 | `2h-csum` | the IPv4 header checksum ([#106](https://github.com/chili-chips/wireguard-fpga/issues/106)), after `2w-ping`: node 3's packet to the LAN host and the peer's through the tunnel, each with its header checksum wrong, are dropped in the data plane and counted (`show drops`: "Bad IPv4 header checksum" 2, `csr.dpe_drops.csum`); nothing reaches the LAN host or the CPU; a right one from node 3 then arrives |
 | `2g-gateway` | a gateway needs an address ([#96](https://github.com/chili-chips/wireguard-fpga/issues/96)): `config routes` refuses a route to a gateway out of eth4 (no address; not in `show routes`); out of eth2 it is taken, then freed |
@@ -770,7 +787,7 @@ The best gain is 1.1x (`mix1420`, 4 threads), under the 1.3x that would justify 
 | Component | In use | Source |
 |---|---|---|
 | Verilator | 5.055 (devel, `v5.054-550-g7d00ea0d`) | [verilator.org](https://verilator.org) |
-| JanusHDL | 0.32.0 (0.31 or later, `--strict`), optional (`SIM=janushdl`): the default test passes (347 s on 0.31.0, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
+| JanusHDL | 0.31.0 (`--strict` needs 0.31 or later), optional (`SIM=janushdl`): the default test passes (347 s on 0.31.0, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
 | Icarus Verilog | 14.0 devel (`s20260301-1307-g837b0c0e5`), optional: some block benches (`SIM=icarus`, [rtl/README.md](rtl/README.md#status)) | [steveicarus/iverilog](https://github.com/steveicarus/iverilog) |
 | VProc **(modified, see below)** | 1.13.4 + 2 (`ae80e5b5`) | [wyvernSemi/vproc](https://github.com/wyvernSemi/vproc) |
 | mem_model | `main` c7b9c62 (1.0.1 + one fix) | [wyvernSemi/mem_model](https://github.com/wyvernSemi/mem_model) |
@@ -794,13 +811,13 @@ Linux/WSL only. [`tools/vip-upgrade.sh`](tools/vip-upgrade.sh) refreshes VProc, 
 | the same library (`models/udpIpPg/udpIpPg-short-frame.patch`) | a received frame too short for its headers and CRC, or with an IPv4 length that does not fit it, is ignored with a warning | with random start values ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) `txen` can be high for a clock at power-up, and the CRC check of that one-byte frame read far past the buffer: a crash. `vip-upgrade.sh` applies it |
 | `models/udpIpPg/gmii_rgmii_conv.v` | removed, with the RGMII option of `bfm_ethernet.sv` | the design uses GMII |
 | `models/soc_cpu.VPROC.sv` | CPU reset (`bus.arst_n & imem_cpu_rst_n`, as the RTL cores) on VProc interrupt bit 3 | for the ISS reset handling |
-| `models/rv32/usercode/rv32_timing_config.h` | eduBOS5 2-stage measured in this SOC ([`2.sw/tests/iss_timing`](../2.sw/tests/iss_timing)): linear 2, jump and taken branch 2, load 5, store 2 | the ISS ends the default test 0.02% after the RTL core (3.7796 vs 3.7789 ms); the old table was 1.5% slow. The other cores keep the original tables |
+| `models/rv32/usercode/rv32_timing_config.h` | eduBOS5 2-stage measured in this SOC ([`2.sw/tests/iss_timing`](../2.sw/tests/iss_timing)): linear 2, jump and taken branch 2, load 5, store 2 | the ISS ends the default test 0.02% after the RTL core (3.7796 vs 3.7789 ms); the old table was 1.5% slow (with the new table, `ISS_BUS_CREDIT=0` is 1.3% slow). The other cores keep the original tables |
 
 The patch and the `VUserMain0.cpp` changes come from [openPCIE](https://github.com/chili-chips/openpcie). Bus credit: a load or store to the simulation takes real clocks on the VProc bus. In `soc_cpu.VPROC.sv` VProc samples the ack at a rising edge, and the ack is `bus.rdy` sampled on the falling edge before it. Measured in `wave.fst`: a write takes 1 clock (DMEM and CSR), a CSR read 1, a DMEM read 2. With credit on, the ISS takes them off its next synchronisation.
 
 Two other fixes: `vusermain.cfg` halted the ISS at `0x6c`, the `jal main` in `2.sw/boot_crt.s`, so `main()` never ran (now `0x70`, `loop_forever`). And the file was CRLF, so `parseArgs()` (`vuserutils.cpp`) kept a CR on the last option and could not open `main.bin`. The file is LF now, and `parseArgs()` strips both.
 
-A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver counts once, on its own node and UDP port. `bfm_uart` writes the routes at once (plain routes: with no saved configuration the firmware's boot frees only encrypt ones, and a saved one sets its own routes, so the preload test's record holds these three; the UART session tests run after them, while it boots), the neighbors and port MACs only after the firmware's booted bit: `main.cpp` sets `csr.gpio.led1` (LED1 on the board) right after the boot clears the cryptokey table (`ck_reset`, [#86](https://github.com/chili-chips/wireguard-fpga/issues/86)) and the neighbor table (`nbr_reset`), and `bfm_uart` polls it (`tb.dut.from_csr.gpio.led1`), so a slower boot (`CPU=rtl`, `BUILD=ISS`) cannot wipe them. The boot brings the network up first and prints after; the flash work of the clock runs after the prompt, in the background (`2.sw/README.md`, "Timestamps across a reboot"). With the RTL CPU and an empty flash the bit comes at 2.23 ms of simulated time (1.09 ms before #4 put `wg_session_init` and the configuration's boot ahead of it, 0.92 ms before the boot cleared the cryptokey table; the [preload test](#preload-test-uart_preload_test) has the times with a saved configuration), and the UDP tests end soon after (`TIMEOUTUS` default 50000). A firmware that never sets the bit (`store_stress`) gets the neighbors anyway at three fifths of `TIMEOUTUS` (`tb.sv`: `FW_READY_US`), with a note in the log.
+A hidden bug in `usercode/VUserMainUdp.cpp`: both UDP senders shared one frame buffer, hidden while they started at fixed times (2 and 4 ms). Now both start when `models/bfm_uart.sv` flags the routes done (`0x5000_1000` in the shared `mem_model`), in the same clock: each has its own buffer, and each receiver checks its frame against the one its sender sent ([what the UDP test checks](#system-level-ethernet-simulation)). `bfm_uart` writes the routes at once (plain routes: with no saved configuration the firmware's boot frees only encrypt ones, and a saved one sets its own routes, so the preload test's record holds these three; the UART session tests run after them, while it boots), the neighbors and port MACs only after the firmware's booted bit: `main.cpp` sets `csr.gpio.led1` (LED1 on the board) right after the boot clears the cryptokey table (`ck_reset`, [#86](https://github.com/chili-chips/wireguard-fpga/issues/86)) and the neighbor table (`nbr_reset`), and `bfm_uart` polls it (`tb.dut.from_csr.gpio.led1`), so a slower boot (`CPU=rtl`, `BUILD=ISS`) cannot wipe them. The boot brings the network up first and prints after; the flash work of the clock runs after the prompt, in the background (`2.sw/README.md`, "Timestamps across a reboot"). With the RTL CPU and an empty flash the bit comes at 2.23 ms of simulated time (1.09 ms before #4 put `wg_session_init` and the configuration's boot ahead of it, 0.92 ms before the boot cleared the cryptokey table; the [preload test](#preload-test-uart_preload_test) has the times with a saved configuration), and the UDP tests end soon after (`TIMEOUTUS` default 50000). A firmware that never sets the bit (`store_stress`) gets the neighbors anyway at three fifths of `TIMEOUTUS` (`tb.sv`: `FW_READY_US`), with a note in the log.
 
 ### Timescale, delays and the UART
 
@@ -816,7 +833,7 @@ The co-simulated firmware drives the real UART registers, as on the hardware, wi
 - [VProc](https://github.com/wyvernSemi/vproc)
 - [mem_model](https://github.com/wyvernSemi/mem_model)
 - [UDP/IP Packet Generator](https://github.com/wyvernSemi/udpIpPg)
-- [rv32 RISC-V ISS](https://github.com/wyvernSemi/riscV/tree/main/iss)
+- [rv32 RISC-V ISS](https://github.com/wyvernSemi/rv32)
 - [WaveCrux](https://wavecrux.app)
 - [Verilator](https://verilator.org/guide/latest/install.html)
 - [SystemRDL](https://www.accellera.org/downloads/standards/systemrdl)

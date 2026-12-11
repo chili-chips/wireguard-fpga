@@ -1,6 +1,6 @@
 # Vendor documents
 
-We link these instead of keeping copies in the repo.
+We link most of these instead of keeping copies in the repo.
 
 ## Alinx AX7201 board
 
@@ -9,6 +9,8 @@ Kept here: [user manual](Alinx/AX7201_User_Manual.pdf), [SOM manual](Alinx/AC720
 Examples, app notes, component datasheets and PCB sources come from Alinx: see [Alinx/0.README.txt](Alinx/0.README.txt) (tutorials and demo downloads), or ask technical@alinx.com.
 
 ## AMD / Xilinx 7 series
+
+Kept here: [UG901 Vivado Synthesis 2026.2](Xilinx/Tools/ug901-vivado-synthesis-en-us-2026.2.pdf).
 
 | Document | Link |
 |---|---|

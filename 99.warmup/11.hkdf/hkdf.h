@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 
-#include "../BLAKE2s/rv32/blake2s.h"
+#include "../8.BLAKE2s/rv32/blake2s.h"
 #include "string_bare.h"
 
 /* Noise uses 32-byte hashes (BLAKE2s-256) */

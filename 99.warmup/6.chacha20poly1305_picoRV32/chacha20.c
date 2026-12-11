@@ -6,6 +6,13 @@
 #include "chacha20.h"
 #include "string_bare.h"
 
+// Read a 32-bit little-endian word byte by byte: key and nonce need no
+// 4-byte alignment (a misaligned word load traps on PicoRV32)
+static uint32_t load_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
 // Function to rotate left
 static inline uint32_t rotate_left(uint32_t x, uint32_t n)
 {
@@ -63,7 +70,7 @@ void chacha20_init(chacha20_state *state, const uint8_t *key, const uint8_t *non
     // Key
     for (int i = 0; i < 8; i++)
     {
-        state->state[4 + i] = ((uint32_t *)key)[i];
+        state->state[4 + i] = load_le32(key + 4 * i);
     }
 
     // Counter
@@ -72,7 +79,7 @@ void chacha20_init(chacha20_state *state, const uint8_t *key, const uint8_t *non
     // Nonce
     for (int i = 0; i < 3; i++)
     {
-        state->state[13 + i] = ((uint32_t *)nonce)[i];
+        state->state[13 + i] = load_le32(nonce + 4 * i);
     }
 }
 

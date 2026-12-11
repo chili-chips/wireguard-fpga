@@ -14,7 +14,14 @@ PROGRAM_TCL := $(HW_BLD)/program_fpga.tcl
 # xpr lists the .v
 CORE_V      := $(BLD_DIR)/pypeline_build/soc/chacha20poly1305_encrypt_decrypt_shared.v
 
+# Every file the project reads (RTL, CSR, imem.INIT.vh, the core, the XDCs),
+# from the xpr itself, so a change to any of them rebuilds the bitstream
+PROJ_FILES  := $(abspath $(addprefix $(HW_BLD)/,$(shell sed -n 's|.*<File Path="\$$PPRDIR/\([^"]*\)".*|\1|p' $(PROJECT))))
+
 .PHONY: all bit program clean
+
+# a failed build (or missed timing) leaves no bitfile to look up to date
+.DELETE_ON_ERROR:
 
 all: bit
 
@@ -23,7 +30,10 @@ bit: $(BITFILE)
 $(CORE_V): $(CORE_V).gz
 	gunzip -c $< > $@
 
-$(BITFILE): $(PROJECT) $(BUILD_TCL) $(CORE_V)
+$(BLD_DIR)/sw_build/imem.INIT.vh:
+	$(error $@ missing: build the firmware first (make -f MakefileSW sw_all))
+
+$(BITFILE): $(PROJECT) $(BUILD_TCL) $(CORE_V) $(PROJ_FILES)
 	cd $(HW_BLD) && \
 	$(VIVADO) \
 		-mode batch \

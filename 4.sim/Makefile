@@ -4,12 +4,14 @@
 
 #==========================================================================
 # RTL-only simulation: the real soc_cpu RTL that 1.hw/top.filelist selects
-# (PicoRV32 or eduBOS5) runs 3.build/sw_build. VProc only drives the sim
+# (PicoRV32 or eduBOS5) runs the firmware, built from 2.sw into obj/sw_build
+# (SW_MAIN=<main.cpp folder> for another one). VProc only drives the sim
 # control and the UDP/IPv4 BFMs (nodes 1-4). This is MakefileVProc.mk with
 # CPU=rtl; see README.md, "RTL-Only Simulation".
 #
 #   make sim                                  build and run
-#   make sim TIMEOUTUS=7000 USRSIMOPTS="-GUART_BUS_STRESS_N=16"
+#   make sim SW_MAIN=../2.sw/tests/store_stress TIMEOUTUS=7000 \
+#            USRSIMOPTS="-GUART_BUS_STRESS_N=4"
 #   make wave                                 build, run, then WaveCrux
 #   make clean
 #==========================================================================

@@ -23,13 +23,13 @@ All build scripts clear their output directory and regenerate from scratch.
 ```bash
 ./build_sim_comb.sh         # Combinational sim, encrypt TB (100 steps)
 ./build_sim_pipe.sh         # Pipelined sim, encrypt TB (150 steps)
-./build_sim_comb_dec.sh     # Combinational sim, decrypt TB
+./build_sim_comb_dec.sh     # Combinational sim, decrypt TB (100 steps)
 ./build_sim_pipe_dec.sh     # Pipelined sim, decrypt TB (175 steps)
 ./build_sim_comb_shared.sh  # Combinational sim, shared TB (75 steps)
-./build_sim_pipe_shared.sh  # Pipelined sim, shared TB
+./build_sim_pipe_shared.sh  # Pipelined sim, shared TB (250 steps)
 ```
 
-Pre-generated Verilog output committed to the repo lives in `generated-files/` (used by Vivado/openXC7 FPGA builds in `../hw_build.*`).
+`generated-files/` keeps the last PipelineC Verilog; no FPGA build uses it, only the `4.sim/rtl/chacha20poly1305_encrypt` bench. This design is superseded by `../pypeline_build` (the SoC core is `../pypeline_build/soc/`).
 
 ## Architecture
 
@@ -48,9 +48,9 @@ The ciphertext stream is forked: one copy goes to `append_auth_tag` (direct pass
 
 ### Datapath (Decrypt)
 `ciphertext+tag → strip_auth_tag → [ciphertext fork] → chacha20 → wait_to_verify → plaintext`
-                                                     `→ prep_auth_data → poly1305_mac → poly1305_verify → wait_to_verify`
+                                                     `→ prep_auth_data → poly1305_mac → poly1305_verify_decrypt → wait_to_verify`
 
-`wait_to_verify` is a 128-word FIFO that buffers decrypted plaintext until the Poly1305 tag comparison completes. If verification fails, the buffered plaintext is discarded.
+`wait_to_verify` is a 128-word FIFO that buffers decrypted plaintext until the Poly1305 tag comparison completes, then releases it with `wait_to_verify_is_verified_out` set to the verdict; the consumer must drop a packet that failed.
 
 ### Resource Sharing (shared variant)
 `chacha20_pipeline_shared` instantiates one ChaCha20 pipeline and multiplexes encrypt/decrypt requests via round-robin scheduling. A 1-bit `is_encrypt` tag is embedded in the pipeline transaction and propagated through all 64 stages to demultiplex outputs back to the correct consumer.

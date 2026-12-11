@@ -45,10 +45,10 @@ accelerations.
 
 ## Implementation Notes
 
-- Follows RFC 8439 specification.
+- Follows RFC 8439. The self-test checks the RFC 8439 known-answer vectors (2.4.2 ChaCha20, 2.5.2 Poly1305, 2.8.2 AEAD). On the board the LED stays on when all pass and blinks when a test fails (the same in `4.sw-cpu-blinky`'s chacha target).
 - Uses explicit bitwise operations (XOR, shifts, rotations).
-- No dynamic memory allocation.
+- No dynamic memory allocation. Poly1305 runs incrementally, so the message length has no limit.
 - Designed for bare-metal environments.
 - Portable across architectures.
 - Suitable for Noise / WireGuard usage.
-- **Successfully tested on real hardware.**
+- Passes the known-answer tests in simulation and on the host; not yet run on a board.

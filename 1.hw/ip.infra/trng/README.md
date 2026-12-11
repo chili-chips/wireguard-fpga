@@ -57,7 +57,7 @@ Bench results: stuck-at-0 and -1 trip the RCT at sample 81 and the APT at sample
 ## What still needs hardware
 
 - The min-entropy per sample of each bank at rate 0, on several boards, at cold and hot. If it is below 0.5, lower the claim and set the cutoffs from `trng_cutoffs.py` (and `RANDOM_SEED_WORDS` in `random.c`).
-- That every ring oscillates (no bank output stuck), and the ring frequencies (ChipScope/ILA on a ring tap or a counter).
+- That every ring oscillates (no bank output stuck), and the ring frequencies (fpgacapZero on a ring tap, or a counter).
 - Independence of A and B: their cross-correlation, and both under supply noise (the DPE at full load) and with the Ethernet ports busy.
 - The same with the openXC7 bitstream: its placement of the rings differs from Vivado's.
 - The false-alarm rate in practice: `rct_max` and `apt_max` over long runs.
@@ -83,7 +83,7 @@ make -C 4.sim/rtl/trng PLUSARGS="+trng_rings=1 +notrace"
 ## Toolchains
 
 - **Vivado 2026.2**: synthesis, implementation and bitstream of `trng_core` (on pins) pass. All 422 + 16 ring LUTs survive to routing. The `allow_combinatorial_loops` attribute in `trng_bank.sv` reaches the ring nets, so DRC reports LUTLP-2 (allowed loop, warning) for the 16 rings instead of the LUTLP-1 error. No XDC needed.
-- **openXC7** (Yosys 0.70 + nextpnr-himbaechel): Yosys keeps the rings. nextpnr stops with "Timing analysis failed due to combinational loops" unless it gets `--ignore-loops`; with it, place, route and `fpga-as` pass, all ring cells present. `--ignore-loops` goes in `NEXTPNR_OPTS` (INTEGRATION.md). It only skips the loops in timing analysis; the lint's Yosys `check` still finds unwanted loops elsewhere.
+- **openXC7** (Yosys 0.71 + nextpnr-himbaechel): Yosys keeps the rings. nextpnr stops with "Timing analysis failed due to combinational loops" unless it gets `--ignore-loops`; with it, place, route and `fpga-as` pass, all ring cells present. `--ignore-loops` goes in `NEXTPNR_OPTS` (INTEGRATION.md). It only skips the loops in timing analysis; the lint's Yosys `check` still finds unwanted loops elsewhere.
 - **Lint** (`run-lint.sh`, both views) and `run-format.sh --check`: clean, with `LUT1 LUT2` added to the black-boxed primitives.
 
 <!--

@@ -84,6 +84,7 @@ if common.COVERAGE_JSON and not common.PERF:
             "params": {
                 "TB_STRESS": bool(common.STRESS),
                 "TB_CLOSURE": bool(common.CLOSURE),
+                "TB_PACKET_PARAMS": bool(common.PACKET_PARAMS),
                 "TB_SEED": common.SEED,
                 "TB_PACKETS": common.PACKETS,
                 "random_packets": common.NUM_RANDOM_PACKETS,
