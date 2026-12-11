@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // a register of one clock of a BUFGMUX_CTRL, into its output clock with no synchronizer
-// without: cdc/logic
-// with:    cdc/logic
+// (through one inverter, which checkrtl takes as a wire since uhdm2rtlil#1965,
+// so the kind is single_flop)
+// without: cdc/single_flop
+// with:    cdc/single_flop
 
 module t (
     input  logic clk_a,
