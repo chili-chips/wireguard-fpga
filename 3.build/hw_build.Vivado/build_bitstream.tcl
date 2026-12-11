@@ -6,6 +6,7 @@ open_project wireguard.xpr
 
 reset_run synth_1
 reset_run impl_1
+file delete -force [file join [get_property DIRECTORY [get_runs impl_1]] top.timing_failed.bit]
 
 # a failed run or missed timing ends the build with an error (exit 1)
 proc check_run {run done} {
@@ -28,6 +29,13 @@ set wns [get_property STATS.WNS [get_runs impl_1]]
 set whs [get_property STATS.WHS [get_runs impl_1]]
 puts "impl_1: WNS $wns ns, WHS $whs ns"
 if {$wns < 0 || $whs < 0} {
+  # make deletes top.bit on the error (.DELETE_ON_ERROR, MakefileHW); keep a
+  # copy under its own name, for a lab try only: it may fail on the board
+  set bit [file join [get_property DIRECTORY [get_runs impl_1]] top.bit]
+  if {[file exists $bit]} {
+    file copy -force $bit [file join [file dirname $bit] top.timing_failed.bit]
+    puts "impl_1: top.bit kept as top.timing_failed.bit"
+  }
   puts "ERROR: impl_1 misses timing"
   exit 1
 }

@@ -16,7 +16,7 @@ SOCCPUMATCH      = ip.cpu
 USRSIMOPTS       =
 USRCFLAGS        =
 # make gui: the WaveCrux session to open, and WaveCrux itself (under WSL, its
-# Windows .exe works too: WAVECRUX=/mnt/d/1.Tools/WaveCrux/wavecrux_pro.exe)
+# Windows .exe works too: WAVECRUX=/mnt/<drive>/<path>/wavecrux_pro.exe)
 WAVESESSION      = wave.GMII.wavecrux
 WAVECRUX        ?= wavecrux
 BUILD            = DEFAULT
@@ -519,7 +519,7 @@ $(FW_BLD)/main.bin: $(FW_STAMP) $(wildcard $(FW_SRC_DIR)/*.[ch] $(FW_SRC_DIR)/*.
                     $(HW_SRC)/ip.infra/soc_pkg.sv $(BLD_DIR)/csr_build/csr_regs.h     \
                     $(wildcard $(BLD_DIR)/csr_build/generated-files/*.h)
 	@command -v $(CROSS)g++ > /dev/null ||                                        \
-	    { echo "No RISC-V gcc $(CROSS)g++: set CROSS=<prefix>, or FW_BIN=<main.bin>"; exit 1; }
+	    { echo "No RISC-V gcc $(CROSS)g++ (none of riscv-none-elf-, riscv64-unknown-elf- on PATH): add one to PATH, set CROSS=<prefix>, or run the tracked image: FW_BIN=$(BLD_DIR)/sw_build/main.bin"; exit 1; }
 	@echo "Firmware: $(FW_MAIN_DIR)/main.cpp, $(CROSS)g++, into $(FW_BLD)"
 	@$(MAKE) --no-print-directory -s -j1 -C $(BLD_DIR) -f MakefileSW CROSS=$(CROSS) \
 	    SW_MAIN=$(FW_MAIN_DIR) SW_BLD=$(FW_BLD) sw_all > $(FW_BLD)/build.log 2>&1 \

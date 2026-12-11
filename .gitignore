@@ -60,6 +60,9 @@ Thumbs.db
 /3.build/sw_build/*
 !/3.build/sw_build/imem.INIT.vh
 !/3.build/sw_build/main.bin
+
+# Host test builds (run-sanity.sh, run-regression.sh)
+/2.sw/tests/*/build/
 /99.warmup/*/2.sw/**/main.elf
 /99.warmup/*/2.sw/**/main.bin
 /99.warmup/*/2.sw/**/main.hex

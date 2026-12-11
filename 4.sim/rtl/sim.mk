@@ -161,7 +161,7 @@ endif
 
 #------------------------
 # the waveform in WaveCrux (under WSL, its Windows .exe works too:
-# WAVECRUX=/mnt/d/1.Tools/WaveCrux/wavecrux_pro.exe)
+# WAVECRUX=/mnt/<drive>/<path>/wavecrux_pro.exe)
 WAVECRUX ?= wavecrux
 wave:
 	@case "$(WAVECRUX)" in *.exe) w=$$(wslpath -w $(OUT)/wave.fst);; *) w=$(OUT)/wave.fst;; esac; \

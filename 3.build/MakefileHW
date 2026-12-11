@@ -20,7 +20,8 @@ PROJ_FILES  := $(abspath $(addprefix $(HW_BLD)/,$(shell sed -n 's|.*<File Path="
 
 .PHONY: all bit program clean
 
-# a failed build (or missed timing) leaves no bitfile to look up to date
+# a failed build (or missed timing) leaves no bitfile to look up to date;
+# missed timing keeps a copy, impl_1/top.timing_failed.bit (build_bitstream.tcl)
 .DELETE_ON_ERROR:
 
 all: bit
