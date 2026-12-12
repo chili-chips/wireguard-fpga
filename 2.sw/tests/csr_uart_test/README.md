@@ -39,3 +39,6 @@ is visible.
 * **`to_csr/uart/rx/oflow`** — stays 0 here; it would set on a byte into the full FIFO (64 B), cleared by the next read
 
 ![UART RX waveform](https://github.com/user-attachments/assets/ad248d4e-de57-423d-b88f-8cc1a7c7debf)
+
+--------------------
+#### End of Document

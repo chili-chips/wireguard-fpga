@@ -78,3 +78,6 @@ JanusHDL 0.21.0, run 2026-11-23 without `+define+SYNTHESIS`. "—": not tried. T
 | `chacha20poly1305_encrypt` (self-checking since 2026-12-11: 2 packets out, ciphertext = RFC 8439 ChaCha20, beats and `tkeep`, the C core's known non-RFC tag as a pin) | PASS (14 s, 2026-12-11) | PASS (9 s, 2026-12-11) | runs (61 s) | FAIL with 0.35.0 (2026-12-11): the core has no reset, its registers stay X (4-state), no packet comes out; before, nothing was checked |
 
 "Runs" means the bench ends without error but has no self-check yet.
+
+--------------------
+#### End of Document

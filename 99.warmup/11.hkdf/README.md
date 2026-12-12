@@ -41,3 +41,6 @@ adapted to use the local BLAKE2s component.
 - The underlying BLAKE2s implementation has been **successfully tested on real hardware**.
 - Since HMAC and KDF logic is taken directly from WireGuard, and BLAKE2s is verified,
   the implementation is assumed to be functionally correct for current use.
+
+--------------------
+#### End of Document

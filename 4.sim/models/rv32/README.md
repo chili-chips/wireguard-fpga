@@ -116,3 +116,6 @@ If the ISS exited execution due to specifying a number of instructions to execut
 ## Test Example
 
 A small RISC-V assembly test example is provided in the `riscvtest` directory as `main.s`. A shell script is provided to build it (`rv_asm.sh`), but a pre-compiled binary is also provided (`main.bin`). This simply writes over the HDL bus to memory and reads it back and checks it is valid. The `vusermain.cfg` file can select this binary to run with the `-t` option.
+
+--------------------
+#### End of Document

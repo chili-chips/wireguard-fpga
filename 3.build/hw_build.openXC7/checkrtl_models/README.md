@@ -66,3 +66,6 @@ bash run-tests.sh    # about 2 s: yosys with the checkrtl plugin, iverilog
 ```
 
 It switches `BUFGMUX.sv` 4000 times and looks for glitches, then runs each case without and with the models. "With" uses only the models of this folder (`-no-builtin`), so a model of the plugin cannot pass a test for ours. CI runs it too.
+
+--------------------
+#### End of Document

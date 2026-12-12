@@ -401,3 +401,6 @@ The FSM controls the read enable of the FIFO and manages the timing of the verif
 - [2026-06-05 Claude session](https://claude.ai/share/61743ff1-921b-419f-9294-edb48b317038)
 
 ### End-of-Document
+
+--------------------
+#### End of Document

@@ -171,3 +171,6 @@ Each open item has an issue here, labelled `openXC7`. Upstream numbers without a
 ### Test example
 
 The 2025-12 test, legacy toolchain, firmware answering only ICMP and ARP ([`main.cpp`](../2.sw/app/main.cpp)): Vivado built in 8 minutes and answered all 4 pings; the legacy openXC7 built in 1 minute and answered 4, 0 or 1 of 4 in three runs. The cause was the missing `BUFGMUX`: the clock select in LUTs added delay. Since v1.0.0, nextpnr keeps `BUFGMUX`, mapped to `BUFGCTRL` (nextpnr#132, #5).
+
+--------------------
+#### End of Document

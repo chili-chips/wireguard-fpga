@@ -948,3 +948,6 @@ with the current external-port hardware-top area.
 Recorded sources: wireguard-fpga `db70c9753c44` with local changes,
 PypelineC `32356330ec7c`, Vivado 2019.2. These are retained historical results,
 not a new measurement of the baseline.
+
+--------------------
+#### End of Document

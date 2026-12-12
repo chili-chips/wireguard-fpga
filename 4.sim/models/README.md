@@ -53,3 +53,6 @@ The `bfm_ethernet` module has a  MDIO interface and this is processed by instant
 <div align="center"><img width=550 src="https://github.com/user-attachments/assets/889aff76-549e-4a63-80f0-c21077fbe155"></div>
 
 Within the four instantiations of the module in `bfm_ethernet`, each is assigned an offset from its `MDIO_BUFF_ADDR` base address (default `0x50000000`), spaced by 256 bytes. The `NODE` parameter is just for output display to identify from which `bfm_phy_mdio` the message originated. Within `bfm_ethernet` each of the four blocks are assigned a node starting from the `bfm_ethernet` module's `START_NODE` parameter (default 1).
+
+--------------------
+#### End of Document

@@ -35,3 +35,6 @@ It is not cryptographically secure: not for keys. The firmware uses
 - Designed for bare-metal, single-core RISC-V environments.
 - Blocking implementation.
 - **Successfully tested on real hardware.**
+
+--------------------
+#### End of Document

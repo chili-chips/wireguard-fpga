@@ -52,3 +52,6 @@ accelerations.
 - Portable across architectures.
 - Suitable for Noise / WireGuard usage.
 - Passes the known-answer tests in simulation and on the host; not yet run on a board.
+
+--------------------
+#### End of Document

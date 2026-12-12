@@ -46,3 +46,6 @@ The same can be seen in this case:
 
 
 ### End-of-File
+
+--------------------
+#### End of Document
