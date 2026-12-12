@@ -26,15 +26,63 @@ From the simplest to the whole system: go on only when a step passes. Steps 1 to
 
 ### 1. UART CLI
 
-Open the terminal at 115200 baud (`minicom -b 115200 -D /dev/ttyUSB0`), then load the bitfile.
+Open the terminal at 115200 baud, 8N1, no flow control: on Linux `minicom -b 115200 -D /dev/ttyUSB0`, on Windows Tera Term on the board's COM port (the CP2102 USB UART). Then load the bitfile.
 
 | Do | Pass |
 |---|---|
-| Load the bitfile | the banner with the version, then the prompt; LED1 on |
-| `help` | the list of commands, no character lost |
+| Load the bitfile | the banner below, then the prompt; LED1 on |
+| `version` | `Hardware v2.0.0, streaming decrypt off` |
+| `help` | the list of commands (32, `test chacha20poly1305` to `help`), no character lost |
 | `test chacha20poly1305`, `test blake2s`, `test curve25519`, `test rng`, `test timer` | each passes |
 | `flash id` | a JEDEC ID |
 | `config network`, `save`, `reboot` | the banner says "Configuration: from the flash"; `show network` has the addresses |
+
+The banner of a board with no saved configuration (the bitfile of 2026-12-12 still prints `Chili.CHIPS*ba` in the copyright line):
+
+```
+==========================================
+              WireGuard FPGA
+    Copyright © 2024-2026 Chili.CHIPS
+==========================================
+Hardware v2.0.0, streaming decrypt off
+No saved configuration: defaults (show config, save)
+Network configuration:
+  eth1 IP address:   192.168.1.98
+  eth1 subnet mask:  255.255.255.0
+  eth2 IP address:   0.0.0.0
+  eth2 subnet mask:  0.0.0.0
+  eth3 IP address:   0.0.0.0
+  eth3 subnet mask:  0.0.0.0
+  eth4 IP address:   0.0.0.0
+  eth4 subnet mask:  0.0.0.0
+  MAC address:       CC:BA:CA:CA:00:01
+  WireGuard on eth:  1
+  WireGuard port:    51820
+  eth1 MAC:          CC:BA:CA:CA:00:01
+  eth2 MAC:          CC:BA:CA:CA:00:02
+  eth3 MAC:          CC:BA:CA:CA:00:03
+  eth4 MAC:          CC:BA:CA:CA:00:04
+
+Type 'help' to display commands.
+(wireguard-fpga)#
+```
+
+A flash that holds something else prints `Configuration not loaded, <reason>: defaults (show config)` in place of the `No saved configuration` line. Write down which one you see. A screenshot of this banner on the board goes into the report: it will replace the picture further down.
+
+### Which connector is eth1 to eth4
+
+`1.hw/constraints/top.xdc` names the four ports PORT1 to PORT4, as the AX7201 schematic does; the CLI calls them eth1 to eth4. Find out which RJ45 connector is which before step 2, and put the answer (a photo with the labels is best) in the report:
+
+1. `config network`: eth1 192.168.1.98, eth2 192.168.2.98, eth3 192.168.3.98, eth4 192.168.4.98, each mask 255.255.255.0.
+2. Connect the PC to one connector, give it 192.168.1.10/24, and `ping 192.168.1.98`. If no answer, try 192.168.2.10 and .2.98, and so on: the subnet that answers names the port.
+3. Repeat for the other three connectors.
+
+| Connector on the board (label or position) | eth |
+|---|---|
+| | 1 |
+| | 2 |
+| | 3 |
+| | 4 |
 
 ### 2. All four ports at 1 Gb/s, long pings
 
@@ -66,10 +114,39 @@ iperf3 -c 192.168.20.2 -t 60    # on host A; then with -R, and with --bidir
 
 One board and a PC with `wireguard-tools`: the handshake, the keys and the data path against an independent implementation.
 
-1. `wg key` on the board, which prints its public key; `wg genkey` and `wg pubkey` on the PC.
-2. `wg peer add` on the board with the PC's public key, IP address and port; the board as the peer on the PC's `wg0`.
-3. `config routes`: the PC's tunnel address, Encrypt 1, the peer's number, interface 1.
-4. `wg initiate` on the board, then a ping from the PC to a board address through the tunnel.
+The addresses in this example: the PC's eth0 192.168.1.10 on the board's eth1 (192.168.1.98), the PC's tunnel address 10.0.0.2, and a host (`<host>`) 192.168.10.2 on the board's eth2 (192.168.10.1/24), with the route `ip route add 10.0.0.2/32 via 192.168.10.1`.
+
+1. On the PC: `wg genkey | tee pc.key | wg pubkey > pc.pub`.
+2. On the board, `wg key`, Enter: it makes a key and prints `Public key: ...`. Copy it.
+3. On the board, `wg peer add`:
+
+   ```
+   (wireguard-fpga)# wg peer add
+     Public key, base64: <the content of pc.pub>
+     Preshared key, base64 (Enter: none):
+     Endpoint IP (Enter: learn it from the peer's handshake): 192.168.1.10
+     Endpoint port [51820]:
+     Endpoint (or gateway) MAC, 12 hex digits: <the PC's eth0 MAC, from ip link, without colons>
+     Ethernet port (1-4) [1]:
+     Peer 1 added.
+   ```
+
+4. On the board, `config routes`: entry 0, destination 10.0.0.2, mask 255.255.255.255, peer index 1, Encrypt 1, destination interface 1; entry 1, destination 192.168.10.0, mask 255.255.255.0, peer index 0, Encrypt 0, destination interface 2.
+5. On the PC, `/etc/wireguard/wg0.conf`, then `sudo wg-quick up wg0`:
+
+   ```
+   [Interface]
+   PrivateKey = <the content of pc.key>
+   Address    = 10.0.0.2/32
+   ListenPort = 51820
+
+   [Peer]
+   PublicKey  = <the board's public key from step 2>
+   Endpoint   = 192.168.1.98:51820
+   AllowedIPs = 192.168.10.0/24
+   ```
+
+6. `wg initiate` on the board (peer 1), then `ping 192.168.10.2` from the PC, through the tunnel.
 
 **Pass:** `wg show` on both sides has a handshake; the pings are answered, also after 5 minutes (a new session about every 2 minutes); then `iperf3` through the board to a host behind it, for 10 minutes, with no reason in `show drops` that counts up. Write the rate down.
 
@@ -121,17 +198,7 @@ After connecting the Alinx AX7201 boards with cables according to the topology, 
   <img width="70%" src="../0.doc/Wireguard/wireguard-fpga-Test-Topology.png">
 </div>
 
-The AX7201 board provides a USB UART interface, which is used as the WireGuard CLI. A connection to the CLI can be established using a serial terminal application such as minicom:
-
-```
-minicom -b 115200 -D /dev/ttyUSB0
-```
-
-Once connected to the CLI, the FPGA can be reset (or reconfigured). This will generate a welcome message on the terminal, as shown in the figure below. The figure is from an older firmware: today's banner also prints the hardware version, the configuration source and each port's address and MAC, and `help` lists more commands.
-
-<div align="center">
-  <img width="70%" src="../0.doc/Wireguard/wireguard_cli.png">
-</div>
+The AX7201 board provides a USB UART interface, which is used as the WireGuard CLI: 115200 baud, 8N1, with minicom on Linux or Tera Term on Windows (step 1). Once connected, reset or reconfigure the FPGA: it prints the banner shown in [step 1](#1-uart-cli).
 
 We will now go through the steps to configure the WireGuard-FPGA nodes using the CLI.
 

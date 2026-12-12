@@ -2446,7 +2446,7 @@ int main(void) {
    if (!sim) {
       uart_send("\r\n==========================================\r\n");
       uart_send("              WireGuard FPGA\r\n");
-      uart_send("   Copyright \u00A9 2024-2026 Chili.CHIPS*ba\r\n");
+      uart_send("    Copyright \u00A9 2024-2026 Chili.CHIPS\r\n");
       uart_send("==========================================\r\n");
    }
    show_version();  // also in a simulation bench
