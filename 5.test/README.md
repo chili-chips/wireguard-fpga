@@ -67,22 +67,25 @@ Type 'help' to display commands.
 (wireguard-fpga)#
 ```
 
-A flash that holds something else prints `Configuration not loaded, <reason>: defaults (show config)` in place of the `No saved configuration` line. Write down which one you see. A screenshot of this banner on the board goes into the report: it will replace the picture further down.
+A flash that holds something else prints `Configuration not loaded, <reason>: defaults (show config)` in place of the `No saved configuration` line. Write down which one you see. A screenshot of this banner on the board goes into the report: it will replace the rendered picture below.
 
 ### Which connector is eth1 to eth4
 
-`1.hw/constraints/top.xdc` names the four ports PORT1 to PORT4, as the AX7201 schematic does; the CLI calls them eth1 to eth4. Find out which RJ45 connector is which before step 2, and put the answer (a photo with the labels is best) in the report:
+The CLI's ethN is the carrier board's connector printed **EthernetN** ([AX7201 user manual](../0.doc/Alinx/AX7201_User_Manual.pdf), Figure 3-3-2; [carrier schematic](../0.doc/Alinx/AX7201_examples/04_PCB/01_Schematics_PDF/AX7201-Carrier-Schematics.pdf)). The chain: ethN = DPE port N = `u_eth_N` in `1.hw/top.sv` = the `eN_*` pins in `1.hw/constraints/top.xdc` (PORTN) = the manual's `EN_*` pins = PHY UN (RTL8211EG) = RJ45 JN.
+
+| CLI | Silkscreen | RJ45 | PHY | RX clock pin (`eN_rxc`) |
+|---|---|---|---|---|
+| eth1 | Ethernet1 | J1 | U1 | K18 |
+| eth2 | Ethernet2 | J2 | U2 | J20 |
+| eth3 | Ethernet3 | J3 | U3 | V13 |
+| eth4 | Ethernet4 | J4 | U4 | Y18 |
+
+The four connectors sit in a row along one edge, Ethernet1 at one end and Ethernet4 at the other. Confirm the table before step 2:
 
 1. `config network`: eth1 192.168.1.98, eth2 192.168.2.98, eth3 192.168.3.98, eth4 192.168.4.98, each mask 255.255.255.0.
-2. Connect the PC to one connector, give it 192.168.1.10/24, and `ping 192.168.1.98`. If no answer, try 192.168.2.10 and .2.98, and so on: the subnet that answers names the port.
-3. Repeat for the other three connectors.
+2. Connect the PC to Ethernet1, give it 192.168.1.10/24, and `ping 192.168.1.98`; then Ethernet2 with 192.168.2.10 and `ping 192.168.2.98`, and so on.
 
-| Connector on the board (label or position) | eth |
-|---|---|
-| | 1 |
-| | 2 |
-| | 3 |
-| | 4 |
+**Pass:** each connector answers on its own subnet only. Any other answer: write down which subnet answered on which connector, and stop.
 
 ### 2. All four ports at 1 Gb/s, long pings
 
@@ -199,6 +202,12 @@ After connecting the Alinx AX7201 boards with cables according to the topology, 
 </div>
 
 The AX7201 board provides a USB UART interface, which is used as the WireGuard CLI: 115200 baud, 8N1, with minicom on Linux or Tera Term on Windows (step 1). Once connected, reset or reconfigure the FPGA: it prints the banner shown in [step 1](#1-uart-cli).
+
+The picture below shows the banner and `help` of a board with no saved configuration. It is rendered from the firmware's text (`2.sw/app/main.cpp`) by [`render-cli.py`](../0.doc/Wireguard/render-cli.py), not captured on a board; a board capture will replace it after the first test.
+
+<div align="center">
+  <img width="70%" alt="The boot banner and help of WireGuard FPGA v2.0.0, rendered from the firmware text" src="../0.doc/Wireguard/wireguard_cli.png">
+</div>
 
 We will now go through the steps to configure the WireGuard-FPGA nodes using the CLI.
 
