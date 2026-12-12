@@ -96,7 +96,7 @@ RTL conventions: [`1.hw/README.md#rtl-coding-rules`](1.hw/README.md#rtl-coding-r
 
 ## Key Architectural Details
 
-**CSR as the sole control/data-plane bridge.** Everything crossing between the RISC-V CPU and the DPE — including the Rx/Tx FIFO packet data itself — goes through 32-bit CSR registers (`csr.cpu_fifo.rx.*`/`tx.*`), not DMA. This is deliberate: control traffic (handshakes) is infrequent, so a CSR-mapped FIFO interface (~210-240 Mbps ceiling per `2.sw/README.md`'s estimate) is acceptable for it, but it must never carry bulk user data — that stays entirely in the DPE's AXI4-Stream pipeline.
+**CSR as the sole control/data-plane bridge.** Everything crossing between the RISC-V CPU and the DPE — including the Rx/Tx FIFO packet data itself — goes through 32-bit CSR registers (`csr.cpu_fifo.rx.*`/`tx.*`), not DMA. This is deliberate: control traffic (handshakes) is infrequent, so a CSR-mapped FIFO interface (~210-220 Mbps ceiling per `2.sw/README.md`'s estimate) is acceptable for it, but it must never carry bulk user data — that stays entirely in the DPE's AXI4-Stream pipeline.
 
 **AXI4-Stream `TUSER` carries internal routing metadata**, not protocol data: `TUSER[8]=bad` (with tlast: drop the frame; only streaming decrypt sets it, top_pkg), `TUSER[7]=bypass_all` (skip the DPE entirely), `TUSER[6]=bypass_stage` (skip next DPE stage), `TUSER[5:3]=src`/`TUSER[2:0]=dst` (0=CPU, 1-4=eth ports, 7=broadcast). `TID[5:0]` carries the peer index (a cryptokey entry, `DPE_ID_W` = 6) from the routing-table lookup. Endianness is mixed by design: `TDATA` is little-endian, but Ethernet/IP/UDP header fields inside it are big-endian (network order) while WireGuard protocol fields are little-endian — get this backwards and header parsing silently corrupts.
 
