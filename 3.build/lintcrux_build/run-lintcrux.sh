@@ -21,9 +21,10 @@
 # ChaCha20-Poly1305 cores as black boxes, as in run-lint.sh. The baseline,
 # .lintcrux-baseline.json (the root too), is empty: the design has no
 # findings, so with --fail-on-new-violations any finding fails the run
-# (exit 2). Fix it, or waive it with its reason in lintcrux.vlt or
-# .svlint.toml; do not baseline it. (Writing a baseline takes LintCrux Pro,
-# which CI cannot run, lintcrux#57; the free lintcrux only reads one.)
+# (exit 2). Fix it, or waive it with its reason in lintcrux.vlt,
+# slang-waivers.toml or .svlint.toml; do not baseline it. (Writing a
+# baseline takes LintCrux Pro, which CI cannot run, lintcrux#57; the free
+# lintcrux only reads one.)
 #
 # usage:  bash run-lintcrux.sh [lintcrux options]
 #           (no options)                      the table, exit 0
@@ -166,7 +167,8 @@ EOF
 cat > "$GEN/bin/slang" <<EOF
 #!/bin/sh
 [ "\$1" = --version ] && exec "$SLANG" "\$@"
-exec "$SLANG" --allow-toplevel-iface-ports --diag-abs-paths "\$@"
+exec "$SLANG" --allow-toplevel-iface-ports --diag-abs-paths \
+  --waiver-file "$HERE/slang-waivers.toml" "\$@"
 EOF
 # ghdl: VHDL-2008, as run-lint.sh's ghdl phase; -s checks without generating
 # code (-a with GHDL's LLVM backend compiles all of the 300k generated lines)

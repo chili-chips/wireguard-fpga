@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Waivers of the slang engine in run-lintcrux.sh (slang --waiver-file), as
+# run-lint.sh has them: the slang lines of run-lint-waivers.txt (see the
+# reasons there). Keep the two in step.
+
+# --rt-read-response: a write right after a read waits in a 1-bit shift
+# register, cpuif_req_stall_sr, shifted by 1 (to 0): the shift is meant
+[[waivers]]
+file = "**/csr_build/generated-files/csr.sv"
+diagnostic = "shift-count-overflow"
+regex = "cpuif_req_stall_sr <= \\(cpuif_req_stall_sr >> 'd1\\)"
