@@ -73,7 +73,7 @@ The design has no MDIO (the PHYs' registers are never written), so the pin strap
   <img width="90%" alt="RTL8211EG pin straps: GMII, PHY address 001, auto-negotiation, no TX/RX delay" src="../0.doc/Alinx/excerpts/ax7201-phy-straps.png">
 </div>
 
-The RJ45 LEDs come from the PHY, not from the FPGA: green (PHY LED1) is link up at any speed, yellow (PHY LED0) blinks with traffic (Realtek's defaults; the PHY's registers are not changed). So a green LED with the cable in only says the PHY has a link; that the FPGA's MAC works shows only in pings. No green LED with a good cable: the PHY stays in reset or has no power; the design holds each PHY's `eN_reset` high from configuration on (`1.hw/top.sv`), so the PHYs come out of reset only once the bitfile is loaded: no link before that is normal. The CLI does not print the link speed (the hardware has it in `csr.ethernet[N].status.speed`); read it on the PC: `ethtool eth0` on Linux.
+The RJ45 LEDs come from the PHY, not from the FPGA: green (PHY LED1) is link up at any speed, yellow (PHY LED0) blinks with traffic (Realtek's defaults; the PHY's registers are not changed). So a green LED with the cable in only says the PHY has a link; that the FPGA's MAC works shows only in pings. No green LED with a good cable: a cable, PHY or power problem; the design only ties each PHY's `eN_reset` high (`1.hw/top.sv`), so with the bitfile loaded every PHY is out of reset. The CLI does not print the link speed (the hardware has it in `csr.ethernet[N].status.speed`); read it on the PC: `ethtool eth0` on Linux.
 
 <div align="center">
   <img width="80%" alt="RTL8211EG LED0 to the yellow LED and LED1 to the green LED of the RJ45" src="../0.doc/Alinx/excerpts/ax7201-rj45-leds.png">
@@ -83,18 +83,33 @@ The RJ45 LEDs come from the PHY, not from the FPGA: green (PHY LED1) is link up 
 
 From the simplest to the whole system: go on only when a step passes. Steps 1 to 4 and 6 need one board, step 5 two. Write the bitfile, the board and the result of each step into an issue.
 
+**When a step fails**, before anything else, capture:
+
+1. The last 30 console lines, and LED1, LED2 and the RJ45 LEDs of each port in use.
+2. `version` (does the CLI still answer?), `show drops`, `show neighbors`, `show routes`, `wg show`.
+3. Pings: the port, the cable, both sizes (`-s 56` and `-s 1472`), cold or warm board.
+4. `debug`, then the failing ping again: the console shows each frame to and from the CPU (`<< NET_PROTO_ARP: 60`); `debug` again turns it off.
+
+A port without link can hold the whole data plane (its transmit FIFO does not drain; [known issues](#known-issues)). In steps 2, 4 and 6, plug the cable back, or load the bitfile again, before judging the next row.
+
 ### 1. UART CLI
 
-Open the terminal at 115200 baud, 8N1, no flow control: on Linux `minicom -b 115200 -D /dev/ttyUSB0`, on Windows Tera Term on the board's COM port (the CP2102 USB UART). Then load the bitfile.
+Open the terminal at 115200 baud, 8N1, no flow control: on Linux `minicom -b 115200 -D /dev/ttyUSB0`, on Windows Tera Term on the board's COM port (the CP2102 USB UART), with UTF-8 (Setup > General > Language UTF-8; else the banner's © shows as `Â©`). Then load the bitfile. Never type Ctrl-R in the terminal: it starts the UART's bus-master mode (what the `5.test` scripts use), the CPU stops for up to about 2 s and frames to it are lost; Ctrl-R then Ctrl-E holds the CPU in reset.
 
 | Do | Pass |
 |---|---|
 | Load the bitfile | the banner below, then the prompt; LED1 on |
 | `version` | `Hardware v2.0.0, streaming decrypt off` |
 | `help` | the list of commands (32, `test chacha20poly1305` to `help`), no character lost |
-| `test chacha20poly1305`, `test blake2s`, `test curve25519`, `test rng`, `test timer` | each passes |
+| `test chacha20poly1305` | `: PASS` per test vector, then `ChaCha20-Poly1305 test passed!` |
+| `test blake2s` | `BLAKE2s test passed!` |
+| `test curve25519` | `Key exchange successful! Alice and Bob have the same shared secret` |
+| `test rng` (the TRNG's first run on hardware) | 10 lines of 32 random bytes, then 10 numbers from 10 to 1000: all different, not all `00` or `FF`. `RNG: <why>: no random numbers, halted` is a fail: write the line down, load the bitfile again |
+| `test timer` | 10 dots, one a second: time them with a stopwatch (10 s), then `Test passed!` (printed always: the stopwatch is the test) |
 | `flash id` | a JEDEC ID |
 | `config network`, `save`, `reboot` | the banner says "Configuration: from the flash"; `show network` has the addresses |
+
+No banner: see [the board](#the-board) (UART LEDs, DONE). `Hardware ID mismatch! Halting...` means the bitfile's firmware and hardware do not belong together: write it down. `Clock: ...` lines after the prompt (flash missing or busy) are notes, not errors.
 
 The banner of a board with no saved configuration:
 
@@ -176,7 +191,7 @@ iperf3 -c 192.168.20.2 -t 60    # on host A; then with -R, and with --bidir
 
 One board and a PC with `wireguard-tools`: the handshake, the keys and the data path against an independent implementation.
 
-The addresses in this example: the PC's eth0 192.168.1.10 on the board's eth1 (192.168.1.98), the PC's tunnel address 10.0.0.2, and a host (`<host>`) 192.168.10.2 on the board's eth2 (192.168.10.1/24), with the route `ip route add 10.0.0.2/32 via 192.168.10.1`.
+Start from a clean board: `erase config`, `reboot` (step 3's routes would mix in). The addresses in this example: the PC's eth0 192.168.1.10 on the board's eth1 (192.168.1.98), the PC's tunnel address 10.0.0.2, and a host (`<host>`) 192.168.10.2 on the board's eth2 (192.168.10.1/24), with the route `ip route add 10.0.0.2/32 via 192.168.10.1`.
 
 1. On the PC: `wg genkey | tee pc.key | wg pubkey > pc.pub`.
 2. On the board, `wg key`, Enter: it makes a key and prints `Public key: ...`. Copy it.
@@ -216,18 +231,18 @@ The addresses in this example: the PC's eth0 192.168.1.10 on the board's eth1 (1
 
 | Do | Pass |
 |---|---|
-| `reboot` the board (no session), then ping `<host>` from the PC, no `wg initiate` | the PC's 148-byte message 1, the board's 92-byte answer; pings answered; board `wg show`: `it initiated`, `1 answered` |
-| One-way traffic, PC to board: `while sleep 1; do echo x; done \| nc -u <host> 9`, 60 s | tcpdump: a 32-byte message from `<board>` about every 10 s; `keepalives sent` counts up; no new handshake at 15 s |
-| `wg keepalive` (peer 1, 25 s), `save`, `reboot`; no traffic | `wg show`: `persistent keepalive 25 s`; within 25 s the board sends message 1 by itself, then a 32-byte message every 25 s |
+| `save`, `reboot` the board (no session), then ping `<host>` from the PC, no `wg initiate` | the pings are lost for up to about 15 s (the PC still has its old session), then the PC's 148-byte message 1, the board's 92-byte answer; pings answered; board `wg show`: `it initiated`, `1 answered` |
+| One-way traffic, PC to board: on `<host>` `nc -lu 9 > /dev/null` (else it answers with ICMP), on the PC `while sleep 1; do echo x; done \| nc -u <host> 9`, 60 s | tcpdump: a 32-byte message from `<board>` about every 10 s; `keepalives sent` counts up; no new handshake at 15 s |
+| `wg keepalive` (peer 1, 25 s), `save`, `reboot`; no traffic | `wg show`: `persistent keepalive 25 s`; within 25 s the board sends message 1 by itself, then a 32-byte message every 25 s. Watch 6 minutes and write down `keys rejected` and each new message 1: a keepalive-only session is not rekeyed yet, so its keys run out at 3 minutes ([the known issue](#known-issues)) |
 | `wg keepalive` back to 0 (none on the PC either). `<host>` pings the PC's tunnel address every second; pull the tunnel cable for 30 s, plug it back | pings resume within about 5 s; `wg show`: `rekeys` and `retransmits` up, `gave up` and `keys rejected` unchanged |
-| The same, cable out for 4 minutes | `wg show` at 3 minutes: `no session`, `handshake pending`; `gave up` +1 (at about 105 s), `keys rejected` +1. Plugged back: a handshake within about 5 s, pings resume |
+| The same, cable out for 4 minutes | `wg show` at 3 minutes: `no session`, `handshake pending`; `gave up` +1 (at about 105 s), `keys rejected` +1; at 4 minutes `gave up` can be +2 (a second try from about 120 s). Plugged back: a handshake within about 5 s, pings resume |
 | Stop all traffic, wait 3 minutes, `show cryptokeys` | the peer's entries: `Valid` 0, both keys zero, local ID 0 |
 | A session up again (ping), then `wg peer remove` (peer 1); ping the PC's tunnel address from `<host>`, 30 s | `Removed.`; `show cryptokeys` all zero; `show routes`: the PC's route still Encrypt 1, its peer entry 0; `show drops`: `To a peer without session` counts up; tcpdump `-ni eth0 not arp` shows nothing from `<board>` (in particular no ICMP in clear) |
 | `wg peer add` again (and the route), `wg load on`; restart the PC's interface (`sudo ip link set wg0 down; sudo ip link set wg0 up`) and ping `<host>` | tcpdump: message 1, a 64-byte cookie reply, about 5 s later message 1 again, then the 92-byte answer; pings answered; `wg show`: `Cookie replies: 1 sent`. Then `wg load auto` |
 
 ### 5. WireGuard between two boards
 
-The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable. That section uses static test keys; for WireGuard sessions, set up the peers with `wg key` and `wg peer add` as in step 4.
+The setup of the [next section](#lab-test-and-validation-setup), with Wireshark on the tunnel cable. That section uses static test keys; for WireGuard sessions, skip its `config cryptokeys`: set up the peers with `wg key` and `wg peer add` as in step 4, then `config routes` (after `wg peer add`, so the route names an existing peer).
 
 **Pass:** host A pings host B; on the cable there are only WireGuard packets (UDP 51820) and ARP, nothing in the clear; `iperf3` between the hosts for 10 minutes.
 
@@ -250,6 +265,17 @@ Steps 4 or 5 with `iperf3` for 12 hours, then pull and plug the cables and the p
 **Pass:** no stop of the traffic, the CLI still answers, the saved configuration is back after power-up (from the flash: the bitfile has to be loaded again), and the tunnel comes up by itself.
 
 A port without link can hold the data plane (it does not drain). Then the console says once `WireGuard: the data plane does not drain; keys are removed all the same (under pause), other table writes wait`, and `wg show` counts `Keys removed without a drain`. Write both down. **Pass:** after 180 s without the cable, `show cryptokeys` has the session's entries zeroed (`Valid` 0) all the same; with the cable back, the tunnel recovers and the console says `WireGuard: the data plane drains again` (at the first table write after it, such as the handshake).
+
+### Known issues
+
+Found in the code review before the first board test; they will be fixed, write down what you see:
+
+| Issue | What the tester sees |
+|---|---|
+| A port without link (cable out, speed change) can stop its transmit FIFO; the data plane then does not drain | table writes fail: `Error: the data plane did not drain; nothing written.` about every second while it lasts, the CLI slow (about 100 ms a second); new sessions wait |
+| A session that only carries persistent keepalives is not rekeyed | with `wg keepalive` and no traffic: `keys rejected` +1 every 3 minutes, then a new message 1 |
+| `wg peer add` port prompt defaults to 1 | with WireGuard on a port other than eth1, type the port; do not press Enter |
+| Static keys (`config cryptokeys`) and `wg peer add` share the table | do not mix them on one board without `erase config`, `reboot` in between |
 
 ## Lab Test and Validation Setup
 
