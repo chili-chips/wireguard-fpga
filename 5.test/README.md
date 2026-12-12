@@ -20,6 +20,65 @@ Load it over JTAG, from `3.build/hw_build.Vivado`:
 vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-12.0d54561.bit
 ```
 
+## The board
+
+The excerpts below are from Alinx's [AX7201 user manual](../0.doc/Alinx/AX7201_User_Manual.pdf) and [carrier schematic](../0.doc/Alinx/AX7201_examples/04_PCB/01_Schematics_PDF/AX7201-Carrier-Schematics.pdf), with what the WireGuard design does with each part.
+
+<div align="center">
+  <img width="60%" alt="The AX7201: AC7200 core board on the carrier, four RJ45 on the left, JTAG at the front" src="../0.doc/Alinx/AX7201.png">
+</div>
+
+**Power.** 12 V, at least 2 A, into the DC jack CN1; SW1 switches it (2 A fuse F1). On the core board, PWR lights with power and DONE once the bitfile is loaded.
+
+<div align="center">
+  <img width="55%" alt="Carrier schematic: CN1 DC jack, SW1 power switch, F1 fuse" src="../0.doc/Alinx/excerpts/ax7201-power-in.png">
+</div>
+
+**JTAG.** A Xilinx-compatible cable (Platform Cable USB or a Digilent JTAG-HS2/HS3) on the 2x5 header J9, marked JTAG. Plug and unplug it with the power off: the manual warns against hot plugging. Vivado Lab Edition is enough to load a bitfile. `program_fpga.tcl` takes the first device on the first cable it finds, so connect only one board.
+
+<div align="center">
+  <img width="35%" alt="The JTAG header on the carrier board" src="../0.doc/Alinx/excerpts/ax7201-jtag.jpg">
+</div>
+
+**UART.** The mini-USB J10, marked UART: a Silicon Labs CP2102 (Windows: install its VCP driver if no COM port appears; Linux: `/dev/ttyUSB0`). The TX and RX LEDs next to it blink with the traffic: RX when you type, TX when the board prints. TX blinks at load and no banner shows: check the baud rate. Nothing blinks: check the cable and the port.
+
+<div align="center">
+  <img width="40%" alt="The UART mini-USB J10 with the TX and RX LEDs" src="../0.doc/Alinx/excerpts/ax7201-uart.jpg">
+</div>
+
+**LEDs and Reset.** The design drives the carrier's LED1 and LED2, next to the VGA connector (not the core board's user LED):
+
+| LED | Meaning |
+|---|---|
+| LED1 on | the firmware has booted (set just before the banner) |
+| LED2 flickers | the CPU receives frames (ARP, ping to the board, handshakes) |
+
+The **Reset** button on the core board is the design's `rst_n`: the CPU starts again and prints the banner. If it does not, write it down and load the bitfile again. KEY1 and KEY2 are read into the CSRs but not used yet.
+
+<div align="center">
+  <img width="25%" alt="Carrier LED1 and LED2" src="../0.doc/Alinx/excerpts/ax7201-user-leds.jpg">
+  <img width="60%" alt="Core board: DONE and PWR LEDs, Reset button" src="../0.doc/Alinx/excerpts/ac7200-core-leds-reset.jpg">
+</div>
+
+**Ethernet.** Four Realtek RTL8211EG PHYs (U1 to U4), each on GMII to the FPGA, each with its own 25 MHz crystal and its own RJ45 (J1 to J4, Ethernet1 to Ethernet4: [the port map](#which-connector-is-eth1-to-eth4)).
+
+<div align="center">
+  <img width="55%" alt="RTL8211EG to the Artix-7 over GMII" src="../0.doc/Alinx/excerpts/ax7201-phy-gmii.png">
+  <img width="30%" alt="The four RJ45, Ethernet1 to Ethernet4" src="../0.doc/Alinx/excerpts/ax7201-ethernet-ports.jpg">
+</div>
+
+The design has no MDIO (the PHYs' registers are never written), so the pin straps are the whole PHY configuration. Each PHY comes out of reset in GMII mode (COL pulled down), auto-negotiates 10, 100 and 1000 Mb/s full and half duplex (RXD7, RXER pulled up), with PHY address 001 and no RGMII clock delays:
+
+<div align="center">
+  <img width="90%" alt="RTL8211EG pin straps: GMII, PHY address 001, auto-negotiation, no TX/RX delay" src="../0.doc/Alinx/excerpts/ax7201-phy-straps.png">
+</div>
+
+The RJ45 LEDs come from the PHY, not from the FPGA: green (PHY LED1) is link up at any speed, yellow (PHY LED0) blinks with traffic (Realtek's defaults; the PHY's registers are not changed). So a green LED with the cable in only says the PHY has a link; that the FPGA's MAC works shows only in pings. No green LED with a good cable: the PHY stays in reset or has no power; the design holds each PHY's `eN_reset` high from configuration on (`1.hw/top.sv`), so the PHYs come out of reset only once the bitfile is loaded: no link before that is normal. The CLI does not print the link speed (the hardware has it in `csr.ethernet[N].status.speed`); read it on the PC: `ethtool eth0` on Linux.
+
+<div align="center">
+  <img width="80%" alt="RTL8211EG LED0 to the yellow LED and LED1 to the green LED of the RJ45" src="../0.doc/Alinx/excerpts/ax7201-rj45-leds.png">
+</div>
+
 ## Test Sequence
 
 From the simplest to the whole system: go on only when a step passes. Steps 1 to 4 and 6 need one board, step 5 two. Write the bitfile, the board and the result of each step into an issue.
@@ -476,4 +535,5 @@ Here are the scripts for testing certain functionalities of the complete build (
 
 Each script takes the serial port (default `/dev/ttyUSB0`; its usage line at the top says how) and exits with status 1 on a timeout, a `C_TOUT` or a checksum or echo mismatch.
 
-
+--------------------
+#### End of Document
