@@ -10,14 +10,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 | File | Commit | Built with | Timing |
 |---|---|---|---|
-| `wireguard-fpga.2026-12-04.4f86fff.bit` | `4f86fff` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.624 ns on the 80 MHz clock |
+| `wireguard-fpga.2026-12-11.9fa4694.bit` | `9fa4694` | Vivado 2026.2 | met, worst slack +0.078 ns on the 80 MHz clock, +0.210 ns (Ethernet RX pins) |
 
-This bitfile predates five firmware commits. Its `config routes` asks `Entry index (0-63) [0]:` (no `auto`, no out-of-order refusal, #118), and it lacks the no-drain key removal: the messages of step 7's last paragraph need a newer build.
+The real `dpe_switch` with the shared crypto core; 49,236 LUTs (37 %), 81.5 block RAMs, 101 DSPs.
 
 Load it over JTAG, from `3.build/hw_build.Vivado`:
 
 ```
-vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-04.4f86fff.bit
+vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-11.9fa4694.bit
 ```
 
 ## Test Sequence
