@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# Memories allowed in distributed RAM (LUTRAM) although check-lutram.py finds
+# them deep and big: they stay in LUTs by design.
+#
+# One memory per line: an extended regex (Python re.search) on the memory name
+# as check-lutram.py prints it. Put the reason on a comment line above it.
+
+# Poly1305 operand memory of the shared crypto core (128 x 130, 1,040 LUTs; #123):
+# 1 write + 3 reads in the same clock, so block RAM would need registered reads
+# (3 copies, about 6 RAMB36) and a new Start/Finish schedule. 128 deep is 2
+# LUT6s per bit, within our LUTRAM rule, and the SoC has the LUTs.
+\.operands_ram_poly1305_mac_pipelined_py_[^.]*\.ram_mem$
