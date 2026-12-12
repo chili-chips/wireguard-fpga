@@ -46,6 +46,8 @@ The CSR RTL and the firmware's register header come from one SystemRDL file, `cs
   * `wireguard.md`  : the register map
   * `html/`         : the same map as HTML pages, generated but not tracked
 
+`csr.sv` flops its read data (`--rt-read-response`): the read mux is no longer on the bus's return path, the SoC clock's critical path at 80 MHz before. A read answers one clock later than a write; [`soc_csr.sv`](../1.hw/ip.infra/soc_csr.sv) sends the CSR block one request per access.
+
 The firmware includes [`csr_regs.h`](csr_build/csr_regs.h), next to `csr.rdl` and the same file in openPCIE and openCologne-PCIE. It takes every address, the CSR base included, from `csr.h` and has four accessors:
 
 | Macro | Does | Example |

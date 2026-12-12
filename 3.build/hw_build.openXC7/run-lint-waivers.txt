@@ -62,6 +62,10 @@ verilator ^%Warning-UNUSEDPARAM: bld/csr_build/generated-files/csr_pkg\.sv:[0-9]
 #   (0x2000 + 0x1fff, entries padded to 32 words): its "addr <= end" decode
 #   compare is always true (PeakRDL-regblock#225, tracked in #52)
 verilator ^%Warning-CMPCONST: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Comparison is constant due to limited range$
+# - --rt-read-response: a read answers a clock after a write, so a write
+#   right after a read waits in a 1-bit shift register, cpuif_req_stall_sr,
+#   shifted by 1 (to 0): the shift is meant, its width only one clock
+slang ^bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: warning: shift count of '32'd1' overflows 1-bit operand \[-Wshift-count-overflow\]$
 
 # Simulation view (VIEW=sim): the PLL wrappers' SIM_ONLY models are free-running
 # behavioural clocks; the chip view uses clk and rst_n on PLLE2_BASE

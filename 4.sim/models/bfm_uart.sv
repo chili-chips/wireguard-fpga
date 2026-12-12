@@ -316,7 +316,9 @@ module bfm_uart #(
 //- - - - - - - - - - - - - - - - - - -
 // One UART bus read of a CSR (protocol of 5.test/busr.UART.py): the CSR
 // block must see exactly one read, or a register with a read side effect
-// (uart.rx.data, trng.data) would lose a word. csr.gpio has none.
+// (uart.rx.data, trng.data) would lose a word. csr.gpio has none. Counted
+// are the requests the CSR block takes (soc_csr cpuif_req), not the clocks
+// of vld: a read holds vld until its ack, a clock later (--rt-read-response)
    localparam logic [31:0] CSR_GPIO = soc_pkg::CSR_BASE + 32'h48;
 
    task automatic csr_read_once ();
@@ -331,7 +333,7 @@ module bfm_uart #(
          begin : count
             forever begin
                @(posedge tb.dut.u_fabric.cpu.clk);
-               if (tb.dut.u_fabric.uart_busy && tb.dut.u_fabric.csr.vld) csr_hits++;
+               if (tb.dut.u_fabric.uart_busy && tb.dut.u_soc_csr.cpuif_req) csr_hits++;
                if (tb.dut.u_fabric.uart_busy && tb.dut.u_fabric.csr.vld &&
                    tb.dut.u_fabric.csr.rdy) rdat = tb.dut.u_fabric.csr.rdat;
             end

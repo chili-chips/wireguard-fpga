@@ -63,17 +63,40 @@ module soc_csr
   logic  cpuif_req_is_wr;  // a write: any byte strobe
   assign cpuif_req_is_wr = |bus.we;
 
+  // A read answers a clock later (MakefileCSR --rt-read-response: the read
+  // data is flopped), while the master holds vld until rdy. The CSR block
+  // takes each clock of req as a new request, so a held read would be read
+  // twice (and fire a side effect twice: trng.data, uart.rx.data,
+  // rtc.nsec). One request per access: none while a read waits for its ack.
+  // A write still answers in its request clock
+  logic  rd_pend;  // a read is in the CSR block, its ack not yet out
+  logic  cpuif_req_stall_rd;  // a read not taken (an external one pending)
+  logic  cpuif_req;
+  assign cpuif_req = bus.vld & ~rd_pend;
+
+  always_ff @(negedge bus.arst_n or posedge bus.clk) begin
+    if (bus.arst_n == 1'b0) begin
+      rd_pend <= 1'b0;
+    end
+    else if (rd_pend == 1'b1) begin
+      rd_pend <= ~s_cpuif_rd_ack;
+    end
+    else begin
+      rd_pend <= cpuif_req & ~cpuif_req_is_wr & ~cpuif_req_stall_rd;  // stalled: asked again
+    end
+  end
+
   csr csr_inst (
       .clk    (bus.clk),
       .arst_n (bus.arst_n), // asynchronous (MakefileCSR --default-reset arst_n)
 
-      .s_cpuif_req (bus.vld),
+      .s_cpuif_req (cpuif_req),
       .s_cpuif_req_is_wr (cpuif_req_is_wr),
       .s_cpuif_addr ({bus.addr[CSR_MIN_ADDR_WIDTH-1:2], 2'b00}),
       .s_cpuif_wr_data (bus.wdat),
       .s_cpuif_wr_biten (s_cpuif_wr_biten),
-      .s_cpuif_req_stall_wr (  /*LINT:OK*/),  // soc_if has no stall or error path
-      .s_cpuif_req_stall_rd (  /*LINT:OK*/),  // soc_if has no stall or error path
+      .s_cpuif_req_stall_wr (  /*LINT:OK*/),  // a stalled write gets no ack: the master waits
+      .s_cpuif_req_stall_rd (cpuif_req_stall_rd),
       .s_cpuif_rd_ack (s_cpuif_rd_ack),
       .s_cpuif_rd_err (  /*LINT:OK*/),  // soc_if has no stall or error path
       .s_cpuif_rd_data (bus.rdat),
