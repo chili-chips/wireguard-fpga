@@ -90,9 +90,9 @@ From the simplest to the whole system: go on only when a step passes. Steps 1 to
 3. Pings: the port, the cable, both sizes (`-s 56` and `-s 1472`), cold or warm board.
 4. `debug`, then the failing ping again: the console shows each frame to and from the CPU (`<< NET_PROTO_ARP: 60`); `debug` again turns it off.
 
-A port without link never holds the data plane: what it cannot send, it drops and counts (`show ports`, and `eth<N> TX full or no TX clock` in `show drops`). The other ports and the CPU's table writes go on. If a cable out ever stops the other ports or the console says `The data plane does not drain`, write it down: that is a fail.
+A port without link never holds the data plane: what it cannot send, it drops and counts (`show ports`, and `eth<N> TX full/no clock/reset` in `show drops`). The other ports and the CPU's table writes go on. If a cable out ever stops the other ports or the console says `The data plane does not drain`, write it down: that is a fail.
 
-A few TX drops in `show drops` right after a link comes up or changes speed are normal: frames sent to the port during its TX clock switch (about 1 µs at 1000 Mb/s, 3 µs at 10 Mb/s) are dropped and counted.
+A few TX drops in `show drops` right after a link comes up or changes speed are normal: frames sent to the port during its TX clock switch (about 1 µs at 1000 Mb/s, 3 µs at 10 Mb/s), and those still queued in its TX FIFO, are dropped and counted.
 
 ### 1. UART CLI
 

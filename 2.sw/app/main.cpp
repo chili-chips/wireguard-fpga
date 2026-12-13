@@ -1333,9 +1333,9 @@ static void cmd_show_drops(const char *) {
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
       "  TTL expired:                  ", "  To a peer without session:    ",
       "  From a peer without session:  ", "  Bad IPv4 header checksum:     ",
-      "  IPv4 options over 12 bytes:   ", "  eth1 TX full or no TX clock:  ",
-      "  eth2 TX full or no TX clock:  ", "  eth3 TX full or no TX clock:  ",
-      "  eth4 TX full or no TX clock:  ", "  CPU: next hop off its subnet: ",
+      "  IPv4 options over 12 bytes:   ", "  eth1 TX full/no clock/reset:  ",
+      "  eth2 TX full/no clock/reset:  ", "  eth3 TX full/no clock/reset:  ",
+      "  eth4 TX full/no clock/reset:  ", "  CPU: next hop off its subnet: ",
       "  CPU: next hop's set held:     ",
       "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];
