@@ -207,7 +207,7 @@ top_sv() {
 ALL=$(for t in $TOPS; do top_sv $t; done | tr ' ' '\n' | awk 'NF && !seen[$0]++' | tr '\n' ' ')
 OWN=$(own_rtl 1.hw bld | grep -v /pypeline_build/soc/ | tr '\n' ' ')
 INC="bld/sw_build"
-PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
+PRIMS="PLLE2_BASE BUFG IBUFGDS BUFGCTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 declare -A RESULT

@@ -31,6 +31,18 @@
 //      good FCS). On a board the PHY sees that pause too (it stopped its
 //      own TXC): what it puts on the wire then is up to the PHY, at worst
 //      one frame with a bad FCS, which the far end drops.
+//   5. The cable pulled: port 1's RX clock and TXC stop, its TX clock mux
+//      stays on TXC (10 Mb/s). Then a link at 1000 Mb/s: 125 MHz RX clock,
+//      and the PHY drives no TXC. The mux must leave the stopped TXC for the
+//      GTX clock (gmii_phy_if: BUFGCTRL with IGNORE1; the model,
+//      4.sim/models/BUFGCTRL.sv, lets go of a clock without IGNORE only
+//      after its high phase, as the primitive does): the port reads its TX
+//      clock running and sends 20 frames, none dropped. With a BUFGMUX_CTRL
+//      (IGNORE off) the port stays without a TX clock and drops them all.
+//   6. Speed changes with TXC running: down to 10 Mb/s, two frames out with
+//      a good FCS; up to 1000 Mb/s while TXC still runs, 20 frames out. Both
+//      switches may put a short pulse on the TX clock (the model does):
+//      gmii_phy_if holds the TX side in reset across them.
 //==========================================================================
 
 module tb
@@ -40,6 +52,7 @@ module tb
 
   localparam int N_FRAMES = 300;
   localparam int N_STOP = 50;  // phase 4's broadcast frames
+  localparam int N_RELINK = 20;  // phase 5's frames to port 1
   localparam int BEATS = 4;  // a 64-byte frame
   localparam int STALL_CLKS = 2000;  // a beat that waits this long: the demux is stuck
 
@@ -51,6 +64,7 @@ module tb
   logic clk125, clk25, clk2m5;  // the PHYs' clocks
   logic p1_rx_on = 1'b1;  // port 1's PHY clocks: RX (10 Mb/s)
   logic p1_txc_on = 1'b1;  // and the MII TXC
+  logic p1_rx_1g = 1'b0;  // its RX clock at 1000 Mb/s (125 MHz)
   int   fails = 0;
 
   // 80 MHz at 1 ns precision: halves of 6, 6, 7, 6 ns, 12.5 ns on average
@@ -114,7 +128,7 @@ module tb
 
   for (genvar k = 0; k < 4; k++) begin : g_eth
     if (k == 0) begin : g_port1
-      assign gmii[k].rx_clk     = p1_rx_on & clk2m5;
+      assign gmii[k].rx_clk     = p1_rx_1g ? clk125 : p1_rx_on & clk2m5;
       assign gmii[k].mii_tx_clk = p1_txc_on & clk2m5;
     end
     else begin : g_port234
@@ -187,6 +201,32 @@ module tb
     end
   end
 
+  // port 1's TX clock: a phase shorter than the GTX clock's half period
+  // (4 ns) is a short pulse of a switch; the TX side must be in reset at it
+  logic p1_tx_clk, p1_tx_rst;
+  assign p1_tx_clk = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_clk;
+  assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
+  int p1_short, p1_short_bad;  // short phases; of them, out of reset
+
+  initial begin
+    time t_edge;
+    p1_short     = 0;
+    p1_short_bad = 0;
+    t_edge       = 0;
+    forever begin
+      @(p1_tx_clk);
+      if (!rst && $time - t_edge < 4) begin
+        p1_short++;
+        if (!p1_tx_rst) begin
+          p1_short_bad++;
+          $display("%t FAIL: port 1's TX clock: a %0d ns phase out of reset", $time,
+                   $time - t_edge);
+        end
+      end
+      t_edge = $time;
+    end
+  end
+
   task automatic check(input string what, input bit ok);
     $display("%t %s: %s", $time, ok ? "ok  " : "FAIL", what);
     if (!ok) fails++;
@@ -228,7 +268,7 @@ module tb
 
   initial begin
     bit ok, mid_frame;
-    int sent, d0, out0;
+    int sent, d0, out0, good0;
     int base[4];  // frames out before phase 1: a random start may leave a stray txen edge
     // a rising edge of the resets before any clock edge: the PHY interface's
     // reset synchronizers assert on it (asynchronously), whatever their
@@ -346,6 +386,80 @@ module tb
     check($sformatf("4: port 1 sends on (%0d new frames), each FCS good (%0d good, %0d bad)",
                     frames_out[0] - base[0], p1_fcs_good, p1_fcs_bad),
           frames_out[0] - base[0] >= 2 && p1_fcs_good >= 2 && p1_fcs_bad == 0);
+
+    // 5. the cable pulled while port 1 is on its MII TXC (10 Mb/s), then a
+    // link at 1000 Mb/s, where the PHY drives no TXC: the port must leave the
+    // stopped TXC for the GTX clock and send
+    p1_fcs = 1'b0;  // GMII from here: no nibbles
+    @(negedge clk2m5);
+    p1_rx_on  = 1'b0;
+    p1_txc_on = 1'b0;
+    #30us;
+    check("5: cable pulled: port 1 at 10 Mb/s, its TX clock stopped",
+          speed[0] == 2'b00 && !tx_clk_ok[0]);
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // the link back at 1000 Mb/s; TXC stays stopped
+    #30us;
+    check($sformatf("5: link at 1000 Mb/s (speed %0d): port 1's TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b10 && tx_clk_ok[0]);
+    d0   = drops[0];
+    out0 = frames_out[0];
+    sent = 0;
+    for (int n = 0; n < N_RELINK; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+      repeat (76) @(posedge clk);
+    end
+    #20us;
+    check($sformatf("5: the demux took all %0d frames to port 1 (took %0d), port 1 sent them (%0d), no drop (%0d)",
+                    N_RELINK, sent, frames_out[0] - out0, drops[0] - d0),
+          sent == N_RELINK && frames_out[0] - out0 == N_RELINK && drops[0] == d0);
+
+    // 6. switches with TXC running: down to 10 Mb/s (the mux takes TXC at
+    // once), then up to 1000 Mb/s while TXC still runs (it leaves TXC at
+    // once). Either may put a short pulse on the TX clock (the model does):
+    // the TX side is in reset across it, and the port sends after each
+    @(negedge clk2m5);
+    p1_rx_on  = 1'b1;
+    p1_txc_on = 1'b1;
+    p1_rx_1g  = 1'b0;
+    #30us;
+    check($sformatf("6: down to 10 Mb/s (speed %0d), TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b00 && tx_clk_ok[0]);
+    d0     = drops[0];
+    out0   = frames_out[0];
+    good0  = p1_fcs_good;
+    p1_fcs = 1'b1;
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("6: the demux took a frame to port 1", ok);
+    end
+    #200us;
+    check($sformatf("6: port 1 sent both at 10 Mb/s (%0d), FCS good (%0d), no drop",
+                    frames_out[0] - out0, p1_fcs_good - good0),
+          frames_out[0] - out0 == 2 && p1_fcs_good - good0 == 2 && p1_fcs_bad == 0 &&
+          drops[0] == d0);
+    p1_fcs = 1'b0;
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // TXC still runs
+    #30us;
+    check($sformatf("6: up to 1000 Mb/s, TXC running (speed %0d), TX clock running (%0d)",
+                    speed[0], tx_clk_ok[0]), speed[0] == 2'b10 && tx_clk_ok[0]);
+    out0 = frames_out[0];
+    sent = 0;
+    for (int n = 0; n < N_RELINK; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+      repeat (76) @(posedge clk);
+    end
+    #20us;
+    check($sformatf("6: port 1 sent all %0d at 1000 Mb/s (%0d), no drop (%0d)", N_RELINK,
+                    frames_out[0] - out0, drops[0] - d0),
+          sent == N_RELINK && frames_out[0] - out0 == N_RELINK && drops[0] == d0);
+    check($sformatf("port 1's TX clock: %0d short phases (under 4 ns), %0d out of reset",
+                    p1_short, p1_short_bad), p1_short_bad == 0);
 
     $display("RESULT: %s (%0d failed)", fails == 0 ? "PASS" : "FAIL", fails);
     $finish;

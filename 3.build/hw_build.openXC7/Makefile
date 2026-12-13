@@ -96,7 +96,7 @@ PURE_V_FILES = $(filter %.v,$(DESIGN_RTL))
 SV_ORDERED = $(filter %.sv,$(DESIGN_RTL))
 
 # Xilinx primitives the RTL instantiates (stubs for read_slang)
-XILINX_PRIMS = PLLE2_BASE BUFG IBUFGDS BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2
+XILINX_PRIMS = PLLE2_BASE BUFG IBUFGDS BUFGCTRL ODDR DSP48E1 STARTUPE2 LUT1 LUT2
 
 .PHONY: all convert check-env check-sources clean clean-converted clean-all help info
 .DEFAULT_GOAL := all
@@ -159,8 +159,8 @@ $(EXTRACT_TIMESTAMP): $(CONV_TIMESTAMP)
 # =============================================================================
 # SYNTHESIS (Yosys)
 # =============================================================================
-# BUFGMUX_CTRL: nextpnr main maps it onto a BUFGCTRL itself, as Vivado does (S1 =
-# S, S0 = ~S, CE0 = CE1 = 1; nextpnr#132), so the netlist keeps it
+# BUFGCTRL: gmii_phy_if instantiates it (IGNORE1 high, S0 = ~S1); the netlist keeps
+# it, and nextpnr places it as it is
 
 ifeq ($(FRONTEND),slang)
 $(BUILD_ARTIFACTS)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(IMEM_INIT) gen_xilinx_bb.py

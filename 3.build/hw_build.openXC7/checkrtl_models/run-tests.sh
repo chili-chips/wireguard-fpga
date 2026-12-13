@@ -38,7 +38,7 @@ else
 fi
 
 CORE=chacha20poly1305_encrypt_decrypt_shared
-"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv BUFGMUX BUFGMUX_CTRL ODDR DSP48E1 STARTUPE2 >/dev/null &&
+"$PYTHON" "$HERE/../gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv BUFGMUX BUFGMUX_CTRL BUFGCTRL ODDR DSP48E1 STARTUPE2 >/dev/null &&
   "$PYTHON" "$HERE/../gen_core_bb.py" "$HERE/../../pypeline_build/soc/$CORE.v.gz" $CORE >> bb.sv || { echo "no stubs"; exit 1; }
 if ! "$YOSYS" -m "$CHECKRTL" -p 'help checkrtl_models' 2>/dev/null | grep -q '^ *checkrtl_models \['; then
   echo "checkrtl plugin too old, need 8ce297e2 or newer (no checkrtl_models pass)"; exit 1

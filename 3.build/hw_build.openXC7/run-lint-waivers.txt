@@ -178,20 +178,22 @@ cdc CDC-6 .* u_eth_[1-4]/eth/(rx|tx)_fifo/fifo_inst/rd_ptr_gray_reg_reg\[[0-9:]+
 # speed_reg takes it only when two consecutive synchronized samples agree, so
 # a skewed capture never reaches the output; Vivado cannot see that stage
 cdc CDC-6 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/speed_reg_reg\[1:0\]/C +u_eth_[1-4]/eth/speed_sync_reg_1_reg\[1:0\]/D$
-# cdc, external_lib eth_mac_1g_gmii: mii_select (a status: it changes only with
-# the link speed) drives the select of gmii_phy_if's BUFGMUX_CTRL from another
-# clock. Safe, as Xilinx guarantees it for this mux, and not for BUFGMUX. Both are
-# a BUFGCTRL, switched on different pins (UG472 v1.14):
-#   BUFGMUX, on CE0/CE1: "If Setup/Hold are met, no glitches or short pulses can
+# cdc, external_lib gmii_phy_if: tx_sel (mii_select, a status: it changes only
+# with the link speed) drives the selects S0/S1 of the TX clock BUFGCTRL from
+# the GTX clock, so it crosses into the MII TXC (I1). Safe on S0/S1, as Xilinx
+# guarantees, and not on CE0/CE1 (BUFGMUX's pins) (UG472 v1.14):
+#   CE0/CE1: "If Setup/Hold are met, no glitches or short pulses can
 #     appear on the output" (p. 44); "A violation in the Setup/Hold time of the CE
 #     pins causes a glitch at the clock output" (p. 39). A select from another
 #     clock cannot meet them: never waive this finding on a CE pin
-#   BUFGMUX_CTRL, on S0/S1: "S can switch anytime without causing a glitch"; with
-#     setup or hold violated, "the output might pass the extra pulse, but it will
-#     not glitch" (p. 45)
+#   S0/S1: "S can switch anytime without causing a glitch"; with setup or hold
+#     violated, "the output might pass the extra pulse, but it will not glitch"
+#     (p. 45). With IGNORE1 high (to leave a stopped TXC) the switch to and from
+#     I1 is at once and may cut a pulse short: gmii_phy_if holds the TX side in
+#     reset across it (tx_sw_rst)
 # Vivado reports both alike: CDC-13 is any crossing into a cell that is no flop.
 # The waiver takes S0 and S1 only, so a BUFGMUX put back here is a finding again
-cdc CDC-13 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/mii_select_reg_reg/C +u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S[01]$
+cdc CDC-13 .* u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/tx_sel_reg/C +u_eth_[1-4]/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S[01]$
 # verilator, VIEW=sim (Verilator v5.054-420 and later): the TRNG ring model's
 # (SIM_ONLY, never synthesized) stage delays are in ps, which the lint's 1 ns
 # precision truncates. Its intended use: the rings run only with
@@ -289,13 +291,13 @@ checkrtl ^constraints:0: 'u_dpe\.u_dpe_switch\.u_aead\.shell_o \[(0|147)\]' xctr
 # EOS flop on the internal configuration oscillator, which the design leaves
 # unconnected (fpga_startup.sv CFGMCLK)
 checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startupe2\.cfg_clk' sdc/unconstrained:
-# rule sdc: the false path to the select of each port's BUFGMUX_CTRL (top.xdc;
-# "S can switch anytime without causing a glitch", UG472): it is right even
-# though mii_select_reg is in the mux's I0 clock (gtx_clk), as a late select
-# only delays the switch. checkrtl also takes the cut to end on
-# mii_select_reg, the register that drives S, not on the mux's flops that
-# sample S (uhdm2rtlil#1990)
-checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.mii_select_reg' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 4 registers of 4
+# rule sdc: the false path to the selects of each port's BUFGCTRL (top.xdc;
+# "S can switch anytime without causing a glitch", UG472; with IGNORE1 the
+# TX side is in reset across the switch): it is right even though tx_sel is
+# in the mux's I0 clock (gtx_clk), as a late select only delays the switch.
+# The cut ends on the model's flop that samples S0 in I0's clock
+# (checkrtl_models/BUFGCTRL.sv), not on tx_sel (uhdm2rtlil#1990)
+checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s0_m' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 1 register of 1 that
 # rule sdc: the false paths between sys_pll_out (80 MHz) and eth_pll_out (125
 # MHz). Both PLLs take clk_p, so Vivado times the two as related clocks, over
 # a 0.5 ns edge pair; the signals between them are synchronized (the link

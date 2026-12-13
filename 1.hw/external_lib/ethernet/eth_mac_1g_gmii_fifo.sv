@@ -182,7 +182,7 @@ module eth_mac_1g_gmii_fifo #(
   );
 
   // Chili.CHIPS: the TX clock runs. At 10 and 100 Mb/s the MAC sends on the
-  // PHY's MII TXC (gmii_phy_if: BUFGMUX_CTRL), and with no RX clock the
+  // PHY's MII TXC (gmii_phy_if: BUFGCTRL), and with no RX clock the
   // speed detect reads 10 Mb/s. A PHY without link may stop TXC: then the
   // MAC sends nothing, and so does a TX clock held in its reset. A bit of
   // a counter in the TX clock crosses (as rx_prescale, the speed detect);

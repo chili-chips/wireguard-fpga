@@ -227,7 +227,10 @@ module tb
       @(posedge clk);
       @(negedge clk);
       rst = 0;
-      repeat (50) @(negedge clk);
+      // the speed detect finds 100 Mb/s first (it starts at 1000): the switch
+      // of the TX clock that follows holds the TX side in reset and empties
+      // its FIFO (gmii_phy_if), so the frames go once it has settled
+      repeat (2500) @(negedge clk);
 
       // Input stimulus: packet 0 five times, each with its number in byte 0
       // of beat 4, the third (2) marked bad at its tlast (tuser.bad:
@@ -254,11 +257,10 @@ module tb
       repeat (200000) @(negedge clk);  // the frames at 100 Mb/s (MII, mii_tx_clk 25 MHz)
       // frame FIFO: the bad frame never leaves (no gmii_tx_er); streaming:
       // it leaves with gmii_tx_er, and the receiver drops it. Either way the
-      // two good frames come back, the bad one not
-      // frames 1, 3 and 4 back, 2 never (0 warms the receive path up: it
-      // finds the link speed on it, and loses it). The TX FIFO is a frame
+      // good frames come back, the bad one not
+      // frames 0, 1, 3 and 4 back, 2 never. The TX FIFO is a frame
       // FIFO: the frame marked bad never leaves it (no gmii_tx_er)
-      if (rx_seen != 5'b11010 || tx_frames != 4 || tx_er_clks != 0) begin
+      if (rx_seen != 5'b11011 || tx_frames != 4 || tx_er_clks != 0) begin
          $display("RESULT: FAIL (%0d frames sent, %0d clocks of gmii_tx_er, received %b)",
                   tx_frames, tx_er_clks, rx_seen);
       end

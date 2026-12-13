@@ -22,6 +22,7 @@ It loads `<module>.sv` from `-dir` for each black box of that name, and makes a 
 |---|---|---|
 | `BUFGMUX` | [`BUFGMUX.sv`](BUFGMUX.sv) | the output has the clocks of both inputs; a select from another clock |
 | `BUFGMUX_CTRL` | [`BUFGMUX_CTRL.sv`](BUFGMUX_CTRL.sv) | the output has the clocks of both inputs; its select may come from any clock |
+| `BUFGCTRL` | [`BUFGCTRL.sv`](BUFGCTRL.sv) | the output has the clocks of both inputs; S0, S1 may come from any clock; a clock enable from another clock. `IGNORE` is not modelled (its short pulse is no crossing) |
 | `ODDR` | [`ODDR.sv`](ODDR.sv) | data or enable from another clock; an async set or reset made in logic |
 | `STARTUPE2` | [`STARTUPE2.sv`](STARTUPE2.sv) | `EOS` used without a synchronizer |
 | crypto core, `DSP48E1` | clocked shell, [`one-clock.txt`](one-clock.txt) | any input from another clock |
@@ -41,7 +42,7 @@ wireguard-fpga `top`, 2026-12-03, still with `BUFGMUX`:
 | Injected: core key bit from an Ethernet clock | missed | caught |
 | Injected: `ODDR` data from the system clock | missed | caught |
 
-The four selects were a real weakness: `mii_select` comes from another clock, and `BUFGMUX` can glitch when its select changes at a bad moment (UG953). `gmii_phy_if` now uses `BUFGMUX_CTRL`, whose select may change at any time (UG472), and the four findings are gone (Vivado still reports CDC-13 on it: waived).
+The four selects were a real weakness: `mii_select` comes from another clock, and `BUFGMUX` can glitch when its select changes at a bad moment (UG953). `gmii_phy_if` then used `BUFGMUX_CTRL`, whose select may change at any time (UG472), and the four findings were gone (Vivado still reports CDC-13 on it: waived). Since 2026-12-12 it is a `BUFGCTRL` with `IGNORE1` high, so it can leave a stopped MII TXC: the model leaves `IGNORE` out: the short pulse it may give at a switch is no crossing, and the TX side is in reset across each switch.
 
 `NO_CHECKRTL_MODELS=1 bash run-lint.sh checkrtl` runs without them.
 

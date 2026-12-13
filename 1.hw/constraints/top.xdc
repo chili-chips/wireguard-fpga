@@ -123,7 +123,7 @@ set_property PACKAGE_PIN N19 [get_ports {e1_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e1_txc]
 set_property PACKAGE_PIN K21 [get_ports e1_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
+# with a BUFGCTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e1_mii_tx_clk [get_ports e1_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e1_gtxc]
@@ -203,7 +203,7 @@ set_property PACKAGE_PIN H13 [get_ports {e2_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e2_txc]
 set_property PACKAGE_PIN T14 [get_ports e2_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
+# with a BUFGCTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e2_mii_tx_clk [get_ports e2_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e2_gtxc]
@@ -283,7 +283,7 @@ set_property PACKAGE_PIN T21 [get_ports {e3_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e3_txc]
 set_property PACKAGE_PIN V10 [get_ports e3_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
+# with a BUFGCTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e3_mii_tx_clk [get_ports e3_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e3_gtxc]
@@ -363,7 +363,7 @@ set_property PACKAGE_PIN P14 [get_ports {e4_rxd[7]}]
 set_property IOSTANDARD LVCMOS33 [get_ports e4_txc]
 set_property PACKAGE_PIN U16 [get_ports e4_txc]
 # the PHY's TX clock in MII mode (10/100: 2.5/25 MHz); gmii_phy_if selects it
-# with a BUFGMUX_CTRL instead of the 125 MHz GTX clock
+# with a BUFGCTRL instead of the 125 MHz GTX clock
 create_clock -period 40.000 -name e4_mii_tx_clk [get_ports e4_txc]
 
 set_property IOSTANDARD LVCMOS33 [get_ports e4_gtxc]
@@ -425,7 +425,7 @@ set_false_path -from $sys_clk -to [get_clocks e4_rx_clk]
 set_false_path -from [get_clocks e4_rx_clk] -to $sys_clk
 set_false_path -from $sys_clk -to $eth_clk
 set_false_path -from $eth_clk -to $sys_clk
-# TX clock of each port: gmii_phy_if's BUFGMUX_CTRL passes the 125 MHz GTX clock
+# TX clock of each port: gmii_phy_if's BUFGCTRL passes the 125 MHz GTX clock
 # (I0) or, in MII mode, the PHY's TX clock (I1). One clock per mux input on its
 # output, never both at once (physically exclusive); the MII one is
 # asynchronous to all others, and report_cdc checks its crossings
@@ -449,8 +449,10 @@ create_generated_clock -name e4_tx_mii -divide_by 1 -add -master_clock e4_mii_tx
   -source [get_pins u_eth_4/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/I1] [get_pins u_eth_4/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/O]
 set_clock_groups -physically_exclusive -group [get_clocks e4_tx_gtx] -group [get_clocks e4_tx_mii]
 set_clock_groups -asynchronous -group [get_clocks {e4_mii_tx_clk e4_tx_mii}]
-# mii_select into the select of BUFGMUX_CTRL (S; S0 and S1 once it is a BUFGCTRL): it
-# needs no setup or hold, "S can switch anytime without causing a glitch" (UG472, p. 45)
+# tx_sel (gmii_phy_if: mii_select, delayed) into the selects S0, S1 of the BUFGCTRL:
+# no setup or hold needed. To and from I0 (IGNORE0 low): "S can switch anytime
+# without causing a glitch" (UG472, p. 45); to and from I1 (IGNORE1 high): at
+# once, a pulse may be cut short, and the TX side is in reset across it
 set_false_path -to [get_pins -filter {REF_PIN_NAME =~ S*} -of_objects [get_cells u_eth_*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst]]
 # the TX FIFOs cross between sys_pll_out and the GTX side, as eth_pll_out does
 set_false_path -from $sys_clk -to [get_clocks e1_tx_gtx]

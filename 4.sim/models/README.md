@@ -15,7 +15,7 @@ This directory contains the following bus functional models
 * `bfm_egress.sv` : not in `tb.filelist`; superseded by `bfm_uart`, which writes the routes over the firmware CLI
 * `chk_uart_bus.sv` : checker for the UART bus master and the CPU sharing `soc_fabric` (`UART_BUS_STRESS_N`)
 * `spi_flash_model.sv` : behavioural model of the AX7201's N25Q128 configuration flash, the commands `2.sw/app/flash.c` uses; `tb.sv` gives it 32 KiB (the firmware's top 24 KiB: the configuration's copies, the clock's records) and, with `INIT_FILE`, contents from before (the preload test)
-* `BUFGMUX_CTRL.sv` : simulation model of the Xilinx clock multiplexer; it switches at once
+* `BUFGCTRL.sv` : simulation model of the Xilinx clock multiplexer: it switches as `unisims/BUFGCTRL.v` does (on each clock's low phase, or at once with `IGNORE`)
 * `no-change/` : Xilinx simulation primitives, unchanged (`glbl.v`, `BUFG.v`, `IBUFGDS.v`, `ODDR.v`)
 * `config.vlt` : Verilator lint waivers for the simulation build
 

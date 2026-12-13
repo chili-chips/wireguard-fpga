@@ -69,29 +69,74 @@ module gmii_phy_if (
   );
 
   // the TX clock: the MII clock from the PHY at 10/100, else the GMII clock
-  // (Chili.CHIPS: BUFGMUX_CTRL, not BUFGMUX, which can glitch when its select
-  // comes from another clock, as mii_select does)
-  // Chili.CHIPS: BUFGMUX_CTRL switches without a glitch: it lets go of the
-  // old clock only on that clock's falling edge (UG472). So once it is on a
-  // stopped MII TXC (no link: the speed detect reads 10 Mb/s), it cannot
-  // switch back to clk until TXC runs again, also when the RX clock says
-  // 1000 Mb/s. The port then sends nothing; eth_mac_1g_gmii_fifo sees its
-  // TX clock stopped (tx_clk_ok) and eth_mac drops the frames to it, so
-  // the other ports go on
-  BUFGMUX_CTRL gmii_bufgmux_inst (
-      .I0 (clk),
-      .I1 (phy_mii_tx_clk),
-      .S  (mii_select),
-      .O  (mac_gmii_tx_clk)
+  // Chili.CHIPS: a BUFGCTRL with IGNORE1, not Alex's BUFGMUX (it can glitch
+  // when its select comes from another clock, as mii_select does) nor a
+  // BUFGMUX_CTRL. Without IGNORE, a BUFGCTRL lets go of a clock only after
+  // that clock's high phase (UG472, BUFGCTRL): with no link the PHY may stop
+  // its MII TXC (the speed detect reads 10 Mb/s, so the mux is on TXC), and
+  // after a re-link at 1000 Mb/s, where the PHY drives no TXC, the mux would
+  // stay on the stopped TXC: no TX clock until the bitfile is reloaded.
+  // IGNORE1 lets go of TXC at once. IGNORE0 stays off: clk always runs, so
+  // leaving it is glitch-free. IGNORE1 also takes TXC at once, so a switch
+  // either way may put one short pulse on the TX clock: the TX side is held
+  // in reset across each switch (tx_sw_rst), so the pulse finds it in reset
+  // with no data moving
+  localparam int SW_W  = 6;  // tx_sw_rst lasts 2**SW_W clocks (512 ns)
+  localparam int SW_AT = 8;  // the switch, this many clocks into it
+
+  logic            tx_sel;  // the mux's select: mii_select, SW_AT clocks late
+  logic            tx_sw;  // in a switch (or after rst): counting
+  logic            tx_sw_rst;  // tx_sw again, used only as the TX side's reset
+  logic [SW_W-1:0] tx_sw_cnt;  // clocks into tx_sw
+
+  // asserted with rst, as Alex's TX reset synchronizer was, and held for
+  // 2**SW_W clocks after it, as after a switch
+  always_ff @(posedge clk or posedge rst) begin
+    if (rst) begin
+      tx_sel    <= 1'b0;
+      tx_sw     <= 1'b1;
+      tx_sw_rst <= 1'b1;
+      tx_sw_cnt <= '0;
+    end
+    else if (tx_sw) begin
+      tx_sw_cnt <= tx_sw_cnt + 1'b1;
+      if (tx_sw_cnt == SW_W'(SW_AT)) begin
+        tx_sel <= mii_select;
+      end
+      if (&tx_sw_cnt) begin
+        tx_sw     <= 1'b0;
+        tx_sw_rst <= 1'b0;
+      end
+    end
+    else if (mii_select ^ tx_sel) begin
+      tx_sw     <= 1'b1;
+      tx_sw_rst <= 1'b1;
+    end
+  end
+
+  logic  tx_sel_n;  // S0: I0 (clk) selected
+  assign tx_sel_n = ~tx_sel;
+
+  BUFGCTRL gmii_bufgmux_inst (
+      .I0      (clk),
+      .I1      (phy_mii_tx_clk),
+      .S0      (tx_sel_n),
+      .S1      (tx_sel),
+      .CE0     (1'b1),
+      .CE1     (1'b1),
+      .IGNORE0 (1'b0),
+      .IGNORE1 (1'b1),
+      .O       (mac_gmii_tx_clk)
   );
 
-  // reset sync (Chili.CHIPS: ASYNC_REG, as Alex's gmii_phy_if.tcl sets it)
+  // reset sync (Chili.CHIPS: ASYNC_REG, as Alex's gmii_phy_if.tcl sets it;
+  // from tx_sw_rst: rst, and across a switch of the TX clock)
   (* ASYNC_REG = "TRUE" *)
   logic [3:0] tx_rst_reg;
   assign      mac_gmii_tx_rst = tx_rst_reg[0];
 
-  always_ff @(posedge mac_gmii_tx_clk or posedge rst) begin
-    if (rst) begin
+  always_ff @(posedge mac_gmii_tx_clk or posedge tx_sw_rst) begin
+    if (tx_sw_rst) begin
       tx_rst_reg <= 4'hf;
     end
     else begin

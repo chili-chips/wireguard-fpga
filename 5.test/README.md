@@ -251,7 +251,7 @@ The setup of the [next section](#lab-test-and-validation-setup), with Wireshark 
 
 ### 6. Link speed changes
 
-The TX clock changes with `BUFGMUX_CTRL`, with no glitch. On the PC, with a ping to the port running:
+The TX clock changes with a `BUFGCTRL` (`gmii_phy_if`), its TX side in reset across the switch. On the PC, with a ping to the port running:
 
 ```
 sudo ethtool -s eth0 speed 100  duplex full autoneg on
@@ -261,7 +261,9 @@ sudo ethtool -s eth0 speed 1000 duplex full autoneg on
 
 After each change, `show ports` on the board: the new speed, `TX clock runs`.
 
-**Pass:** the ping goes on at each speed once the link is up again, 20 changes on each port, with no reload of the board. A port whose TX clock stopped (no link) keeps the clock it had when the PHY's clock comes back; if `show ports` then says the new speed but the pings fail, write it down (the clock switch cannot move off a stopped clock, `1.hw/external_lib/ethernet/gmii_phy_if.sv`).
+Then the re-link: at 10 Mb/s pull the cable for a few seconds, set the PC to 1000 Mb/s (`speed 1000`), plug it in again. `show ports`: 1000 Mb/s, `TX clock runs`, and the ping goes on. Before the `BUFGCTRL` the port stayed without a TX clock until the bitfile was reloaded.
+
+**Pass:** the ping goes on at each speed once the link is up again, 20 changes on each port and 5 re-links, with no reload of the board.
 
 ### 7. Overnight
 
