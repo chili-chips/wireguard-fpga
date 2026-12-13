@@ -1771,7 +1771,11 @@ static void wg_cli_peer_add(void) {
    if (!err) {
       ask("  Endpoint IP (Enter: learn it from the peer's handshake): ", buf);
       if (!is_empty(buf)) {
-         uint32_t port = 51820, ifc = 1, hi, lo;
+         // the port defaults to the one WireGuard listens on
+         uint32_t port = 51820, ifc = net_config.wg_ifc, hi, lo;
+         if (ifc < 1 || ifc > NET_PORTS) ifc = 1;
+         char ask_ifc[] = "  Ethernet port (1-4) [1]: ";
+         ask_ifc[sizeof(ask_ifc) - 5] = (char)('0' + ifc);  // the digit in [ ]
          if (!net_str_parse_ip(buf, &ep.ip)) {
             err = "  Not an IP address.\r\n";
          } else {
@@ -1781,7 +1785,7 @@ static void wg_cli_peer_add(void) {
             if (!parse_mac(buf, &hi, &lo)) {
                err = "  Not 12 hex digits.\r\n";
             } else {
-               ask("  Ethernet port (1-4) [1]: ", buf);
+               ask(ask_ifc, buf);
                str_parse_uint32(buf, &ifc, 1, 4);
                words_mac(hi, lo, ep.mac);
                ep.port = (uint16_t)port;

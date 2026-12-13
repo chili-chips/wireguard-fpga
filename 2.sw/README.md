@@ -274,7 +274,7 @@ CLI:
 | Command | What |
 |---|---|
 | `wg key` | set our private key (base64), or make one from the on-chip TRNG (its entropy not yet measured on hardware: for production, import a key from `wg genkey`); prints the public key. Ends every session, as Linux: their keys leave the data plane, the handshake slots are wiped; data to a peer then starts a handshake under the new key. The same key again changes nothing |
-| `wg peer add` | a peer: public key, preshared key (optional), endpoint IP, port, MAC and Ethernet port (optional: else learnt from its first handshake) |
+| `wg peer add` | a peer: public key, preshared key (optional), endpoint IP, port, MAC and Ethernet port (optional: else learnt from its first handshake; the port prompt offers WireGuard's own, `WireGuard on eth`) |
 | `wg peer remove` | a peer: its entries cleared, its routes to entry 0 (dropped); also when the data plane does not drain |
 | `wg initiate` | send message 1 to a peer (the retransmit timer resends it) |
 | `wg keepalive` | a peer's persistent keepalive interval, s (0 = off, the default) |
