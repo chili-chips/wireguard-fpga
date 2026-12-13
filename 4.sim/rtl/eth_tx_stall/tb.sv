@@ -20,6 +20,17 @@
 //   3. 300 frames to port 1 back to back, far faster than 10 Mb/s: the
 //      demux still takes every one at once; port 1 drops what its TX FIFO
 //      cannot hold (full) and counts it.
+//   4. Port 1's TXC stops while it sends (its MAC in a frame, its TX FIFO
+//      still full from 3), its RX clock runs on (10 Mb/s): the port reads
+//      its TX clock stopped; 50 broadcast frames: the demux takes them all,
+//      ports 2 to 4 send them, port 1 drops and counts them, the demux is
+//      empty. TXC runs again: the port reads it running and sends on.
+//      What the bench sees of the frame the stop cut: the MAC's clock just
+//      paused, so the MAC goes on where it stopped, and the frame comes out
+//      whole, its FCS good (checked: every frame port 1 sends in 4 has a
+//      good FCS). On a board the PHY sees that pause too (it stopped its
+//      own TXC): what it puts on the wire then is up to the PHY, at worst
+//      one frame with a bad FCS, which the far end drops.
 //==========================================================================
 
 module tb
@@ -28,6 +39,7 @@ module tb
   glbl glbl ();  // the GSR the Xilinx primitive models read
 
   localparam int N_FRAMES = 300;
+  localparam int N_STOP = 50;  // phase 4's broadcast frames
   localparam int BEATS = 4;  // a 64-byte frame
   localparam int STALL_CLKS = 2000;  // a beat that waits this long: the demux is stuck
 
@@ -37,7 +49,8 @@ module tb
   // verilator lint_on SYNCASYNCNET
   logic gtx_clk, gtx_rst;
   logic clk125, clk25, clk2m5;  // the PHYs' clocks
-  logic p1_clk_on = 1'b1;  // port 1's PHY clocks run (10 Mb/s)
+  logic p1_rx_on = 1'b1;  // port 1's PHY clocks: RX (10 Mb/s)
+  logic p1_txc_on = 1'b1;  // and the MII TXC
   int   fails = 0;
 
   // 80 MHz at 1 ns precision: halves of 6, 6, 7, 6 ns, 12.5 ns on average
@@ -101,8 +114,8 @@ module tb
 
   for (genvar k = 0; k < 4; k++) begin : g_eth
     if (k == 0) begin : g_port1
-      assign gmii[k].rx_clk     = p1_clk_on & clk2m5;
-      assign gmii[k].mii_tx_clk = p1_clk_on & clk2m5;
+      assign gmii[k].rx_clk     = p1_rx_on & clk2m5;
+      assign gmii[k].mii_tx_clk = p1_txc_on & clk2m5;
     end
     else begin : g_port234
       assign gmii[k].rx_clk     = clk125;
@@ -132,6 +145,45 @@ module tb
     initial drops[k] = 0;
     always @(posedge clk) begin
       if (!rst && tx_drop[k]) drops[k] <= drops[k] + 1;
+    end
+  end
+
+  // port 1's frames at 10 Mb/s (MII): a nibble a TXC, low nibble first, sampled
+  // in the middle of the clock. With p1_fcs on, each frame's FCS is checked:
+  // preamble and SFD off, the CRC-32 over the rest (FCS included) must leave
+  // the residue
+  bit p1_fcs = 1'b0;
+  int p1_fcs_good, p1_fcs_bad;
+  bit [3:0] p1_nib[$];
+
+  function automatic bit fcs_ok(input bit [3:0] nib[$]);
+    bit [31:0] crc = '1;
+    int i = 0;
+    if (nib.size() % 2 != 0) return 1'b0;
+    while (i + 1 < nib.size() && {nib[i+1], nib[i]} != 8'hD5) i += 2;  // the SFD
+    if (i + 1 >= nib.size()) return 1'b0;
+    for (int j = i + 2; j + 1 < nib.size(); j += 2) begin
+      crc ^= {24'h0, nib[j+1], nib[j]};
+      for (int b = 0; b < 8; b++) crc = (crc >> 1) ^ (crc[0] ? 32'hEDB8_8320 : 32'h0);
+    end
+    return crc == 32'hDEBB_20E3;
+  endfunction
+
+  initial begin
+    p1_fcs_good = 0;
+    p1_fcs_bad  = 0;
+    forever begin
+      @(negedge gmii[0].mii_tx_clk);
+      if (gmii[0].txen) begin
+        p1_nib.push_back(gmii[0].txd[3:0]);
+      end
+      else if (p1_nib.size() != 0) begin
+        if (p1_fcs) begin
+          if (fcs_ok(p1_nib)) p1_fcs_good++;
+          else p1_fcs_bad++;
+        end
+        p1_nib.delete();
+      end
     end
   end
 
@@ -175,7 +227,7 @@ module tb
   endfunction
 
   initial begin
-    bit ok;
+    bit ok, mid_frame;
     int sent, d0, out0;
     int base[4];  // frames out before phase 1: a random start may leave a stray txen edge
     // a rising edge of the resets before any clock edge: the PHY interface's
@@ -191,7 +243,9 @@ module tb
     rst     = 1'b0;
     gtx_rst = 1'b0;
     #10us;
-    p1_clk_on = 1'b0;  // port 1 loses its link
+    @(negedge clk2m5);  // a gate change in the clock's low phase: no short pulse
+    p1_rx_on  = 1'b0;  // port 1 loses its link
+    p1_txc_on = 1'b0;
     #30us;  // the speed detect, the TX clock check
 
     // 1. port 1's TX clock stopped
@@ -220,7 +274,9 @@ module tb
     check("1: the demux is empty (drained)", demux_empty());
 
     // 2. port 1's clocks start again: 10 Mb/s
-    p1_clk_on = 1'b1;
+    @(negedge clk2m5);
+    p1_rx_on  = 1'b1;
+    p1_txc_on = 1'b1;
     #30us;
     check("2: port 1: 10 Mb/s, TX clock running", speed[0] == 2'b00 && tx_clk_ok[0]);
     d0   = drops[0];
@@ -251,6 +307,45 @@ module tb
     check("3: the demux is empty (drained)", demux_empty());
     check($sformatf("3: port 1 still sending (%0d so far)", frames_out[0] - out0),
           frames_out[0] - out0 >= 1);
+
+    // 4. port 1's TXC stops in a frame, its TX FIFO full; its RX clock runs on
+    p1_fcs = 1'b1;  // from the next frame on
+    @(posedge gmii[0].txen);
+    repeat (40) @(negedge clk2m5);  // 20 bytes into it
+    mid_frame = gmii[0].txen;
+    p1_txc_on = 1'b0;
+    base = frames_out;
+    d0   = drops[0];
+    #20us;
+    check($sformatf("4: TXC stopped in a frame (txen %0d): port 1 at 10 Mb/s, TX clock stopped",
+                    mid_frame), mid_frame && speed[0] == 2'b00 && tx_clk_ok == 4'b1110);
+    sent = 0;
+    for (int n = 0; n < N_STOP; n++) begin
+      send(DPE_ADDR_BCAST, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+      repeat (76) @(posedge clk);
+    end
+    check($sformatf("4: the demux took all %0d broadcast frames (took %0d)", N_STOP, sent),
+          sent == N_STOP);
+    #20us;
+    check($sformatf("4: ports 2 to 4 sent all of them (%0d %0d %0d), port 1 none (%0d)",
+                    frames_out[1] - base[1], frames_out[2] - base[2], frames_out[3] - base[3],
+                    frames_out[0] - base[0]),
+          frames_out[1] - base[1] == N_STOP && frames_out[2] - base[2] == N_STOP &&
+          frames_out[3] - base[3] == N_STOP && frames_out[0] == base[0]);
+    check($sformatf("4: port 1 counted %0d drops, the others none (%0d %0d %0d)", drops[0] - d0,
+                    drops[1], drops[2], drops[3]),
+          drops[0] - d0 == N_STOP && drops[1] == 0 && drops[2] == 0 && drops[3] == 0);
+    check("4: the demux is empty (drained)", demux_empty());
+    @(negedge clk2m5);
+    p1_txc_on = 1'b1;
+    #30us;
+    check("4: TXC back: port 1's TX clock running", tx_clk_ok[0]);
+    #150us;  // the cut frame's rest and two more at 10 Mb/s
+    check($sformatf("4: port 1 sends on (%0d new frames), each FCS good (%0d good, %0d bad)",
+                    frames_out[0] - base[0], p1_fcs_good, p1_fcs_bad),
+          frames_out[0] - base[0] >= 2 && p1_fcs_good >= 2 && p1_fcs_bad == 0);
 
     $display("RESULT: %s (%0d failed)", fails == 0 ? "PASS" : "FAIL", fails);
     $finish;
