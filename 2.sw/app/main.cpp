@@ -319,19 +319,54 @@ static bool dpe_drain(void) {
    return true;
 }
 
-// Pause the DPE and wait until it holds no packet (pause/drain), before a
-// table or wg_ip/wg_port write. An Ethernet port that does not send (no
-// link) back-pressures the DPE, so it may never drain: after
-// DPE_PAUSE_TIMEOUT_MS the pause ends and the caller writes nothing (false)
-bool dpe_pause(void) {
-   if (dpe_drain()) return true;
+void dpe_resume(void) {
    CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 0);
+}
+
+// The background's pauses (bg_pause: the sessions, wg_hw_*; the neighbors,
+// net_hw_nbr_write) run from the timers and the packets, so a data plane
+// that does not drain would print and stall every second. It is said once,
+// and once when it drains again (at the next pause that drains); main_work
+// prints it (dpe_note), not inside a prompt
+static bool dpe_stuck;
+static int  dpe_note;  // 1: say it does not drain, 2: say it drains again
+static void dpe_drain_told(bool idle) {
+   if (idle != dpe_stuck) return;
+   dpe_stuck = !idle;
+   dpe_note  = dpe_note ? 0 : idle ? 2 : 1;  // a change not yet told undoes the last
+}
+
+// Pause the DPE and wait until it holds no packet (pause/drain), before a
+// table or wg_ip/wg_port write: for the CLI's own writes. A port never
+// holds the DPE (it drops what it cannot send, csr.eth_drops), so it
+// should always drain; if not, after DPE_PAUSE_TIMEOUT_MS the pause ends
+// and the caller writes nothing (false), said once
+bool dpe_pause(void) {
+   if (dpe_drain()) {
+      dpe_drain_told(true);
+      return true;
+   }
+   dpe_resume();
    uart_send("Error: the data plane did not drain; nothing written.\r\n");
    return false;
 }
 
-void dpe_resume(void) {
-   CSR_RMW(dpe.fcr, CSR__DPE__FCR__PAUSE, 0);
+// while it does not drain, the background tries a drain at most this often
+// (each try waits DPE_PAUSE_TIMEOUT_MS); between tries its writes fail at once
+#define DPE_STUCK_RETRY_MS 5000
+static uint32_t dpe_stuck_t;  // cycles() at the last drain that failed
+
+// dpe_pause for the background: quiet (dpe_note), false (PAUSE cleared,
+// nothing to write) when it did not drain or the next try is not due
+static bool bg_pause(void) {
+   if (dpe_stuck && cycles() - dpe_stuck_t < DPE_STUCK_RETRY_MS * CYCLES_PER_MS) return false;
+   bool idle = dpe_drain();
+   if (!idle) {
+      dpe_resume();
+      dpe_stuck_t = cycles();
+   }
+   dpe_drain_told(idle);
+   return idle;
 }
 
 // ---- words: IPv4 addresses, MACs and keys as the CSR words hold them ----
@@ -789,10 +824,15 @@ static uint32_t net_ms(void) { return (uint32_t)rtc_mono_ms(); }
 // e % NET_NBR_WAYS (#94)
 #define NB_ENTRY(e)  neighbor_table.set[(e) / NET_NBR_WAYS].way[(e) % NET_NBR_WAYS]
 
+// a CLI command writes the neighbors (neighbor clear, config network's
+// recheck): its pause reports (dpe_pause). Else the writes are the
+// background's (learnt, asked for, aged; every second): quiet (bg_pause)
+static bool nbr_cli;
+
 extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int valid) {
    uint32_t hi, lo;
    mac_words(mac, &hi, &lo);
-   if (!dpe_pause()) return -1;
+   if (!(nbr_cli ? dpe_pause() : bg_pause())) return -1;
    if (valid != NET_NBR_INVALID) {
       CSR_REG32(NB_ENTRY(e).ip)        = ip;
       CSR_REG32(NB_ENTRY(e).mac_47_32) = hi;
@@ -805,9 +845,12 @@ extern "C" int net_hw_nbr_write(int e, uint32_t ip, const uint8_t mac[6], int va
 
 // all entries invalid: after a reboot of the CPU alone the data plane may
 // still hold neighbors this firmware does not know (and would not age).
-// False: the DPE did not drain
+// False: the DPE did not drain (quiet: the boot tries 3 times, then says so)
 static bool nbr_reset(void) {
-   if (!dpe_pause()) return false;
+   if (!dpe_drain()) {
+      dpe_resume();
+      return false;
+   }
    for (int e = 0; e < NET_NBR_ENTRIES; e++) CSR_REG32(NB_ENTRY(e).valid) = 0;
    dpe_resume();
    return true;
@@ -941,7 +984,9 @@ void config_network(net_config_t* config) {
       }
    }
    garp_ports(changed);
+   nbr_cli = true;
    if (net_nbr_recheck(config, &net_arp_cache) < 0) uart_send("  (neighbors not rechecked)\r\n");
+   nbr_cli = false;
    // a route to a gateway out of a port that lost its address (#96): kept
    // running, said: saved, the next boot skips it (config routes refuses a
    // new one)
@@ -1315,7 +1360,10 @@ static void neighbor_clear(const char *arg) {
    if (e == end) {
       uart_send("  Not in the table.\r\n");
    } else {
-      uart_send(net_nbr_clear(&net_arp_cache, e) == 0 ? "  Cleared.\r\n" : "  Not cleared.\r\n");
+      nbr_cli = true;
+      int rc  = net_nbr_clear(&net_arp_cache, e);
+      nbr_cli = false;
+      uart_send(rc == 0 ? "  Cleared.\r\n" : "  Not cleared.\r\n");
    }
 }
 
@@ -1449,28 +1497,6 @@ void config_cryptokeys(void) {
 
 extern "C" void wg_hw_random(uint8_t out[32]) { random_32bytes(out); }  // #2
 
-// The sessions' pauses (wg_hw_*) run from the timers and the packets, so a
-// data plane that does not drain (a port that takes no frame) would print
-// every second: said once, and once when it drains again (at the next
-// session pause that drains). main_work prints it (wg_note), not inside a
-// prompt
-static bool wg_stuck;
-static int  wg_note;  // 1: say it does not drain, 2: say it drains again
-static void wg_drain_told(bool idle) {
-   if (idle != wg_stuck) return;
-   wg_stuck = !idle;
-   wg_note  = wg_note ? 0 : idle ? 2 : 1;  // a change not yet told undoes the last
-}
-
-// dpe_pause for the sessions: false (PAUSE cleared, nothing to write) when
-// it did not drain
-static bool wg_pause(void) {
-   bool idle = dpe_drain();
-   if (!idle) dpe_resume();
-   wg_drain_told(idle);
-   return idle;
-}
-
 // Cryptokey table entry n for a new session, with the DPE paused: MAC, IP
 // and port in natural order, the keys as key_words; its valid bit (#105)
 // cleared first, set last
@@ -1490,7 +1516,7 @@ extern "C" int wg_hw_install(int n, const wg_install_t *in) {
    v[9] = in->remote_id;
    key_words(in->send_key, v + 10);
    key_words(in->recv_key, v + 18);
-   if (wg_pause()) {
+   if (bg_pause()) {
       ck_valid(n, 0);
       ck_write(n, v, CK_WORDS);
       ck_valid(n, 1);
@@ -1526,7 +1552,7 @@ extern "C" int wg_hw_clear(uint64_t routes, uint64_t entries) {
       if ((entries >> x) & 1) ck_write(x, zero, CK_WORDS);
    }
    dpe_resume();
-   wg_drain_told(idle);
+   dpe_drain_told(idle);
    return idle ? 0 : 1;
 }
 
@@ -1580,7 +1606,7 @@ extern "C" void wg_hw_counters(int n, uint64_t *send_cnt, uint64_t *recv_cnt, ui
 // a send counter for a keepalive: with the DPE drained no packet of the
 // encryptor's is in flight, so send_cnt is the next free one; + 1 back
 extern "C" int wg_hw_take_send_cnt(int n, uint64_t *cnt) {
-   if (!wg_pause()) return -1;
+   if (!bg_pause()) return -1;
    uint64_t c = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].send_cnt_63_32) << 32) |
                 CSR_REG32(cryptokey_table.entry[n].send_cnt_31_0);
    CSR_REG32(cryptokey_table.entry[n].send_cnt_63_32) = (uint32_t)((c + 1) >> 32);
@@ -1594,7 +1620,7 @@ extern "C" int wg_hw_take_send_cnt(int n, uint64_t *cnt) {
 // drained, no frame of the decryptor's is in flight, so the window is the
 // one it left; written back only when the counter is new
 extern "C" int wg_hw_recv_update(int n, uint64_t c, uint64_t *cnt, uint64_t *win) {
-   if (!wg_pause()) return -1;
+   if (!bg_pause()) return -1;
    uint64_t h = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_cnt_63_32) << 32) |
                 CSR_REG32(cryptokey_table.entry[n].recv_cnt_31_0);
    uint64_t w = ((uint64_t)CSR_REG32(cryptokey_table.entry[n].recv_win_63_32) << 32) |
@@ -1620,7 +1646,7 @@ extern "C" void wg_hw_send(const wg_endpoint_t *dst, const uint8_t *msg, size_t 
 // of its entries, under one pause; peer_idx and encrypt in one word write,
 // as config_routes; the tag in a byte store of its own, the port kept
 extern "C" int wg_hw_routes(uint64_t routes, uint64_t entries, int e) {
-   if (!wg_pause()) return -1;
+   if (!bg_pause()) return -1;
    for (int x = 1; x < 64; x++) {
       if ((entries >> x) & 1) CSR_SET(cryptokey_table.entry[x].local_port, CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, e);
    }
@@ -2318,12 +2344,12 @@ static void main_work(void) {
    // that (rtc_ensure). The stack scrubbed after every poll: one may do
    // crypto (a keepalive, the RNG, an X25519) also when it sends nothing
    if (wg_session_timers()) stack_scrub();
-   // the sessions' stuck-drain note (wg_drain_told), once, not in a prompt
-   if (wg_note && !asking && uart_idle()) {
-      uart_send(wg_note == 1 ? "\r\nWireGuard: the data plane does not drain; keys are removed all "
-                               "the same (under pause), other table writes wait\r\n"
-                             : "\r\nWireGuard: the data plane drains again\r\n");
-      wg_note = 0;
+   // the background's stuck-drain note (dpe_drain_told), once, not in a prompt
+   if (dpe_note && !asking && uart_idle()) {
+      uart_send(dpe_note == 1 ? "\r\nThe data plane does not drain: keys are removed all the same "
+                                "(under pause); other table writes wait, tried every 5 s\r\n"
+                              : "\r\nThe data plane drains again\r\n");
+      dpe_note = 0;
    }
    // the neighbors' ages (#82), once a second: a few asked again, others
    // forgotten
