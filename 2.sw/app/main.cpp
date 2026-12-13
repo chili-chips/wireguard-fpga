@@ -1273,8 +1273,9 @@ extern "C" void cfg_hw_routes_end(void) { dpe_resume(); }
 
 // The drops (below, csr.dpe_drops and the firmware's counts) as at the last
 // "clear drops": each shown as the count since
-#define N_DROPS 13
-#define D_HELD  10 // the misses held by neighbors in use, both ways (#98, #94)
+#define N_DROPS 17
+#define D_ETH   9  // eth1 to eth4: not sent (csr.eth_drops: TX FIFO full, or no TX clock)
+#define D_HELD  14 // the misses held by neighbors in use, both ways (#98, #94)
 static uint32_t drops_base[N_DROPS];
 
 // the valid and pending entries, by set and way (#94): the data plane's
@@ -1300,10 +1301,11 @@ void show_neighbors(void) {
    send_dec_s(net_arp_cache.held - drops_base[D_HELD], "\r\n");
 }
 
-// ---- the data plane's drops (csr.dpe_drops) ----
+// ---- the data plane's drops (csr.dpe_drops, csr.eth_drops) ----
 
 // the counters are free-running (they wrap at 2^32): shown as the frames
-// dropped since the last "clear drops" (or the data plane's reset)
+// dropped since the last "clear drops" (or the data plane's reset): by
+// reason, then each port's TX drops
 // Then the firmware's own counts: the frames it dropped for a next hop off
 // its port's subnet (no ARP: nobody to ask) or whose set neighbors in use
 // held, both ways (#98, #94), and the ICMP Time Exceeded it sent and did not send
@@ -1318,10 +1320,11 @@ static void drops_read(uint32_t d[N_DROPS]) {
    d[6] = CSR_REG32(dpe_drops.rx_nosession);
    d[7] = CSR_REG32(dpe_drops.csum);
    d[8] = CSR_REG32(dpe_drops.opts);
-   d[9] = net_arp_cache.no_link;
+   for (int k = 0; k < NET_PORTS; k++) d[D_ETH + k] = CSR_REG32(eth_drops[k].tx);
+   d[13] = net_arp_cache.no_link;
    d[D_HELD] = net_arp_cache.held;
-   d[11] = net_icmp_te.sent;
-   d[12] = net_icmp_te.limited;
+   d[15] = net_icmp_te.sent;
+   d[16] = net_icmp_te.limited;
 }
 
 static void cmd_show_drops(const char *) {
@@ -1330,7 +1333,9 @@ static void cmd_show_drops(const char *) {
       "  Inner source not the peer's:  ", "  Through the tunnel to us:     ",
       "  TTL expired:                  ", "  To a peer without session:    ",
       "  From a peer without session:  ", "  Bad IPv4 header checksum:     ",
-      "  IPv4 options over 12 bytes:   ", "  CPU: next hop off its subnet: ",
+      "  IPv4 options over 12 bytes:   ", "  eth1 TX full or no TX clock:  ",
+      "  eth2 TX full or no TX clock:  ", "  eth3 TX full or no TX clock:  ",
+      "  eth4 TX full or no TX clock:  ", "  CPU: next hop off its subnet: ",
       "  CPU: next hop's set held:     ",
       "  CPU: Time Exceeded sent:      ", "  CPU: Time Exceeded not sent:  "};
    uint32_t d[N_DROPS];
@@ -1344,6 +1349,26 @@ static void cmd_show_drops(const char *) {
 }
 
 static void cmd_clear_drops(const char *) { drops_read(drops_base); }
+
+// show ports: each port's link speed (csr.ethernet[k].status.speed: the MAC
+// detects it from the RX clock, so with no link it reads 10), whether its
+// TX clock runs (tx_clk: with no link the PHY may stop it, and the port
+// drops what it is sent), and its TX drops since "clear drops"
+static void cmd_show_ports(const char *) {
+   static const char *const speed[4] = {"10 Mb/s or no link", "100 Mb/s", "1000 Mb/s", "?"};
+   uart_send("Ethernet ports:\r\n");
+   for (int k = 0; k < NET_PORTS; k++) {
+      uint32_t d = CSR_REG32(eth_drops[k].tx) - drops_base[D_ETH + k];
+      uart_send("  eth");
+      uart_send_dec((uint32_t)(k + 1));
+      uart_send(": ");
+      uart_send(speed[CSR_GET(ethernet[k].status, CSR__ETHERNET__STATUS__SPEED) & 3u]);
+      uart_send(CSR_GET(ethernet[k].status, CSR__ETHERNET__STATUS__TX_CLK) ? ", TX clock runs"
+                                                                          : ", TX clock stopped");
+      uart_send(", TX drops ");
+      send_dec_s(d, "\r\n");
+   }
+}
 
 // "neighbor clear <ip>": forget neighbor ip, the way of its set that holds
 // it in the data plane, valid or pending (#94; also one the firmware did not
@@ -2260,6 +2285,7 @@ static const struct {
    {"test timer",            "Test timer functionality",                        cmd_test_timer},
    {"show network",          "Show network configuration",                      cmd_show_network},
    {"config network",        "Configure network settings",                      cmd_config_network},
+   {"show ports",            "Link speed, TX clock and TX drops of each port",  cmd_show_ports},
    {"show routes",           "Show routing table",                              cmd_show_routes},
    {"config routes",         "Configure routing table entry",                   cmd_config_routes},
    {"show neighbors",        "Show neighbor table (ARP cache)",                 cmd_show_nb},
