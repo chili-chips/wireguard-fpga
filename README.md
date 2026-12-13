@@ -443,6 +443,8 @@ The objective of this optional deliverable is to ensure stable and efficient lin
 
 **[Ref14]** [fpgacapZero](https://github.com/lcapossio/fpgacapZero), open-source on-chip logic analyzer (our ChipScope ILA replacement)
 
+**[Ref15]** [eduBOS5](https://github.com/chili-chips/eduBOS5), our open-source RISC-V CPU (RV32IM): the control-plane CPU of this design
+
 ### Acknowledgements
 We are grateful to **NLnet Foundation** for their sponsorship of this development activity.
 
