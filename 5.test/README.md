@@ -10,14 +10,14 @@ SPDX-License-Identifier: BSD-3-Clause
 
 | File | Commit | Built with | Timing |
 |---|---|---|---|
-| `wireguard-fpga.2026-12-12.73caf30.bit` | `73caf30` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.356 ns on the 80 MHz clock, hold +0.011 ns |
+| `wireguard-fpga.2026-12-13.a807f38.bit` | `a807f38` | Vivado 2026.2 | met, worst slack +0.210 ns (Ethernet RX pins), +0.346 ns on the 80 MHz clock, hold +0.016 ns |
 
-The real `dpe_switch` with the shared crypto core; 49,107 LUTs (36 %), 32,433 flops, 81.5 block RAMs, 101 DSPs. The TX clock muxes are `BUFGCTRL` with `IGNORE1` high (re-link at 1000 Mb/s).
+The real `dpe_switch` with the shared crypto core; 49,459 LUTs (37 %), 32,729 flops, 81.5 block RAMs, 101 DSPs. The TX clock muxes are `BUFGCTRL` with `IGNORE1` high (re-link at 1000 Mb/s).
 
 Load it over JTAG, from `3.build/hw_build.Vivado`:
 
 ```
-vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-12.73caf30.bit
+vivado -mode batch -source program_fpga.tcl -tclargs ../../5.test/0.bitfiles/wireguard-fpga.2026-12-13.a807f38.bit
 ```
 
 ## The board
