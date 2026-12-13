@@ -202,7 +202,9 @@ module tb
   end
 
   // port 1's TX clock: a phase shorter than the GTX clock's half period
-  // (4 ns) is a short pulse of a switch; the TX side must be in reset at it
+  // (4 ns) is a short pulse of a switch; the TX side must be in reset at it.
+  // Counted from the first clock edge after the reset (before it, a random
+  // start value is no edge)
   logic p1_tx_clk, p1_tx_rst;
   assign p1_tx_clk = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_clk;
   assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
@@ -212,7 +214,10 @@ module tb
     time t_edge;
     p1_short     = 0;
     p1_short_bad = 0;
-    t_edge       = 0;
+    @(posedge rst);
+    @(negedge rst);
+    @(p1_tx_clk);
+    t_edge = $time;
     forever begin
       @(p1_tx_clk);
       if (!rst && $time - t_edge < 4) begin
