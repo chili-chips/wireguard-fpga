@@ -1476,15 +1476,31 @@ void config_cryptokeys(void) {
           CSR_FLD_VAL(CSR__CRYPTOKEY_TABLE__ENTRY__LOCAL_PORT__TAG, e);
    for (int w = CK_KEYED; w < CK_WORDS; w++) v[w] = 0;
 
+   // the session pool (#85) must not hand out an entry written here, nor
+   // may this write over a session's: the entry leaves the pool first, or
+   // is refused when a peer's session holds it (also one with no keys yet:
+   // wg peer add takes its current entry at once)
+   int claim = wg_entry_claim((int)e);
+   if (claim < 0) {
+      uart_send("  Entry held by WireGuard peer ");
+      send_dec_s((uint32_t)-claim, "'s session (wg show); not written.\r\n");
+      return;
+   }
+
    // Update cryptokeys table entry: valid (#105) cleared for the writes,
-   // set again when it has a key
+   // set again when it has a key. Written with no key, it goes back to the
+   // pool
    uint32_t keyed = 0;
    for (int w = 10; w < CK_KEYED; w++) keyed |= v[w];
-   if (!dpe_pause()) return;
+   if (!dpe_pause()) {
+      if (claim == 1) wg_entry_release((int)e);  // as it was: free, nothing written
+      return;
+   }
    ck_valid((int)e, 0);
    ck_write((int)e, v, reset_cnt ? CK_WORDS : CK_KEYED);
    if (keyed) ck_valid((int)e, 1);
    dpe_resume();
+   if (!keyed) wg_entry_release((int)e);
 
    uart_send("Cryptokey table entry updated.\r\n");
 

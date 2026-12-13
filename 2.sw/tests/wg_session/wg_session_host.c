@@ -916,6 +916,38 @@ int main(void) {
         wg_handshake_wipe(&r);
     }
 
+    // 8c. an entry written by hand (config cryptokeys) is out of the pool:
+    // no session gets it, and no session's entry is written by hand
+    {
+        fresh(dev_priv);
+        int f0 = wg_pool_free();
+        check("by hand: a free entry (1) claimed, out of the pool",
+              wg_entry_claim(1) == 1 && wg_entry_manual(1) && wg_pool_free() == f0 - 1);
+        check("... claimed again: the CLI's already", wg_entry_claim(1) == 0 && wg_pool_free() == f0 - 1);
+        int kn = wg_peer_add(peer.pub, psk, &src);
+        tm_peer = kn;
+        check("a peer added: its current entry is another (2)", kn > 0 && cur_of(kn) == 2);
+        check("... a claim of the peer's entry: refused, the peer named",
+              wg_entry_claim(2) == -kn && !wg_entry_manual(2) && cur_of(kn) == 2);
+        wg_handshake_t r;
+        int ok = our_handshake(kn, &peer, psk, 0x9301, &r);
+        wg_handshake_wipe(&r);
+        check("... a session in place in it", ok && wg_peer(kn)->live && cur_of(kn) == 2);
+        ok = our_handshake(kn, &peer, psk, 0x9302, &r);
+        wg_handshake_wipe(&r);
+        check("... a rekey: its new entry from the pool, not the CLI's (3)",
+              ok && cur_of(kn) == 3 && wg_peer(kn)->prev.entry == 2 && !table_set[1]);
+        wg_entry_release(2);
+        check("release of an entry that is not the CLI's: nothing", wg_peer(kn)->prev.entry == 2
+              && !wg_entry_manual(2) && wg_entry_claim(2) == -kn);
+        wg_entry_release(1);
+        int fr = wg_pool_free();
+        check("the CLI's entry released: back in the pool", !wg_entry_manual(1) && fr == f0 - 3 + 1);
+        ok = our_handshake(kn, &peer, psk, 0x9303, &r);
+        wg_handshake_wipe(&r);
+        check("... the next rekey may take it (the lowest free)", ok && cur_of(kn) == 1);
+    }
+
     // 9. the session pool full (#85): 63 peers, all with sessions; a rekey
     // then goes in place (counted); a free entry makes it overlap again
     {

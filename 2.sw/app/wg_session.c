@@ -27,8 +27,10 @@ static wg_handshake_t hs_slot[WG_HS_SLOTS];
 static uint8_t        hs_owner[WG_HS_SLOTS];
 
 // the session pool (#85): the free entries (bit e: entry e), whose peer
-// each other entry is, and the peer each route leads to (0: not ours)
-static uint64_t pool;
+// each other entry is, and the peer each route leads to (0: not ours).
+// manual: the entries the CLI took for itself (wg_entry_claim), in no
+// peer's hands and not in the pool
+static uint64_t pool, manual;
 static uint8_t  owner[WG_ENTRIES];
 static uint8_t  route_peer[WG_ROUTES];
 
@@ -209,6 +211,24 @@ int wg_pool_free(void) {
     return f;
 }
 
+int wg_entry_claim(int e) {
+    if (e < 1 || e >= WG_ENTRIES) return 0;
+    uint64_t b = 1ull << e;
+    if (manual & b) return 0;
+    if (!(pool & b)) return -(int)owner[e];
+    pool &= ~b;
+    manual |= b;
+    return 1;
+}
+
+void wg_entry_release(int e) {
+    if (e < 1 || e >= WG_ENTRIES || !((manual >> e) & 1)) return;
+    manual &= ~(1ull << e);
+    entry_free(e, 0);  // its keys zero: nothing of ours to clear (rk is wiped)
+}
+
+int wg_entry_manual(int e) { return e >= 1 && e < WG_ENTRIES && ((manual >> e) & 1); }
+
 // peer n's routes to entry e, and the peer tag of the entries in tags with
 // them, all under one pause: 0, or -1 (none moved). The tag is what the
 // AllowedIPs check after decryption compares with the source route's
@@ -246,6 +266,7 @@ void wg_session_init(void) {
     memset(route_peer, 0, sizeof(route_peer));
     bare_wipe(rk, sizeof(rk));
     pool         = ~1ull;  // 1 .. 63
+    manual       = 0;
     have_key     = 0;
     load_mode    = WG_LOAD_AUTO;
     load_n       = 0;

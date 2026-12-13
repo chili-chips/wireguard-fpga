@@ -229,6 +229,15 @@ const wg_peer_t *wg_peer(int n);                 // NULL when not used
 const wg_stats_t *wg_stats(void);
 int  wg_pool_free(void);                         // free entries, of 63
 int  wg_hs_free(void);                           // free handshake slots, of WG_HS_SLOTS
+// An entry the CLI writes by hand (config cryptokeys): taken out of the
+// pool first, so no session gets it, and its keys never go back to the
+// pool. 1: taken from the pool now; 0: the CLI's already; -n: peer n's
+// session holds it (not taken; the CLI must not write it)
+int  wg_entry_claim(int e);
+// the CLI's entry e back to the pool, its keys zero (written so); no-op
+// for an entry that is not the CLI's
+void wg_entry_release(int e);
+int  wg_entry_manual(int e);                     // 1: e is the CLI's (claimed)
 // peer n's initiation in flight (its slot), or NULL
 const wg_handshake_t *wg_peer_hs(int n);
 
