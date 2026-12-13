@@ -56,10 +56,13 @@ OUTPUT_FORMAT( "elf32-littleriscv" )
 OUTPUT_ARCH( "riscv" )
 /*specify the output architecture is RISCV*/
 
-/* Stack reserved at the top of DMEM. Measured worst case 2592 bytes
-   (GCC -fstack-usage -fcallgraph-info with the MakefileSW flags, LTO):
-   main -> x25519_scalarmult -> M -> car25519 = 2576, plus 16 for libgcc
-   __muldi3. 4 KB leaves 1.5 KB margin. Re-measure when adding deep calls. */
+/* Stack reserved at the top of DMEM. Measured worst case 2736 bytes
+   (GCC -fstack-usage -fcallgraph-info=su with the MakefileSW flags, LTO;
+   the CLI commands are called through a pointer from main): main 80 ->
+   cmd "config cryptokeys" (config_cryptokeys 432 -> edit_fields 128 ->
+   ask 16) -> main_work 368 (it runs while a prompt waits) -> rx_init 640
+   -> an X25519 (mix_ss2 32 -> mix_dh2 48 -> dh 16 -> ladder 832 -> fe_mul
+   144). 4 KB leaves 1.3 KB margin. Re-measure when adding deep calls. */
 _STACK_SIZE = 0x1000;
 
 
