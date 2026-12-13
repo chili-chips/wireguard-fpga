@@ -48,6 +48,8 @@ module eth_mac
     input  logic       gtx_rst,
     gmii_if.MST        gmii,
     output logic [1:0] speed,
+    output logic       tx_clk_ok,  // the TX clock runs (tx_fifo's clock)
+    output logic       tx_drop,    // a frame to the port dropped (tx_fifo's clock)
     axis_if.s_axis     tx_fifo,
     axis_if.m_axis     rx_fifo
 );
@@ -63,10 +65,44 @@ module eth_mac
       .rst (tx_fifo.rst)
   );
 
+  // A port never holds the data plane. Its TX FIFO drops a frame that finds
+  // it full. A frame that starts while the TX clock is stopped (tx_clk_ok
+  // 0: no link) is dropped here, whole: the FIFO may not take it (its
+  // write side waits for the TX clock's reset to end), and what it takes
+  // would go out stale once a link comes up. Each drop pulses tx_drop
+  logic  tx_in_frame;  // a frame has started and not ended
+  logic  tx_drop_frame;  // the frame that has started is dropped
+  logic  tx_drop_now;  // this beat is dropped
+  assign tx_drop_now = tx_in_frame ? tx_drop_frame : ~tx_clk_ok;
+  logic  tx_beat;
+  assign tx_beat     = tx_fifo.tvalid & tx_fifo.tready;
+  logic  tx_fifo_overflow;  // a frame the TX FIFO dropped (full), a clock after its last beat
+  logic  tx_stop_drop;  // a frame dropped here, a clock after its last beat
+
+  // tx_drop: either pulse, a clock later. Both come a clock after their
+  // frame's last beat, and two frames never end in one clock, so they
+  // never come together
+  always_ff @(posedge tx_fifo.clk) begin
+    if (tx_fifo.rst) begin
+      tx_in_frame   <= 1'b0;
+      tx_drop_frame <= 1'b0;
+      tx_stop_drop  <= 1'b0;
+      tx_drop       <= 1'b0;
+    end
+    else begin
+      if (tx_beat) begin
+        tx_in_frame   <= ~tx_fifo.tlast;
+        tx_drop_frame <= tx_drop_now;
+      end
+      tx_stop_drop <= tx_beat & tx_fifo.tlast & tx_drop_now;
+      tx_drop      <= tx_stop_drop | tx_fifo_overflow;
+    end
+  end
+
   assign tx_mac.tdata   = tx_fifo.tdata;
   assign tx_mac.tkeep   = tx_fifo.tkeep;
-  assign tx_mac.tvalid  = tx_fifo.tvalid;
-  assign tx_fifo.tready = tx_mac.tready;
+  assign tx_mac.tvalid  = tx_fifo.tvalid & ~tx_drop_now;
+  assign tx_fifo.tready = tx_mac.tready | tx_drop_now;
   assign tx_mac.tlast   = tx_fifo.tlast;
   assign tx_mac.tuser   = tx_fifo.tuser.bad;
   assign tx_mac.tid     = '0;
@@ -97,7 +133,9 @@ module eth_mac
       .gmii_tx_en  (gmii.txen),
       .gmii_tx_er  (gmii.txer),
 
-      .speed (speed),
+      .speed            (speed),
+      .tx_fifo_overflow (tx_fifo_overflow),
+      .tx_clk_ok        (tx_clk_ok),
 
       .cfg_ifg       (CFG_IFG),
       .cfg_tx_enable (1'b1),

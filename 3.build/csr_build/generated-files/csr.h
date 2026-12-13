@@ -387,10 +387,15 @@ typedef union {
 #define CSR__ETHERNET__STATUS__SPEED_bp 0
 #define CSR__ETHERNET__STATUS__SPEED_bw 2
 #define CSR__ETHERNET__STATUS__SPEED_reset 0x0
+#define CSR__ETHERNET__STATUS__TX_CLK_bm 0x4
+#define CSR__ETHERNET__STATUS__TX_CLK_bp 2
+#define CSR__ETHERNET__STATUS__TX_CLK_bw 1
+#define CSR__ETHERNET__STATUS__TX_CLK_reset 0x0
 typedef union {
     struct __attribute__ ((__packed__)) {
         uint32_t speed :2;
-        uint32_t :30;
+        uint32_t tx_clk :1;
+        uint32_t :29;
     } f;
     uint32_t w;
 } csr__ethernet__status_t;
@@ -1007,6 +1012,23 @@ typedef struct __attribute__ ((__packed__)) {
     csr__dpe_drops__opts_t opts;
 } csr__dpe_drops_t;
 
+// reg - csr::eth_drops::tx
+#define CSR__ETH_DROPS__TX__COUNT_bm 0xffffffff
+#define CSR__ETH_DROPS__TX__COUNT_bp 0
+#define CSR__ETH_DROPS__TX__COUNT_bw 32
+#define CSR__ETH_DROPS__TX__COUNT_reset 0x0
+typedef union {
+    struct __attribute__ ((__packed__)) {
+        uint32_t count :32;
+    } f;
+    uint32_t w;
+} csr__eth_drops__tx_t;
+
+// regfile - csr::eth_drops
+typedef struct __attribute__ ((__packed__)) {
+    csr__eth_drops__tx_t tx;
+} csr__eth_drops_t;
+
 // reg - csr::routing_table::entry::ip
 #define CSR__ROUTING_TABLE__ENTRY__IP__IP_bm 0xffffffff
 #define CSR__ROUTING_TABLE__ENTRY__IP__IP_bp 0
@@ -1589,7 +1611,8 @@ typedef struct __attribute__ ((__packed__)) {
     uint8_t RESERVED_154_16f[0x1c];
     csr__eth_ip_t eth_ip[4];
     csr__dpe_drops_t dpe_drops;
-    uint8_t RESERVED_1a4_7ff[0x65c];
+    csr__eth_drops_t eth_drops[4];
+    uint8_t RESERVED_1b4_7ff[0x64c];
     csr__routing_table_t routing_table;
     csr__neighbor_table_t neighbor_table;
     uint8_t RESERVED_1400_1fff[0xc00];

@@ -155,6 +155,9 @@ module csr (
             logic csum;
             logic opts;
         } dpe_drops;
+        struct packed {
+            logic tx;
+        } [3:0] eth_drops;
         logic routing_table;
         logic neighbor_table;
         logic cryptokey_table;
@@ -236,6 +239,9 @@ module csr (
         decoded_reg_strb.dpe_drops.rx_nosession = cpuif_req_masked & (cpuif_addr == 14'h198) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.csum = cpuif_req_masked & (cpuif_addr == 14'h19c) & !cpuif_req_is_wr;
         decoded_reg_strb.dpe_drops.opts = cpuif_req_masked & (cpuif_addr == 14'h1a0) & !cpuif_req_is_wr;
+        for(int i0=0; i0<4; i0++) begin
+            decoded_reg_strb.eth_drops[i0].tx = cpuif_req_masked & (cpuif_addr == 14'h1a4 + (14)'(i0) * 14'h4) & !cpuif_req_is_wr;
+        end
         decoded_reg_strb.routing_table = cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_external |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
         is_valid_rw |= cpuif_req_masked & (cpuif_addr >= 14'h800) & (cpuif_addr <= 14'h800 + 14'h7ff);
@@ -560,6 +566,16 @@ module csr (
                 } count;
             } opts;
         } dpe_drops;
+        struct packed {
+            struct packed {
+                struct packed {
+                    logic [31:0] next;
+                    logic load_next;
+                    logic incrthreshold;
+                    logic overflow;
+                } count;
+            } tx;
+        } [3:0] eth_drops;
     } field_combo_t;
     field_combo_t field_combo;
 
@@ -785,6 +801,13 @@ module csr (
                 } count;
             } opts;
         } dpe_drops;
+        struct packed {
+            struct packed {
+                struct packed {
+                    logic [31:0] value;
+                } count;
+            } tx;
+        } [3:0] eth_drops;
     } field_storage_t;
     field_storage_t field_storage;
 
@@ -1842,6 +1865,35 @@ module csr (
             end
         end
     end
+    for(genvar i0=0; i0<4; i0++) begin
+        // Field: csr.eth_drops[].tx.count
+        always_comb begin
+            automatic logic [31:0] next_c;
+            automatic logic load_next_c;
+            next_c = field_storage.eth_drops[i0].tx.count.value;
+            load_next_c = '0;
+        
+            if(hwif_in.eth_drops[i0].tx.count.incr) begin // increment
+                field_combo.eth_drops[i0].tx.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
+                next_c = next_c + 32'h1;
+                load_next_c = '1;
+            end else begin
+                field_combo.eth_drops[i0].tx.count.overflow = '0;
+            end
+            field_combo.eth_drops[i0].tx.count.incrthreshold = (field_storage.eth_drops[i0].tx.count.value >= 32'hffffffff);
+            field_combo.eth_drops[i0].tx.count.next = next_c;
+            field_combo.eth_drops[i0].tx.count.load_next = load_next_c;
+        end
+        always_ff @(posedge clk or negedge arst_n) begin
+            if(~arst_n) begin
+                field_storage.eth_drops[i0].tx.count.value <= 32'h0;
+            end else begin
+                if(field_combo.eth_drops[i0].tx.count.load_next) begin
+                    field_storage.eth_drops[i0].tx.count.value <= field_combo.eth_drops[i0].tx.count.next;
+                end
+            end
+        end
+    end
     // External region: csr.routing_table
     assign hwif_out.routing_table.req = decoded_reg_strb.routing_table;
     assign hwif_out.routing_table.addr = decoded_addr[10:0];
@@ -1988,6 +2040,7 @@ module csr (
         for(int i0=0; i0<4; i0++) begin
             if(rd_mux_addr == 14'h4c + (14)'(i0) * 14'hc) begin
                 readback_data_var[1:0] = hwif_in.ethernet[i0].status.speed.next;
+                readback_data_var[2] = hwif_in.ethernet[i0].status.tx_clk.next;
             end
             if(rd_mux_addr == 14'h50 + (14)'(i0) * 14'hc) begin
                 readback_data_var[15:0] = field_storage.ethernet[i0].mac_47_32.mac.value;
@@ -2119,6 +2172,11 @@ module csr (
         end
         if(rd_mux_addr == 14'h1a0) begin
             readback_data_var[31:0] = field_storage.dpe_drops.opts.count.value;
+        end
+        for(int i0=0; i0<4; i0++) begin
+            if(rd_mux_addr == 14'h1a4 + (14)'(i0) * 14'h4) begin
+                readback_data_var[31:0] = field_storage.eth_drops[i0].tx.count.value;
+            end
         end
         if((rd_mux_addr >= 14'h800) && (rd_mux_addr <= 14'h800 + 14'h7ff)) begin
             readback_data_var = hwif_in.routing_table.rd_data;

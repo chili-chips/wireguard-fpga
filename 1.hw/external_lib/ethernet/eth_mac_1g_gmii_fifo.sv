@@ -9,9 +9,11 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001 (AXIS ports: SystemVerilog axis_if, by Chili.CHIPS)
-// Chili.CHIPS: the FIFOs are frame FIFOs that drop oversize and bad frames (the
-// only mode the design uses); removed: the parameters TX_ and RX_FIFO_RAM_PIPELINE,
-// _FRAME_FIFO, _DROP_OVERSIZE_FRAME, _DROP_BAD_FRAME and _DROP_WHEN_FULL
+// Chili.CHIPS: the FIFOs are frame FIFOs that drop oversize and bad frames, and
+// frames that find them full (the only mode the design uses); removed: the
+// parameters TX_ and RX_FIFO_RAM_PIPELINE, _FRAME_FIFO, _DROP_OVERSIZE_FRAME,
+// _DROP_BAD_FRAME and _DROP_WHEN_FULL, and the status outputs but
+// tx_fifo_overflow. Added: tx_clk_ok, the TX clock runs
 
 /*
  * 1G Ethernet MAC with GMII interface and TX and RX FIFOs
@@ -46,6 +48,11 @@ module eth_mac_1g_gmii_fifo #(
      * Status
      */
     output logic [1:0] speed,
+    // Chili.CHIPS: in the logic side's clock. tx_fifo_overflow: a pulse for
+    // each frame the TX FIFO dropped as it came in (full). tx_clk_ok: the
+    // MAC's TX clock runs
+    output logic       tx_fifo_overflow,
+    output logic       tx_clk_ok,
 
     /*
      * Configuration
@@ -174,13 +181,59 @@ module eth_mac_1g_gmii_fifo #(
       .cfg_rx_enable (cfg_rx_enable)
   );
 
-  // TX: the logic side waits for room (tready low when full)
+  // Chili.CHIPS: the TX clock runs. At 10 and 100 Mb/s the MAC sends on the
+  // PHY's MII TXC (gmii_phy_if: BUFGMUX_CTRL), and with no RX clock the
+  // speed detect reads 10 Mb/s. A PHY without link may stop TXC: then the
+  // MAC sends nothing, and so does a TX clock held in its reset. A bit of
+  // a counter in the TX clock crosses (as rx_prescale, the speed detect);
+  // no edge of it for 2**TX_QUIET_W logic clocks (12.8 us at 80 MHz; at 10
+  // Mb/s it changes every 1.6 us): the TX clock has stopped
+  localparam int TX_QUIET_W = 10;
+
+  logic [2:0] tx_prescale;
+
+  always_ff @(posedge tx_clk) begin
+    if (tx_rst) begin
+      tx_prescale <= '0;
+    end
+    else begin
+      tx_prescale <= tx_prescale + 3'd1;
+    end
+  end
+
+  (* ASYNC_REG = "TRUE", srl_style = "register" *)
+  logic [           2:0] tx_prescale_sync;
+  logic [TX_QUIET_W-1:0] tx_quiet;  // logic clocks since its last edge, held at all ones
+
+  always_ff @(posedge logic_clk) begin
+    if (logic_rst) begin
+      tx_prescale_sync <= '0;
+      tx_quiet         <= '1;
+    end
+    else begin
+      tx_prescale_sync <= {tx_prescale_sync[1:0], tx_prescale[2]};
+      if (tx_prescale_sync[1] ^ tx_prescale_sync[2]) begin
+        tx_quiet <= '0;
+      end
+      else if (~&tx_quiet) begin
+        tx_quiet <= tx_quiet + 1'b1;
+      end
+    end
+  end
+
+  assign tx_clk_ok = ~&tx_quiet;
+
+  // TX: a frame that finds the FIFO full is dropped (Chili.CHIPS; Alex's
+  // default waits for room). Waiting would hold the data plane: a port
+  // slower than its traffic, or one that does not send at all, would stop
+  // every other port and the drain a table write waits for
   axis_async_fifo_adapter #(
       .DEPTH          (TX_FIFO_DEPTH),
-      .DROP_WHEN_FULL (0)
+      .DROP_WHEN_FULL (1)
   ) tx_fifo (
-      .s_axis (tx_logic_axis),
-      .m_axis (tx_fifo_axis)
+      .s_axis            (tx_logic_axis),
+      .m_axis            (tx_fifo_axis),
+      .s_status_overflow (tx_fifo_overflow)
   );
 
   // RX: the MAC cannot wait, so a frame that finds the FIFO full is dropped
@@ -188,8 +241,9 @@ module eth_mac_1g_gmii_fifo #(
       .DEPTH          (RX_FIFO_DEPTH),
       .DROP_WHEN_FULL (1)
   ) rx_fifo (
-      .s_axis (rx_fifo_axis),
-      .m_axis (rx_logic_axis)
+      .s_axis            (rx_fifo_axis),
+      .m_axis            (rx_logic_axis),
+      .s_status_overflow (  /*LINT:OK*/)   // RX drops not counted
   );
 
 endmodule

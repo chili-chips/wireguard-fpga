@@ -69,6 +69,10 @@ No supported members.
 |0x0178|   eth_ip[2]   |  csr.eth_ip[0..3] |
 |0x017C|   eth_ip[3]   |  csr.eth_ip[0..3] |
 |0x0180|   dpe_drops   |   csr.dpe_drops   |
+|0x01A4|  eth_drops[0] |csr.eth_drops[0..3]|
+|0x01A8|  eth_drops[1] |csr.eth_drops[0..3]|
+|0x01AC|  eth_drops[2] |csr.eth_drops[0..3]|
+|0x01B0|  eth_drops[3] |csr.eth_drops[0..3]|
 |0x0800| routing_table | csr.routing_table |
 |0x1000| neighbor_table| csr.neighbor_table|
 |0x2000|cryptokey_table|csr.cryptokey_table|
@@ -554,10 +558,15 @@ No supported members.
 |Bits|Identifier|Access|Reset|                Name                |
 |----|----------|------|-----|------------------------------------|
 | 1:0|   speed  |   r  | 0x0 |csr.ethernet[0..3].status.speed[1:0]|
+|  2 |  tx_clk  |   r  | 0x0 |  csr.ethernet[0..3].status.tx_clk  |
 
 #### speed field
 
 <p>Indicates the established link speed on a particular Ethernet interface (0 - 10 Mbps, 1 - 100 Mbps, 2 - 1000 Mbps)</p>
+
+#### tx_clk field
+
+<p>1: the port's TX clock runs (at 1000 Mbps the FPGA's 125 MHz, at 10 and 100 Mbps the PHY's MII TXC). 0: it has stopped (no link: speed reads 0, and the PHY may stop TXC); the frames to the port are dropped (csr.eth_drops[0..3].tx), so it never holds the data plane</p>
 
 ### mac_47_32 register
 
@@ -619,10 +628,15 @@ No supported members.
 |Bits|Identifier|Access|Reset|                Name                |
 |----|----------|------|-----|------------------------------------|
 | 1:0|   speed  |   r  | 0x0 |csr.ethernet[0..3].status.speed[1:0]|
+|  2 |  tx_clk  |   r  | 0x0 |  csr.ethernet[0..3].status.tx_clk  |
 
 #### speed field
 
 <p>Indicates the established link speed on a particular Ethernet interface (0 - 10 Mbps, 1 - 100 Mbps, 2 - 1000 Mbps)</p>
+
+#### tx_clk field
+
+<p>1: the port's TX clock runs (at 1000 Mbps the FPGA's 125 MHz, at 10 and 100 Mbps the PHY's MII TXC). 0: it has stopped (no link: speed reads 0, and the PHY may stop TXC); the frames to the port are dropped (csr.eth_drops[0..3].tx), so it never holds the data plane</p>
 
 ### mac_47_32 register
 
@@ -684,10 +698,15 @@ No supported members.
 |Bits|Identifier|Access|Reset|                Name                |
 |----|----------|------|-----|------------------------------------|
 | 1:0|   speed  |   r  | 0x0 |csr.ethernet[0..3].status.speed[1:0]|
+|  2 |  tx_clk  |   r  | 0x0 |  csr.ethernet[0..3].status.tx_clk  |
 
 #### speed field
 
 <p>Indicates the established link speed on a particular Ethernet interface (0 - 10 Mbps, 1 - 100 Mbps, 2 - 1000 Mbps)</p>
+
+#### tx_clk field
+
+<p>1: the port's TX clock runs (at 1000 Mbps the FPGA's 125 MHz, at 10 and 100 Mbps the PHY's MII TXC). 0: it has stopped (no link: speed reads 0, and the PHY may stop TXC); the frames to the port are dropped (csr.eth_drops[0..3].tx), so it never holds the data plane</p>
 
 ### mac_47_32 register
 
@@ -749,10 +768,15 @@ No supported members.
 |Bits|Identifier|Access|Reset|                Name                |
 |----|----------|------|-----|------------------------------------|
 | 1:0|   speed  |   r  | 0x0 |csr.ethernet[0..3].status.speed[1:0]|
+|  2 |  tx_clk  |   r  | 0x0 |  csr.ethernet[0..3].status.tx_clk  |
 
 #### speed field
 
 <p>Indicates the established link speed on a particular Ethernet interface (0 - 10 Mbps, 1 - 100 Mbps, 2 - 1000 Mbps)</p>
+
+#### tx_clk field
+
+<p>1: the port's TX clock runs (at 1000 Mbps the FPGA's 125 MHz, at 10 and 100 Mbps the PHY's MII TXC). 0: it has stopped (no link: speed reads 0, and the PHY may stop TXC); the frames to the port are dropped (csr.eth_drops[0..3].tx), so it never holds the data plane</p>
 
 ### mac_47_32 register
 
@@ -862,7 +886,7 @@ No supported members.
 
 #### idle field
 
-<p>1: the multiplexer has stopped (pause) and the switch holds no packet that still reads the tables, so the routing and cryptokey tables and wg_ip/wg_port can be written. Packets past the switch (demultiplexer, Ethernet TX) may still be on their way: they no longer read the tables. An Ethernet port that does not send can hold the switch, and so this bit, at 0</p>
+<p>1: the multiplexer has stopped (pause) and the switch holds no packet that still reads the tables, so the routing and cryptokey tables and wg_ip/wg_port can be written. Packets past the switch (demultiplexer, Ethernet TX) may still be on their way: they no longer read the tables. An Ethernet port never holds the switch, and so this bit, at 0: it drops what it cannot send (csr.eth_drops)</p>
 
 #### pause field
 
@@ -1557,6 +1581,114 @@ No supported members.
 |Bits|Identifier|Access|Reset|          Name          |
 |----|----------|------|-----|------------------------|
 |31:0|   count  |   r  | 0x0 |csr.dpe_drops.opts.count|
+
+## eth_drops register file
+
+- Absolute Address: 0x200001A4
+- Base Offset: 0x1A4
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Frames each Ethernet port dropped (eth_mac): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+
+|Offset|Identifier|         Name         |
+|------|----------|----------------------|
+|  0x0 |    tx    |csr.eth_drops[0..3].tx|
+
+### tx register
+
+- Absolute Address: 0x200001A4
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+## eth_drops register file
+
+- Absolute Address: 0x200001A8
+- Base Offset: 0x1A4
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Frames each Ethernet port dropped (eth_mac): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+
+|Offset|Identifier|         Name         |
+|------|----------|----------------------|
+|  0x0 |    tx    |csr.eth_drops[0..3].tx|
+
+### tx register
+
+- Absolute Address: 0x200001A8
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+## eth_drops register file
+
+- Absolute Address: 0x200001AC
+- Base Offset: 0x1A4
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Frames each Ethernet port dropped (eth_mac): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+
+|Offset|Identifier|         Name         |
+|------|----------|----------------------|
+|  0x0 |    tx    |csr.eth_drops[0..3].tx|
+
+### tx register
+
+- Absolute Address: 0x200001AC
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+## eth_drops register file
+
+- Absolute Address: 0x200001B0
+- Base Offset: 0x1A4
+- Size: 0x4
+- Array Dimensions: [4]
+- Array Stride: 0x4
+- Total Size: 0x10
+
+<p>Frames each Ethernet port dropped (eth_mac): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)</p>
+
+|Offset|Identifier|         Name         |
+|------|----------|----------------------|
+|  0x0 |    tx    |csr.eth_drops[0..3].tx|
+
+### tx register
+
+- Absolute Address: 0x200001B0
+- Base Offset: 0x0
+- Size: 0x4
+
+<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+
+|Bits|Identifier|Access|Reset|            Name            |
+|----|----------|------|-----|----------------------------|
+|31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
 
 ## routing_table register file
 

@@ -71,6 +71,13 @@ module gmii_phy_if (
   // the TX clock: the MII clock from the PHY at 10/100, else the GMII clock
   // (Chili.CHIPS: BUFGMUX_CTRL, not BUFGMUX, which can glitch when its select
   // comes from another clock, as mii_select does)
+  // Chili.CHIPS: BUFGMUX_CTRL switches without a glitch: it lets go of the
+  // old clock only on that clock's falling edge (UG472). So once it is on a
+  // stopped MII TXC (no link: the speed detect reads 10 Mb/s), it cannot
+  // switch back to clk until TXC runs again, also when the RX clock says
+  // 1000 Mb/s. The port then sends nothing; eth_mac_1g_gmii_fifo sees its
+  // TX clock stopped (tx_clk_ok) and eth_mac drops the frames to it, so
+  // the other ports go on
   BUFGMUX_CTRL gmii_bufgmux_inst (
       .I0 (clk),
       .I1 (phy_mii_tx_clk),

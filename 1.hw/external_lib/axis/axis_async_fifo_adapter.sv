@@ -29,8 +29,11 @@ module axis_async_fifo_adapter #(
     // reset are the interfaces' (axis_if). One side is a byte a beat, the
     // other 2**n bytes (see axis_adapter, axis_async_fifo); tuser is 1 bit,
     // the bad-frame flag
-    axis_if.s_axis s_axis,  // AXI input
-    axis_if.m_axis m_axis   // AXI output
+    axis_if.s_axis s_axis,            // AXI input
+    axis_if.m_axis m_axis,            // AXI output
+    // Status (s_axis's clock): a pulse for each frame dropped as it came in
+    // (axis_async_fifo)
+    output logic   s_status_overflow
 );
 
   // Chili.CHIPS: the widths are the interfaces'
@@ -94,8 +97,9 @@ module axis_async_fifo_adapter #(
         .DEPTH          (DEPTH),
         .DROP_WHEN_FULL (DROP_WHEN_FULL)
     ) fifo_inst (
-        .s_axis (pre_fifo_axis),
-        .m_axis (post_fifo_axis)
+        .s_axis            (pre_fifo_axis),
+        .m_axis            (post_fifo_axis),
+        .s_status_overflow (s_status_overflow)
     );
 
     if (!EXPAND_BUS) begin : g_downsize_post

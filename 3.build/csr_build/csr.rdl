@@ -438,6 +438,13 @@ addrmap csr {
             sw = r;
             hw = w;
          } speed[1:0] = 0;
+
+         field {
+            name = "csr.ethernet[0..3].status.tx_clk";
+            desc = "1: the port's TX clock runs (at 1000 Mbps the FPGA's 125 MHz, at 10 and 100 Mbps the PHY's MII TXC). 0: it has stopped (no link: speed reads 0, and the PHY may stop TXC); the frames to the port are dropped (csr.eth_drops[0..3].tx), so it never holds the data plane";
+            sw = r;
+            hw = w;
+         } tx_clk[2:2] = 0;
       } status;
 
       reg {
@@ -527,7 +534,7 @@ addrmap csr {
 
          field {
             name = "csr.dpe.fcr.idle";
-            desc = "1: the multiplexer has stopped (pause) and the switch holds no packet that still reads the tables, so the routing and cryptokey tables and wg_ip/wg_port can be written. Packets past the switch (demultiplexer, Ethernet TX) may still be on their way: they no longer read the tables. An Ethernet port that does not send can hold the switch, and so this bit, at 0";
+            desc = "1: the multiplexer has stopped (pause) and the switch holds no packet that still reads the tables, so the routing and cryptokey tables and wg_ip/wg_port can be written. Packets past the switch (demultiplexer, Ethernet TX) may still be on their way: they no longer read the tables. An Ethernet port never holds the switch, and so this bit, at 0: it drops what it cannot send (csr.eth_drops)";
             sw = r;
             hw = w;
          } idle[0:0] = 0;
@@ -1051,7 +1058,24 @@ addrmap csr {
       } opts;
    } dpe_drops @ 0x0180;
 
-   // 0x01A4 to 0x07FF: free
+   regfile eth_drops {
+      name = "csr.eth_drops[0..3]";
+      desc = "Frames each Ethernet port dropped (eth_mac): free-running counters from 0 at reset, wrapping at 2^32 (the firmware takes differences)";
+
+      reg {
+         name = "csr.eth_drops[0..3].tx";
+         desc = "Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane";
+
+         field {
+            name = "csr.eth_drops[0..3].tx.count";
+            sw = r;
+            hw = na;
+            counter;
+         } count[31:0] = 0;
+      } tx;
+   } eth_drops[4] @ 0x01A4;
+
+   // 0x01B4 to 0x07FF: free
 
    external regfile routing_table {
       name = "csr.routing_table";

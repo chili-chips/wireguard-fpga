@@ -74,6 +74,7 @@ JanusHDL 0.21.0, run 2026-11-23 without `+define+SYNTHESIS`. "—": not tried. T
 | `uart_bus` (UART bus writes and reads: `uart`, `soc_fabric`) | PASS (2 s) | PASS (1 s) | — | PASS (3 s) |
 | `trng` (#2) | PASS (51 s; `+trng_rings=1` 2,103 s) | PASS (7 s) | PASS (28 s) | PASS (7 s) |
 | `pcap_reader_writer` | PASS (10 s) | PASS (<1 s) | PASS (5 s) | PASS (2 s) |
+| `eth_tx_stall` (a port without link holds nothing: `dpe_demux` and four `eth_mac`, port 1 without clocks; [1.hw](../../1.hw/README.md#ethernet-port-without-link)) | PASS (53 s, 2026-12-12) | — | — | — |
 | `gmii2gmii_test` | runs (25 s) | no: compiles all of `top.filelist`: `\|->` in the `external_lib` FIFOs' assertions ([iverilog#120](https://github.com/steveicarus/iverilog/issues/120)) | runs (6 s) | runs (1 s) |
 | `chacha20poly1305_encrypt` (self-checking since 2026-12-11: 2 packets out, ciphertext = RFC 8439 ChaCha20, beats and `tkeep`, the C core's known non-RFC tag as a pin) | PASS (14 s, 2026-12-11) | PASS (9 s, 2026-12-11) | runs (61 s) | FAIL with 0.35.0 (2026-12-11): the core has no reset, its registers stay X (4-state), no packet comes out; before, nothing was checked |
 

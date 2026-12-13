@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
+#
+# SPDX-License-Identifier: BSD-3-Clause
+
+# dpe_demux and the four Ethernet MACs (eth_mac) it feeds; no CPU, no CSR
+${HW_SRC}/ip.infra/axis_if.sv
+${HW_SRC}/ip.dpe/dpe_pkg.sv
+${HW_SRC}/ip.dpe/net_pkg.sv
+${HW_SRC}/ip.eth/gmii_if.sv
+${HW_SRC}/external_lib/axis/axis_register.sv
+${HW_SRC}/external_lib/axis/axis_async_fifo_adapter.sv
+${HW_SRC}/external_lib/axis/axis_adapter.sv
+${HW_SRC}/external_lib/axis/axis_async_fifo.sv
+${HW_SRC}/external_lib/ethernet/eth_mac_1g_gmii_fifo.sv
+${HW_SRC}/external_lib/ethernet/eth_mac_1g_gmii.sv
+${HW_SRC}/external_lib/ethernet/eth_mac_1g.sv
+${HW_SRC}/external_lib/ethernet/gmii_phy_if.sv
+${HW_SRC}/external_lib/ethernet/axis_gmii_rx.sv
+${HW_SRC}/external_lib/ethernet/axis_gmii_tx.sv
+${HW_SRC}/external_lib/ethernet/ssio_sdr_out.sv
+${HW_SRC}/external_lib/ethernet/ssio_sdr_in.sv
+${HW_SRC}/external_lib/ethernet/lfsr.sv
+${HW_SRC}/ip.dpe/dpe_if_skid_buffer.sv
+${HW_SRC}/ip.dpe/dpe_demux.sv
+${HW_SRC}/ip.eth/eth_mac.sv
+
+# -----------------------------------------------------------------------------
+# Project:     WireGuard-FPGA
+# Description: NLnet-funded open-source implementation
+# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
+# -----------------------------------------------------------------------------

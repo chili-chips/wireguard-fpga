@@ -160,7 +160,12 @@ package csr_pkg;
     } csr__ethernet__status__speed__in_t;
 
     typedef struct packed {
+        logic next;
+    } csr__ethernet__status__tx_clk__in_t;
+
+    typedef struct packed {
         csr__ethernet__status__speed__in_t speed;
+        csr__ethernet__status__tx_clk__in_t tx_clk;
     } csr__ethernet__status__in_t;
 
     typedef struct packed {
@@ -458,6 +463,18 @@ package csr_pkg;
     } csr__dpe_drops__in_t;
 
     typedef struct packed {
+        logic incr;
+    } csr__eth_drops__tx__count__in_t;
+
+    typedef struct packed {
+        csr__eth_drops__tx__count__in_t count;
+    } csr__eth_drops__tx__in_t;
+
+    typedef struct packed {
+        csr__eth_drops__tx__in_t tx;
+    } csr__eth_drops__in_t;
+
+    typedef struct packed {
         logic rd_ack;
         logic [31:0] rd_data;
         logic wr_ack;
@@ -488,6 +505,7 @@ package csr_pkg;
         csr__rtc__in_t rtc;
         csr__flash__in_t flash;
         csr__dpe_drops__in_t dpe_drops;
+        csr__eth_drops__in_t [3:0] eth_drops;
         csr__routing_table__external__in_t routing_table;
         csr__neighbor_table__external__in_t neighbor_table;
         csr__cryptokey_table__external__in_t cryptokey_table;

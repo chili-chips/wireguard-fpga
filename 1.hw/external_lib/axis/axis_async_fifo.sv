@@ -15,7 +15,8 @@
 // Removed: the plain (non-frame) FIFO mode, the parameters KEEP_ENABLE,
 // KEEP_AS_COUNT, LAST_ENABLE, USER_ENABLE, RAM_PIPELINE, FRAME_FIFO,
 // USER_BAD_FRAME_VALUE, USER_BAD_FRAME_MASK, DROP_OVERSIZE_FRAME and
-// DROP_BAD_FRAME, and the send-oversize-frame logic. The configuration checks
+// DROP_BAD_FRAME, the send-oversize-frame logic, and the status outputs but
+// s_status_overflow (the Ethernet TX drop count). The configuration checks
 // are elaboration-time ($fatal in generate blocks), not initial blocks
 
 /*
@@ -34,8 +35,11 @@ module axis_async_fifo #(
     // frame's last beat partial; SIM_ONLY asserts it); tuser is 1 bit, set on
     // a frame's last beat to drop the frame, and set on the last beat out of
     // a frame the write side's reset cut short
-    axis_if.s_axis s_axis,  // AXI input
-    axis_if.m_axis m_axis   // AXI output
+    axis_if.s_axis s_axis,            // AXI input
+    axis_if.m_axis m_axis,            // AXI output
+    // Status (s_axis's clock): a pulse for each frame dropped as it came in:
+    // full (DROP_WHEN_FULL), oversize, or cut short by a reset
+    output logic   s_status_overflow
 );
 
   // Chili.CHIPS: the body below keeps its original port names, bound here to
@@ -219,6 +223,9 @@ module axis_async_fifo #(
   logic m_drop_frame_reg;
   logic m_terminate_frame_reg;
 
+  logic  s_status_overflow_reg;
+  assign s_status_overflow = s_status_overflow_reg;
+
   // ready by the FIFO's fill, before the reset: an oversize frame and, with
   // DROP_WHEN_FULL, a frame that finds the FIFO full are taken in and dropped
   logic  s_axis_ready_fifo;
@@ -288,6 +295,9 @@ module axis_async_fifo #(
 
   // Write logic
   always_ff @(posedge s_clk) begin
+    // status
+    s_status_overflow_reg <= 1'b0;
+
     if (wr_ptr_update_valid_reg) begin
       // have updated pointer to sync
       if (wr_ptr_update_reg == wr_ptr_update_ack_sync2_reg) begin
@@ -321,9 +331,10 @@ module axis_async_fifo #(
         drop_frame_reg <= 1'b1;
         if (s_axis_tlast) begin
           // end of frame, reset write pointer
-          wr_ptr_reg      <= wr_ptr_commit_reg;
-          wr_ptr_gray_reg <= bin2gray(wr_ptr_commit_reg);
-          drop_frame_reg  <= 1'b0;
+          wr_ptr_reg            <= wr_ptr_commit_reg;
+          wr_ptr_gray_reg       <= bin2gray(wr_ptr_commit_reg);
+          drop_frame_reg        <= 1'b0;
+          s_status_overflow_reg <= 1'b1;
         end
       end
       else begin
@@ -380,6 +391,8 @@ module axis_async_fifo #(
       s_frame_reg             <= 1'b0;
 
       drop_frame_reg          <= 1'b0;
+
+      s_status_overflow_reg   <= 1'b0;
     end
   end
 

@@ -158,6 +158,8 @@ module tb
       .gmii_tx_er(gmii_tx_er),
 
       .speed(),
+      .tx_fifo_overflow(),
+      .tx_clk_ok(),
 
       .cfg_ifg(8'd12),
       .cfg_tx_enable(1'b1),

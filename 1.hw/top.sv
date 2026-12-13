@@ -463,42 +463,50 @@ module top
   assign e4_txer           = gmii_4.txer;
 
   eth_mac u_eth_1 (
-      .gtx_clk (eth_gtx_clk),
-      .gtx_rst (eth_gtx_rst),
-      .gmii    (gmii_1),
-      .speed   (to_csr.ethernet[0].status.speed.next),
-      .rx_fifo (from_port[1]),
-      .tx_fifo (to_port[1])
+      .gtx_clk   (eth_gtx_clk),
+      .gtx_rst   (eth_gtx_rst),
+      .gmii      (gmii_1),
+      .speed     (to_csr.ethernet[0].status.speed.next),
+      .tx_clk_ok (to_csr.ethernet[0].status.tx_clk.next),
+      .tx_drop   (to_csr.eth_drops[0].tx.count.incr),
+      .rx_fifo   (from_port[1]),
+      .tx_fifo   (to_port[1])
   );
 
   //--------------------------------------------------------------------------
   eth_mac u_eth_2 (
-      .gtx_clk (eth_gtx_clk),
-      .gtx_rst (eth_gtx_rst),
-      .gmii    (gmii_2),
-      .speed   (to_csr.ethernet[1].status.speed.next),
-      .rx_fifo (from_port[2]),
-      .tx_fifo (to_port[2])
+      .gtx_clk   (eth_gtx_clk),
+      .gtx_rst   (eth_gtx_rst),
+      .gmii      (gmii_2),
+      .speed     (to_csr.ethernet[1].status.speed.next),
+      .tx_clk_ok (to_csr.ethernet[1].status.tx_clk.next),
+      .tx_drop   (to_csr.eth_drops[1].tx.count.incr),
+      .rx_fifo   (from_port[2]),
+      .tx_fifo   (to_port[2])
   );
 
   //--------------------------------------------------------------------------
   eth_mac u_eth_3 (
-      .gtx_clk (eth_gtx_clk),
-      .gtx_rst (eth_gtx_rst),
-      .gmii    (gmii_3),
-      .speed   (to_csr.ethernet[2].status.speed.next),
-      .rx_fifo (from_port[3]),
-      .tx_fifo (to_port[3])
+      .gtx_clk   (eth_gtx_clk),
+      .gtx_rst   (eth_gtx_rst),
+      .gmii      (gmii_3),
+      .speed     (to_csr.ethernet[2].status.speed.next),
+      .tx_clk_ok (to_csr.ethernet[2].status.tx_clk.next),
+      .tx_drop   (to_csr.eth_drops[2].tx.count.incr),
+      .rx_fifo   (from_port[3]),
+      .tx_fifo   (to_port[3])
   );
 
   //--------------------------------------------------------------------------
   eth_mac u_eth_4 (
-      .gtx_clk (eth_gtx_clk),
-      .gtx_rst (eth_gtx_rst),
-      .gmii    (gmii_4),
-      .speed   (to_csr.ethernet[3].status.speed.next),
-      .rx_fifo (from_port[4]),
-      .tx_fifo (to_port[4])
+      .gtx_clk   (eth_gtx_clk),
+      .gtx_rst   (eth_gtx_rst),
+      .gmii      (gmii_4),
+      .speed     (to_csr.ethernet[3].status.speed.next),
+      .tx_clk_ok (to_csr.ethernet[3].status.tx_clk.next),
+      .tx_drop   (to_csr.eth_drops[3].tx.count.incr),
+      .rx_fifo   (from_port[4]),
+      .tx_fifo   (to_port[4])
   );
 
   //--------------------------------------------------------------------------

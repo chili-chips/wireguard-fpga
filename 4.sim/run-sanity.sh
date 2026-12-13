@@ -20,6 +20,9 @@
 #                                (tb.sv UART_SOP_TEST, set with -G)
 #   uart_bus                     a UART bus write lands once, also while the
 #                                CPU holds the bus, or answers its timeout
+# And the review before v2.0.0:
+#   eth_tx_stall                 a port without link must hold no other port
+#                                nor the drain: it drops and counts
 # And #4's: the configuration in the flash (2.sw/tests/config), and no key in
 # the firmware image (3.build/check-image-secrets.sh).
 #
@@ -90,6 +93,7 @@ bench flash-spi     flash_spi
 # the co-simulation's faster SCK (FLASH_HALF_CLKS 2): MISO still read right
 bench flash-spi-h2  flash_spi HALF_CLKS=2 OUT=output-h2
 bench uart-bus      uart_bus
+bench eth-tx-stall  eth_tx_stall
 
 cosim cosim-rtl-sop "UART_SOP_TEST: CSR read PASS" CPU=rtl \
   USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"

@@ -258,6 +258,15 @@ Why this way:
 - **No hash.** Neighbors on one subnet differ in their last bits, so `a[4:0]` spreads them.
 - **Two ways ([#94](https://github.com/chili-chips/wireguard-fpga/issues/94)).** Direct-mapped on `a[5:0]`, two neighbors whose addresses shared those bits (`.5` and `.69`) took turns in one entry, each turn a dropped packet, an ARP and a data-plane pause. Now they share a set, one in each way, and both hit. The firmware picks the way to replace: the one that holds the address, else free, stale, pending, then of two in use the one that is no route's gateway, the older ([2.sw](../2.sw/README.md#the-neighbor-table)). Only a third next hop in a set of two in use takes turns, as before: the firmware asks at most once a second per next hop and keeps the ways in use against unasked ARPs. Same 64 entries and LUTRAM: Yosys maps the two 32-entry ways to 40 `RAM32M` (160 LUTs, as the 80 `RAM64X1D` of one 64-entry table), the second tag compare and the MAC select add no LUT to speak of (6871 LUTs of logic in `lkup_egress`, 6869 before), and no clock (217/316/207 per 1420-byte frame).
 
+### Ethernet Port Without Link
+
+The DPE's output demux sends a frame on only when every port it goes to takes it (a broadcast goes to all four), and the pause/drain handshake waits for the whole DPE. So one port that takes nothing would hold every port and every table write. Each port therefore drops what it cannot send, and counts it:
+
+- **TX FIFO full:** the TX frame FIFO (`eth_mac_1g_gmii_fifo`, Alex Forencich's `axis_async_fifo`) drops a frame that finds it full (`DROP_WHEN_FULL`), instead of holding its input. This covers a slow or stalled link.
+- **No TX clock:** with no link the PHY may stop its MII TX clock (`eN_txc`), and `BUFGMUX_CTRL` cannot switch away from a stopped clock (it releases the old one only on that clock's edge, UG472). The FIFO's write side then sits in reset. A detector in the logic clock (`tx_clk_ok`: a 3-bit count in the TX clock, synchronized, no edge for 1024 clocks = 12.8 µs) tells `eth_mac` to drop whole frames before the FIFO, until the clock runs again.
+- **Counted:** `csr.eth_drops[k].tx` (free-running) counts both; `csr.ethernet[k].status.tx_clk` shows the detector. The firmware's `show ports` and `show drops` print them.
+- **Bench:** `4.sim/rtl/eth_tx_stall`: the demux and four `eth_mac`, port 1 with no clocks. 300 broadcast frames: ports 2 to 4 send all, port 1 drops all, nothing is held; then port 1's clocks start and it sends; then 300 frames back to back to port 1 at 10 Mb/s: the FIFO full drops some, holds nothing. Before the fix the demux stopped after 129 frames.
+
 ### Random Numbers: Ring Oscillators
 
 WireGuard needs secret random numbers: ephemeral keys, receiver indices, the cookie secret. They come from [`ip.infra/trng`](ip.infra/trng/README.md) ([#2](https://github.com/chili-chips/wireguard-fpga/issues/2)), a true random number generator built from fabric logic, with no special primitive.
