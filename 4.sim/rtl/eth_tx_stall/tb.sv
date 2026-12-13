@@ -52,6 +52,21 @@
 //      once, ports 2 to 4 send those, port 1 drops all 11, the demux is
 //      empty. A link at 1000 Mb/s again: port 1 sends two frames, whole and
 //      with a good FCS, and nothing of the cut one.
+//   8. 20 frames to port 1 at 10 Mb/s, queued in its TX FIFO, then a link
+//      at 1000 Mb/s: the TX reset across the switch wipes them and cuts the
+//      one on the pins. Each is whole on the pins or counted dropped, once.
+//   9. A re-link at 10 Mb/s in a long frame to port 1 that comes in slowly:
+//      the switch's reset comes and goes in the frame. Nothing of it goes
+//      out, it is counted once, and two frames after it go out whole.
+//      9b: the same up to 1000 Mb/s, the frame held still from the reset
+//      on to after it (no beat in the reset: only the frame in progress
+//      marks it dropped).
+//   10. Broadcast frames, one each 2 us, across four speed changes of port
+//      1: the demux takes each at once, ports 2 to 4 send all; each frame
+//      to port 1 is whole on the pins or counted dropped, once.
+//   Throughout, each frame on port 1's pins is checked: whole (FCS and the
+//   data send() made: no part lost, no two frames merged) or cut short by a
+//   TX reset (counted as dropped: phases 8 and 10).
 //==========================================================================
 
 module tb
@@ -66,6 +81,9 @@ module tb
   localparam int BEATS = 4;  // a 64-byte frame
   localparam int LONG_BEATS = 60;  // phase 7's long frame (960 bytes)
   localparam int STALL_CLKS = 2000;  // a beat that waits this long: the demux is stuck
+  localparam int N_QUEUE = 20;  // phase 8's frames to port 1, queued at 10 Mb/s
+  localparam int N_SWITCH = 56;  // phase 9's broadcast frames, across three switches
+  localparam int SLOW_GAP = 100;  // phase 9's long frame: a beat every 101 clocks (75 us)
 
   // rst resets the MACs' async and sync logic, as the system reset does
   // verilator lint_off SYNCASYNCNET
@@ -133,9 +151,9 @@ module tb
   gmii_if gmii[4] ();
   logic [1:0] speed[4];
   logic [3:0] tx_clk_ok;
-  logic [3:0] tx_drop;
+  logic [1:0] tx_drop[4];  // frames dropped this clock, up to 2
   int frames_out[4];  // frames each port sent on its GMII pins
-  int drops[4];  // its tx_drop pulses
+  int drops[4];  // the frames its tx_drop counted
 
   for (genvar k = 0; k < 4; k++) begin : g_eth
     if (k == 0) begin : g_port1
@@ -169,7 +187,7 @@ module tb
     end
     initial drops[k] = 0;
     always @(posedge clk) begin
-      if (!rst && tx_drop[k]) drops[k] <= drops[k] + 1;
+      if (!rst) drops[k] <= drops[k] + int'(tx_drop[k]);
     end
   end
 
@@ -202,9 +220,36 @@ module tb
     return crc == 32'hDEBB_20E3;
   endfunction
 
+  // the frame's data as send() makes it: whole beats of 16 bytes, beat b
+  // with its count of beats in byte 13, b in byte 14 and the frame's n in
+  // byte 15. A frame cut short, a tail or two frames merged fail it
+  function automatic bit data_ok(input bit [3:0] nib[$]);
+    bit [7:0] by[$];
+    int i = 0, beats;
+    if (nib.size() % 2 != 0) return 1'b0;
+    while (i + 1 < nib.size() && {nib[i+1], nib[i]} != 8'hD5) i += 2;  // the SFD
+    for (int j = i + 2; j + 1 < nib.size(); j += 2) by.push_back({nib[j+1], nib[j]});
+    if (by.size() < 20 || (by.size() - 4) % 16 != 0) return 1'b0;  // FCS off
+    beats = (by.size() - 4) / 16;
+    for (int b = 0; b < beats; b++) begin
+      if (by[16*b] != 8'h0E || by[16*b+13] != 8'(beats) || by[16*b+14] != 8'(b) ||
+          by[16*b+15] != by[15])
+        return 1'b0;
+    end
+    return 1'b1;
+  endfunction
+
+  // every frame of port 1 after the reset: whole (FCS good, its data whole)
+  // or broken: cut short by a TX reset (it ends in that reset), or worse
+  // (p1_broken_bad: a frame partial, merged or bad with no reset to cut it)
+  int p1_whole, p1_broken, p1_broken_bad;
+
   initial begin
     p1_fcs_good = 0;
     p1_fcs_bad  = 0;
+    p1_whole    = 0;
+    p1_broken   = 0;
+    p1_broken_bad = 0;
     forever begin
       @(negedge p1_tx_clk);
       if (gmii[0].txen) begin
@@ -215,6 +260,20 @@ module tb
         if (p1_fcs) begin
           if (fcs_ok(p1_nib)) p1_fcs_good++;
           else p1_fcs_bad++;
+        end
+        if (!rst) begin
+          if (fcs_ok(p1_nib) && data_ok(p1_nib)) p1_whole++;
+          else begin
+            p1_broken++;
+            if (p1_tx_rst) begin
+              $display("%t port 1: a frame cut by a TX reset, %0d nibbles", $time, p1_nib.size());
+            end
+            else begin
+              p1_broken_bad++;
+              $display("%t FAIL: port 1: a broken frame out of reset, %0d nibbles (FCS %0d, data %0d)",
+                       $time, p1_nib.size(), fcs_ok(p1_nib), data_ok(p1_nib));
+            end
+          end
         end
         p1_nib.delete();
       end
@@ -293,24 +352,49 @@ module tb
 
   int max_wait;  // the longest a beat waited for tready, from where it is cleared
 
+  // port 1's last switch reset (gmii_phy_if tx_sw_rst): when it rose and fell
+  time p1_sw_rise, p1_sw_fall;
+  initial begin
+    p1_sw_rise = 0;
+    p1_sw_fall = 0;
+    forever begin
+      @(p1_sw_rst);
+      if (p1_sw_rst) p1_sw_rise = $time;
+      else p1_sw_fall = $time;
+    end
+  end
+
   task automatic check(input string what, input bit ok);
     $display("%t %s: %s", $time, ok ? "ok  " : "FAIL", what);
     if (!ok) fails++;
   endtask
 
   // one frame of beats beats to dst, gap clocks without tvalid after each
-  // but the last; 0 when a beat waited STALL_CLKS
+  // but the last; 0 when a beat waited STALL_CLKS. The first beat is driven
+  // on a falling edge: a caller that comes from a delay may stand on a
+  // rising edge, whose @(posedge clk) may then fire at once, and the next
+  // beat would replace the first before the demux sees it
+  // With pause_at, the frame stops before that beat (tvalid low) until
+  // p1_hold is clear
+  bit p1_hold = 1'b0;
+
   task automatic send(input dpe_addr_t dst, input byte_t n, output bit ok,
-                      input int beats = BEATS, input int gap = 0);
+                      input int beats = BEATS, input int gap = 0, input int pause_at = 0);
     ok = 1'b1;
+    @(negedge clk);
     for (int b = 0; b < beats; b++) begin
       int w = 0;
+      if (b != 0 && b == pause_at) begin
+        from_dpe.tvalid <= 1'b0;
+        wait (!p1_hold);
+        @(negedge clk);
+      end
       if (b != 0 && gap != 0) begin
         from_dpe.tvalid <= 1'b0;
         repeat (gap) @(posedge clk);
       end
       from_dpe.tvalid    <= 1'b1;
-      from_dpe.tdata     <= {n, 8'(b), 112'h0102_0304_0506_0708_090A_0B0C_0D0E};
+      from_dpe.tdata     <= {n, 8'(b), 8'(beats), 104'h02_0304_0506_0708_090A_0B0C_0D0E};
       from_dpe.tkeep     <= '1;
       from_dpe.tlast     <= b == beats - 1;
       from_dpe.tuser     <= '0;
@@ -341,7 +425,8 @@ module tb
 
   initial begin
     bit ok, mid_frame;
-    int sent, d0, out0, good0;
+    int sent, d0, out0, good0, whole0, broken0;
+    time t_first, t_last;  // phase 9: the long frame's first and last beat
     int base[4];  // frames out before phase 1: a random start may leave a stray txen edge
     // a rising edge of the resets before any clock edge: the PHY interface's
     // reset synchronizers assert on it (asynchronously), whatever their
@@ -593,6 +678,156 @@ module tb
           frames_out[0] - out0 == 2 && p1_fcs_good - good0 == 2 && p1_fcs_bad == 0 &&
           drops[0] == d0);
 
+    // 8. frames queued in port 1's TX FIFO at 10 Mb/s, then a link at 1000
+    // Mb/s: the TX reset across the switch wipes them and cuts the one on the
+    // pins. Each frame is whole on the pins or counted as dropped, once
+    p1_fcs = 1'b0;  // p1_whole and p1_broken from here
+    @(negedge clk2m5);
+    p1_rx_on  = 1'b1;
+    p1_txc_on = 1'b1;
+    p1_rx_1g  = 1'b0;
+    #30us;
+    check($sformatf("8: port 1 at 10 Mb/s (speed %0d), TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b00 && tx_clk_ok[0]);
+    d0      = drops[0];
+    whole0  = p1_whole;
+    broken0 = p1_broken;
+    sent    = 0;
+    for (int n = 0; n < N_QUEUE; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+    end
+    #100us;  // a frame or two out (67 us a frame at 10 Mb/s), the rest queued
+    check($sformatf("8: the demux took all %0d frames to port 1 (took %0d), %0d out so far, no drop",
+                    N_QUEUE, sent, p1_whole - whole0),
+          sent == N_QUEUE && p1_whole - whole0 <= 2 && drops[0] == d0);
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // TXC still runs
+    #30us;
+    check($sformatf("8: link at 1000 Mb/s (speed %0d), TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b10 && tx_clk_ok[0]);
+    check($sformatf("8: port 1: of %0d, %0d whole on the pins, %0d counted dropped (%0d broken on the pins)",
+                    N_QUEUE, p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
+          p1_whole - whole0 + drops[0] - d0 == N_QUEUE && drops[0] - d0 >= N_QUEUE - 2 &&
+          p1_broken - broken0 <= 1);
+
+    // 9. a re-link (to 10 Mb/s) in a long frame to port 1 that comes in
+    // slowly: the switch's reset comes and goes in the frame. Nothing of the
+    // frame goes out (its start left in the reset, its rest dropped after it),
+    // and it is counted once. Then two frames whole at 10 Mb/s
+    d0       = drops[0];
+    whole0   = p1_whole;
+    broken0  = p1_broken;
+    out0     = frames_out[0];
+    max_wait = 0;
+    t_first  = $time;
+    fork
+      send(DPE_ADDR_ETH_1, 8'd99, ok, LONG_BEATS, SLOW_GAP);
+      begin
+        repeat (10 * (SLOW_GAP + 1)) @(posedge clk);  // 10 beats into it
+        @(negedge clk2m5);
+        p1_rx_1g = 1'b0;  // the link at 10 Mb/s, TXC running
+      end
+    join
+    t_last = $time;
+    #20us;
+    check($sformatf("9: port 1 at 10 Mb/s (speed %0d); the switch's reset (%0t to %0t) in the long frame (%0t to %0t)",
+                    speed[0], p1_sw_rise, p1_sw_fall, t_first, t_last),
+          ok && speed[0] == 2'b00 && p1_sw_rise > t_first && p1_sw_fall > p1_sw_rise &&
+          p1_sw_fall + 5us < t_last);
+    check($sformatf("9: the long frame counted once (%0d), nothing of it on the pins (%0d), no beat waited over 4 clocks (%0d)",
+                    drops[0] - d0, frames_out[0] - out0, max_wait),
+          drops[0] - d0 == 1 && frames_out[0] == out0 && max_wait <= 4);
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("9: the demux took a frame to port 1", ok);
+    end
+    #200us;
+    check($sformatf("9: port 1 sent both whole at 10 Mb/s (%0d whole, %0d broken), no other drop",
+                    p1_whole - whole0, p1_broken - broken0),
+          p1_whole - whole0 == 2 && p1_broken == broken0 && drops[0] - d0 == 1);
+
+    // 9b. The same up to 1000 Mb/s, the frame still from the switch's reset
+    // on to after the TX FIFO's write side left it: no beat in the reset, so
+    // only the frame in progress (s_frame_reg) marks it dropped
+    d0       = drops[0];
+    whole0   = p1_whole;
+    broken0  = p1_broken;
+    out0     = frames_out[0];
+    max_wait = 0;
+    p1_hold  = 1'b1;
+    fork
+      send(DPE_ADDR_ETH_1, 8'd98, ok, LONG_BEATS, 0, 10);
+      begin
+        repeat (20) @(posedge clk);  // 10 beats in, then still
+        @(negedge clk125);
+        p1_rx_1g = 1'b1;  // the link at 1000 Mb/s
+        @(posedge g_eth[0].u_eth.eth.tx_fifo.fifo_inst.s_rst_sync3_reg);
+        @(negedge g_eth[0].u_eth.eth.tx_fifo.fifo_inst.s_rst_sync3_reg);
+        #1us;
+        p1_hold = 1'b0;
+      end
+    join
+    #20us;
+    check($sformatf("9b: port 1 at 1000 Mb/s (speed %0d); the frame counted once (%0d), nothing of it on the pins (%0d), no beat waited over 4 clocks (%0d)",
+                    speed[0], drops[0] - d0, frames_out[0] - out0, max_wait),
+          ok && speed[0] == 2'b10 && drops[0] - d0 == 1 && frames_out[0] == out0 &&
+          max_wait <= 4);
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("9b: the demux took a frame to port 1", ok);
+      repeat (76) @(posedge clk);
+    end
+    #20us;
+    check($sformatf("9b: port 1 sent both whole at 1000 Mb/s (%0d whole, %0d broken), no other drop",
+                    p1_whole - whole0, p1_broken - broken0),
+          p1_whole - whole0 == 2 && p1_broken == broken0 && drops[0] - d0 == 1);
+
+    // 10. broadcast frames, one each 2 us, across four speed changes of port
+    // 1: down to 10 Mb/s, up to 1000, down to 10, and up to 1000 after the
+    // last. The demux takes each at once, ports 2 to 4 send them all; each
+    // frame to port 1 is whole on its pins or counted as dropped, once; at
+    // most one broken frame a switch
+    d0       = drops[0];
+    whole0   = p1_whole;
+    broken0  = p1_broken;
+    base     = frames_out;
+    max_wait = 0;
+    sent     = 0;
+    for (int n = 0; n < N_SWITCH; n++) begin
+      if (n == 28) begin
+        @(negedge clk125);
+        p1_rx_1g = 1'b1;
+      end
+      if (n == 8 || n == 44) begin
+        @(negedge clk2m5);
+        p1_rx_1g = 1'b0;
+      end
+      send(DPE_ADDR_BCAST, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+      repeat (160) @(posedge clk);
+    end
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // the frames still queued at 10 Mb/s: wiped, counted
+    #30us;
+    check($sformatf("10: the demux took all %0d broadcast frames (took %0d), no beat waited over 4 clocks (%0d); port 1 at 1000 Mb/s (speed %0d)",
+                    N_SWITCH, sent, max_wait, speed[0]),
+          sent == N_SWITCH && max_wait <= 4 && speed[0] == 2'b10);
+    check($sformatf("10: ports 2 to 4 sent all of them (%0d %0d %0d), dropped none (%0d %0d %0d)",
+                    frames_out[1] - base[1], frames_out[2] - base[2], frames_out[3] - base[3],
+                    drops[1], drops[2], drops[3]),
+          frames_out[1] - base[1] == N_SWITCH && frames_out[2] - base[2] == N_SWITCH &&
+          frames_out[3] - base[3] == N_SWITCH && drops[1] == 0 && drops[2] == 0 && drops[3] == 0);
+    check($sformatf("10: port 1: of %0d, %0d whole on the pins, %0d counted dropped (%0d broken on the pins)",
+                    N_SWITCH, p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
+          p1_whole - whole0 + drops[0] - d0 == N_SWITCH && drops[0] - d0 >= 4 &&
+          p1_broken - broken0 <= 4);
+    check("10: the demux is empty (drained)", demux_empty());
+
+    check($sformatf("port 1: %0d frames whole on its pins, %0d cut by a TX reset, %0d broken otherwise",
+                    p1_whole, p1_broken - p1_broken_bad, p1_broken_bad), p1_broken_bad == 0);
     check($sformatf("port 1's TX clock: %0d short phases (under 4 ns), %0d out of reset",
                     p1_short, p1_short_bad), p1_short_bad == 0);
     check($sformatf("port 1's TX clock: %0d switches, %0d before the TX side saw the reset",
@@ -604,7 +839,7 @@ module tb
 
   // a run that hangs ends here
   initial begin
-    #3ms;
+    #5ms;
     $display("RESULT: FAIL (timeout)");
     $finish;
   end

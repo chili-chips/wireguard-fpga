@@ -422,6 +422,15 @@ module top
   gmii_if gmii_3 ();
   gmii_if gmii_4 ();
 
+  // the frames each port's TX dropped this clock, up to 2 (eth_mac), into
+  // csr.eth_drops: incrvalue
+  logic [1:0] eth_tx_drop[4];
+
+  for (genvar k = 0; k < 4; k++) begin : g_eth_drops
+    assign to_csr.eth_drops[k].tx.count.incr      = |eth_tx_drop[k];
+    assign to_csr.eth_drops[k].tx.count.incrvalue = eth_tx_drop[k];
+  end
+
   assign gmii_1.rx_clk     = e1_rxc;
   assign gmii_1.rxd        = e1_rxd;
   assign gmii_1.rxdv       = e1_rxdv;
@@ -468,7 +477,7 @@ module top
       .gmii      (gmii_1),
       .speed     (to_csr.ethernet[0].status.speed.next),
       .tx_clk_ok (to_csr.ethernet[0].status.tx_clk.next),
-      .tx_drop   (to_csr.eth_drops[0].tx.count.incr),
+      .tx_drop   (eth_tx_drop[0]),
       .rx_fifo   (from_port[1]),
       .tx_fifo   (to_port[1])
   );
@@ -480,7 +489,7 @@ module top
       .gmii      (gmii_2),
       .speed     (to_csr.ethernet[1].status.speed.next),
       .tx_clk_ok (to_csr.ethernet[1].status.tx_clk.next),
-      .tx_drop   (to_csr.eth_drops[1].tx.count.incr),
+      .tx_drop   (eth_tx_drop[1]),
       .rx_fifo   (from_port[2]),
       .tx_fifo   (to_port[2])
   );
@@ -492,7 +501,7 @@ module top
       .gmii      (gmii_3),
       .speed     (to_csr.ethernet[2].status.speed.next),
       .tx_clk_ok (to_csr.ethernet[2].status.tx_clk.next),
-      .tx_drop   (to_csr.eth_drops[2].tx.count.incr),
+      .tx_drop   (eth_tx_drop[2]),
       .rx_fifo   (from_port[3]),
       .tx_fifo   (to_port[3])
   );
@@ -504,7 +513,7 @@ module top
       .gmii      (gmii_4),
       .speed     (to_csr.ethernet[3].status.speed.next),
       .tx_clk_ok (to_csr.ethernet[3].status.tx_clk.next),
-      .tx_drop   (to_csr.eth_drops[3].tx.count.incr),
+      .tx_drop   (eth_tx_drop[3]),
       .rx_fifo   (from_port[4]),
       .tx_fifo   (to_port[4])
   );

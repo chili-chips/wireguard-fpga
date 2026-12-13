@@ -464,6 +464,7 @@ package csr_pkg;
 
     typedef struct packed {
         logic incr;
+        logic [1:0] incrvalue;
     } csr__eth_drops__tx__count__in_t;
 
     typedef struct packed {

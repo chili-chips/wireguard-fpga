@@ -159,6 +159,7 @@ module tb
 
       .speed(),
       .tx_fifo_overflow(),
+      .tx_fifo_flush(),
       .tx_clk_ok(),
 
       .cfg_ifg(8'd12),

@@ -23,17 +23,26 @@ module axis_async_fifo_adapter #(
     parameter int DEPTH          = 4096,
     // Drop incoming frames when full
     // When clear, s_axis_tready goes low when full; when set, it stays high
-    parameter bit DROP_WHEN_FULL = 0
+    parameter bit DROP_WHEN_FULL = 0,
+    // Chili.CHIPS: count the frames a reset of the read side wipes
+    // (s_status_flush; axis_async_fifo)
+    parameter bit COUNT_FLUSH    = 0
 ) (
     // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
     // reset are the interfaces' (axis_if). One side is a byte a beat, the
     // other 2**n bytes (see axis_adapter, axis_async_fifo); tuser is 1 bit,
     // the bad-frame flag
-    axis_if.s_axis s_axis,            // AXI input
-    axis_if.m_axis m_axis,            // AXI output
+    axis_if.s_axis s_axis,             // AXI input
+    axis_if.m_axis m_axis,             // AXI output
+    // Chili.CHIPS: m_axis's clock, a pulse for each frame the reader is done
+    // with (axis_async_fifo)
+    input  logic   m_frame_done,
     // Status (s_axis's clock): a pulse for each frame dropped as it came in
     // (axis_async_fifo)
-    output logic   s_status_overflow
+    output logic   s_status_overflow,
+    // Chili.CHIPS: a pulse for each frame a reset of the read side wiped
+    // (axis_async_fifo: COUNT_FLUSH)
+    output logic   s_status_flush
 );
 
   // Chili.CHIPS: the widths are the interfaces'
@@ -95,11 +104,14 @@ module axis_async_fifo_adapter #(
 
     axis_async_fifo #(
         .DEPTH          (DEPTH),
-        .DROP_WHEN_FULL (DROP_WHEN_FULL)
+        .DROP_WHEN_FULL (DROP_WHEN_FULL),
+        .COUNT_FLUSH    (COUNT_FLUSH)
     ) fifo_inst (
         .s_axis            (pre_fifo_axis),
         .m_axis            (post_fifo_axis),
-        .s_status_overflow (s_status_overflow)
+        .m_frame_done      (m_frame_done),
+        .s_status_overflow (s_status_overflow),
+        .s_status_flush    (s_status_flush)
     );
 
     if (!EXPAND_BUS) begin : g_downsize_post

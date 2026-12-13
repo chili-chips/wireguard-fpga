@@ -49,7 +49,7 @@ module eth_mac
     gmii_if.MST        gmii,
     output logic [1:0] speed,
     output logic       tx_clk_ok,  // the TX clock runs (tx_fifo's clock)
-    output logic       tx_drop,    // a frame to the port dropped (tx_fifo's clock)
+    output logic [1:0] tx_drop,    // frames to the port dropped this clock (tx_fifo's clock)
     axis_if.s_axis     tx_fifo,
     axis_if.m_axis     rx_fifo
 );
@@ -72,7 +72,10 @@ module eth_mac
   // while the TX clock is stopped (tx_clk_ok 0: no link) is dropped here,
   // whole: the FIFO, not in a reset, would keep it and send it stale once a
   // link comes up. A frame that has started goes on into the FIFO: cutting
-  // it here would leave the FIFO without its end. Each drop pulses tx_drop
+  // it here would leave the FIFO without its end. A TX reset (the TX clock
+  // switch at a link up or speed change) wipes the frames in the FIFO and the
+  // one the MAC sends: the FIFO counts them (tx_fifo_flush). tx_drop counts
+  // every drop
   logic  tx_in_frame;  // a frame has started and not ended
   logic  tx_drop_frame;  // the frame that has started is dropped
   logic  tx_drop_now;  // this beat is dropped
@@ -81,16 +84,18 @@ module eth_mac
   assign tx_beat     = tx_fifo.tvalid & tx_fifo.tready;
   logic  tx_fifo_overflow;  // a frame the TX FIFO dropped (full), a clock after its last beat
   logic  tx_stop_drop;  // a frame dropped here, a clock after its last beat
+  logic  tx_fifo_flush;  // a frame a TX reset wiped from the TX FIFO, or cut on the pins
 
-  // tx_drop: either pulse, a clock later. Both come a clock after their
-  // frame's last beat, and two frames never end in one clock, so they
-  // never come together
+  // tx_drop: the pulses a clock later. tx_stop_drop and tx_fifo_overflow
+  // come a clock after their frame's last beat, and two frames never end in
+  // one clock, so they never come together; tx_fifo_flush may come with
+  // either: 2 bits
   always_ff @(posedge tx_fifo.clk) begin
     if (tx_fifo.rst) begin
       tx_in_frame   <= 1'b0;
       tx_drop_frame <= 1'b0;
       tx_stop_drop  <= 1'b0;
-      tx_drop       <= 1'b0;
+      tx_drop       <= 2'd0;
     end
     else begin
       if (tx_beat) begin
@@ -98,7 +103,7 @@ module eth_mac
         tx_drop_frame <= tx_drop_now;
       end
       tx_stop_drop <= tx_beat & tx_fifo.tlast & tx_drop_now;
-      tx_drop      <= tx_stop_drop | tx_fifo_overflow;
+      tx_drop      <= {1'b0, tx_stop_drop | tx_fifo_overflow} + {1'b0, tx_fifo_flush};
     end
   end
 
@@ -138,6 +143,7 @@ module eth_mac
 
       .speed            (speed),
       .tx_fifo_overflow (tx_fifo_overflow),
+      .tx_fifo_flush    (tx_fifo_flush),
       .tx_clk_ok        (tx_clk_ok),
 
       .cfg_ifg       (CFG_IFG),

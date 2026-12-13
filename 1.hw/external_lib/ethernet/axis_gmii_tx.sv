@@ -10,7 +10,7 @@
 
 // Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
 // Chili.CHIPS: the width checks are elaboration-time ($fatal in generate
-// blocks), not initial blocks
+// blocks), not initial blocks. Added: tx_frame_done; gmii_tx_en low in a reset
 
 /*
  * AXI4-Stream GMII frame transmitter (AXI in, GMII out)
@@ -32,6 +32,11 @@ module axis_gmii_tx #(
     output logic [DATA_WIDTH-1:0] gmii_txd,
     output logic                  gmii_tx_en,
     output logic                  gmii_tx_er,
+
+    /*
+     * Status (Chili.CHIPS): a pulse for each frame whole on the GMII pins
+     */
+    output logic                  tx_frame_done,
 
     /*
      * Control
@@ -112,8 +117,16 @@ module axis_gmii_tx #(
   assign s_axis_tready = s_axis_tready_reg;
 
   assign gmii_txd      = gmii_txd_reg;
-  assign gmii_tx_en    = gmii_tx_en_reg;
   assign gmii_tx_er    = gmii_tx_er_reg;
+
+  // Chili.CHIPS: a frame is whole once its last byte (MII: its last nibble)
+  // has left gmii_txd: tx_frame_done pulses on that clock, out of reset. A
+  // reset ends the frame on the pins at once, also the byte it would put out
+  // on that clock (gmii_tx_en low), so a frame is whole on the pins exactly
+  // when tx_frame_done counts it. axis_async_fifo counts the others as lost
+  // (a TX reset: gmii_phy_if's clock switch)
+  assign gmii_tx_en    = gmii_tx_en_reg & ~rst;
+  assign tx_frame_done = gmii_tx_en_reg & ~gmii_tx_en_next & ~rst;
 
   lfsr #(
       .LFSR_WIDTH        (32),

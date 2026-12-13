@@ -58,6 +58,10 @@ verilator ^%Warning-MULTIDRIVEN: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0
 verilator ^%Warning-GENUNNAMED: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Unnamed generate block 'genblk[0-9]+'
 verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_addr'
 verilator ^%Warning-UNUSEDPARAM: bld/csr_build/generated-files/csr_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: '(CSR_DATA_WIDTH|CSR_SIZE)'$
+# - csr.eth_drops[k].tx.count adds up to 2 a clock (incrwidth = 2): the
+#   generated sum widens the 2-bit incrvalue to the counter's 32 bits and
+#   its 33-bit overflow check, as intended
+verilator ^%Warning-WIDTHEXPAND: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Operator ADD expects 3[23] bits on the RHS, but RHS's SEL generates 2 bits\.$
 # - the cryptokey table ends at the top of the 14-bit CSR address space
 #   (0x2000 + 0x1fff, entries padded to 32 words): its "addr <= end" decode
 #   compare is always true (PeakRDL-regblock#225, tracked in #52)
@@ -173,6 +177,9 @@ cdc CDC-15 .* u_eth_[1-4]/eth/(rx|tx)_fifo/fifo_inst/wr_ptr_sync_commit_reg_reg\
 # bit changes per clock) into a 2-stage ASYNC_REG synchronizer; Vivado cannot
 # see the gray code. set_bus_skew in top.xdc keeps the skew under one period
 cdc CDC-6 .* u_eth_[1-4]/eth/(rx|tx)_fifo/fifo_inst/rd_ptr_gray_reg_reg\[[0-9:]+\]/C +u_eth_[1-4]/eth/(rx|tx)_fifo/fifo_inst/rd_ptr_gray_sync1_reg_reg\[[0-9:]+\]/D$
+# cdc, axis_async_fifo (COUNT_FLUSH, the TX FIFOs): the done-frame count crosses
+# gray-coded the same way; set_bus_skew in top.xdc as for the read pointer
+cdc CDC-6 .* u_eth_[1-4]/eth/tx_fifo/fifo_inst/g_count_flush\.m_done_gray_reg_reg\[[0-9:]+\]/C +u_eth_[1-4]/eth/tx_fifo/fifo_inst/g_count_flush\.m_done_gray_sync1_reg_reg\[[0-9:]+\]/D$
 # cdc, external_lib eth_mac_1g_gmii_fifo: the 2-bit link speed (a status, it
 # holds for many clocks) crosses into a 2-stage ASYNC_REG synchronizer, and
 # speed_reg takes it only when two consecutive synchronized samples agree, so
@@ -248,6 +255,14 @@ checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\
 # decision needs both from one clock: a late read pointer keeps the FIFO full
 # for longer, a late ack leaves the commit pending (wr_ptr_update_valid_reg)
 checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.(wr_ptr_sync_commit_reg \[[0-9:]+\]|wr_ptr_update_reg|wr_ptr_update_valid_reg)' reconv/reconvergence: register combines 2 signals .*\(u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.rd_ptr_gray_reg, u_eth_[1-4]\.eth\.(rx|tx)_fifo\.fifo_inst\.wr_ptr_update_sync3_reg\)
+# checkrtl, axis_async_fifo write side, the TX FIFO's count of the frames a
+# TX reset wipes: a commit (it reads full, from the gray read pointer) and the
+# frames done (the gray done count) are synchronized apart and summed in
+# s_unread_reg, then s_flush_cnt_reg. Both are counts, each safe late: a late
+# read pointer drops a frame rather than commit it (not counted then), a late
+# done count leaves s_unread_reg one higher until it arrives, and the flush
+# waits a clock past the reset for it (axis_async_fifo)
+checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.([a-z_]+\.)?(s_unread_reg|s_flush_cnt_reg) \[[0-9:]+\]' reconv/reconvergence: register combines 2 signals .*\(u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.([a-z_]+\.)?m_done_gray_reg, u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.rd_ptr_gray_reg\)
 # checkrtl, eth_mac_1g_gmii_fifo: the 2-bit link speed, synchronized bit by bit:
 # speed_reg takes it only when two consecutive samples agree (see cdc CDC-6)
 checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.speed_reg \[1:0\]' cdcbus/recombined: register combines 2 bits of u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.speed 

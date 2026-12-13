@@ -9,6 +9,7 @@
 // SPDX-License-Identifier: MIT
 
 // Language: Verilog 2001 (ports: SystemVerilog axis_if, by Chili.CHIPS)
+// Chili.CHIPS: added tx_frame_done (axis_gmii_tx)
 
 /*
  * 1G Ethernet MAC
@@ -34,6 +35,12 @@ module eth_mac_1g #(
     output logic [DATA_WIDTH-1:0] gmii_txd,
     output logic                  gmii_tx_en,
     output logic                  gmii_tx_er,
+
+    /*
+     * Status (Chili.CHIPS): tx_axis's clock, a pulse for each frame whole
+     * on the GMII pins (axis_gmii_tx)
+     */
+    output logic                  tx_frame_done,
 
     /*
      * Control
@@ -69,6 +76,7 @@ module eth_mac_1g #(
       .gmii_txd      (gmii_txd),
       .gmii_tx_en    (gmii_tx_en),
       .gmii_tx_er    (gmii_tx_er),
+      .tx_frame_done (tx_frame_done),
       .mii_select    (tx_mii_select),
       .cfg_ifg       (cfg_ifg),
       .cfg_tx_enable (cfg_tx_enable)

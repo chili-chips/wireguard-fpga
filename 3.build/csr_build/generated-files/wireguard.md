@@ -1603,11 +1603,15 @@ No supported members.
 - Base Offset: 0x0
 - Size: 0x4
 
-<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+<p>Frames to port k + 1 it did not send whole: its TX FIFO was full (the port sends slower than they come), its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0), or a TX reset (the TX clock switch at a link up or speed change, about 1 to 3 us) wiped them from the TX FIFO or cut the one on the pins. A port drops rather than wait, so it never holds the data plane</p>
 
 |Bits|Identifier|Access|Reset|            Name            |
 |----|----------|------|-----|----------------------------|
 |31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+#### count field
+
+<p>Up to 2 a clock (incrvalue): a TX reset's drops may come with another</p>
 
 ## eth_drops register file
 
@@ -1630,11 +1634,15 @@ No supported members.
 - Base Offset: 0x0
 - Size: 0x4
 
-<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+<p>Frames to port k + 1 it did not send whole: its TX FIFO was full (the port sends slower than they come), its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0), or a TX reset (the TX clock switch at a link up or speed change, about 1 to 3 us) wiped them from the TX FIFO or cut the one on the pins. A port drops rather than wait, so it never holds the data plane</p>
 
 |Bits|Identifier|Access|Reset|            Name            |
 |----|----------|------|-----|----------------------------|
 |31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+#### count field
+
+<p>Up to 2 a clock (incrvalue): a TX reset's drops may come with another</p>
 
 ## eth_drops register file
 
@@ -1657,11 +1665,15 @@ No supported members.
 - Base Offset: 0x0
 - Size: 0x4
 
-<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+<p>Frames to port k + 1 it did not send whole: its TX FIFO was full (the port sends slower than they come), its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0), or a TX reset (the TX clock switch at a link up or speed change, about 1 to 3 us) wiped them from the TX FIFO or cut the one on the pins. A port drops rather than wait, so it never holds the data plane</p>
 
 |Bits|Identifier|Access|Reset|            Name            |
 |----|----------|------|-----|----------------------------|
 |31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+#### count field
+
+<p>Up to 2 a clock (incrvalue): a TX reset's drops may come with another</p>
 
 ## eth_drops register file
 
@@ -1684,11 +1696,15 @@ No supported members.
 - Base Offset: 0x0
 - Size: 0x4
 
-<p>Frames to port k + 1 it did not send: its TX FIFO was full (the port sends slower than they come), or its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0). A port drops rather than wait, so it never holds the data plane</p>
+<p>Frames to port k + 1 it did not send whole: its TX FIFO was full (the port sends slower than they come), its TX clock had stopped (csr.ethernet[0..3].status.tx_clk 0), or a TX reset (the TX clock switch at a link up or speed change, about 1 to 3 us) wiped them from the TX FIFO or cut the one on the pins. A port drops rather than wait, so it never holds the data plane</p>
 
 |Bits|Identifier|Access|Reset|            Name            |
 |----|----------|------|-----|----------------------------|
 |31:0|   count  |   r  | 0x0 |csr.eth_drops[0..3].tx.count|
+
+#### count field
+
+<p>Up to 2 a clock (incrvalue): a TX reset's drops may come with another</p>
 
 ## routing_table register file
 

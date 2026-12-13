@@ -13,7 +13,8 @@
 // frames that find them full (the only mode the design uses); removed: the
 // parameters TX_ and RX_FIFO_RAM_PIPELINE, _FRAME_FIFO, _DROP_OVERSIZE_FRAME,
 // _DROP_BAD_FRAME and _DROP_WHEN_FULL, and the status outputs but
-// tx_fifo_overflow. Added: tx_clk_ok, the TX clock runs
+// tx_fifo_overflow. Added: tx_clk_ok, the TX clock runs, and tx_fifo_flush, the
+// frames a TX reset wiped from the TX FIFO
 
 /*
  * 1G Ethernet MAC with GMII interface and TX and RX FIFOs
@@ -49,9 +50,12 @@ module eth_mac_1g_gmii_fifo #(
      */
     output logic [1:0] speed,
     // Chili.CHIPS: in the logic side's clock. tx_fifo_overflow: a pulse for
-    // each frame the TX FIFO dropped as it came in (full). tx_clk_ok: the
-    // MAC's TX clock runs
+    // each frame the TX FIFO dropped as it came in (full). tx_fifo_flush: a
+    // pulse for each frame a TX reset (gmii_phy_if: the TX clock switch, at a
+    // link up or speed change) wiped before it was whole on the GMII pins.
+    // tx_clk_ok: the MAC's TX clock runs
     output logic       tx_fifo_overflow,
+    output logic       tx_fifo_flush,
     output logic       tx_clk_ok,
 
     /*
@@ -122,6 +126,7 @@ module eth_mac_1g_gmii_fifo #(
   );
 
   logic [1:0] speed_int;
+  logic       tx_frame_done;  // tx_clk's: a frame whole on the GMII pins
 
   // Chili.CHIPS: ASYNC_REG; the bits are synchronized one by one, so a change
   // of both (gigabit <-> 100M) can read as 00 or 11 for one clock. speed_reg
@@ -176,6 +181,7 @@ module eth_mac_1g_gmii_fifo #(
       .gmii_tx_en    (gmii_tx_en),
       .gmii_tx_er    (gmii_tx_er),
       .speed         (speed_int),
+      .tx_frame_done (tx_frame_done),
       .cfg_ifg       (cfg_ifg),
       .cfg_tx_enable (cfg_tx_enable),
       .cfg_rx_enable (cfg_rx_enable)
@@ -231,11 +237,14 @@ module eth_mac_1g_gmii_fifo #(
   // and the drain a table write waits for
   axis_async_fifo_adapter #(
       .DEPTH          (TX_FIFO_DEPTH),
-      .DROP_WHEN_FULL (1)
+      .DROP_WHEN_FULL (1),
+      .COUNT_FLUSH    (1)
   ) tx_fifo (
       .s_axis            (tx_logic_axis),
       .m_axis            (tx_fifo_axis),
-      .s_status_overflow (tx_fifo_overflow)
+      .m_frame_done      (tx_frame_done),
+      .s_status_overflow (tx_fifo_overflow),
+      .s_status_flush    (tx_fifo_flush)
   );
 
   // RX: the MAC cannot wait, so a frame that finds the FIFO full is dropped
@@ -245,7 +254,9 @@ module eth_mac_1g_gmii_fifo #(
   ) rx_fifo (
       .s_axis            (rx_fifo_axis),
       .m_axis            (rx_logic_axis),
-      .s_status_overflow (  /*LINT:OK*/)   // RX drops not counted
+      .m_frame_done      (1'b0),           // RX: no COUNT_FLUSH
+      .s_status_overflow (  /*LINT:OK*/),  // RX drops not counted
+      .s_status_flush    (  /*LINT:OK*/)   // nor frames an RX reset wiped
   );
 
 endmodule

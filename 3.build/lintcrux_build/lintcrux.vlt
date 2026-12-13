@@ -43,6 +43,9 @@ lint_off -rule GENUNNAMED -file "*/csr_build/generated-files/csr.sv" -match "Unn
 lint_off -rule UNUSEDPARAM -file "*/csr_build/generated-files/csr_pkg.sv" -match "Parameter is not used: 'CSR_DATA_WIDTH'"
 lint_off -rule UNUSEDPARAM -file "*/csr_build/generated-files/csr_pkg.sv" -match "Parameter is not used: 'CSR_SIZE'"
 lint_off -rule CMPCONST -file "*/csr_build/generated-files/csr.sv" -match "Comparison is constant due to limited range"
+// csr.eth_drops[k].tx.count adds up to 2 a clock (incrwidth = 2): the sum
+// widens the 2-bit incrvalue, as intended
+lint_off -rule WIDTHEXPAND -file "*/csr_build/generated-files/csr.sv" -match "Operator ADD expects 3* bits on the RHS, but RHS's SEL generates 2 bits*"
 // external_lib, as in run-lint-waivers.txt: a reset synchronizer's output resets
 // async and sync logic by design; an axis_fifo with ID_ENABLE = 0 reads no tid;
 // the MAC FIFO's receive tuser (bad frame) is not used

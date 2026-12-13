@@ -1874,8 +1874,8 @@ module csr (
             load_next_c = '0;
         
             if(hwif_in.eth_drops[i0].tx.count.incr) begin // increment
-                field_combo.eth_drops[i0].tx.count.overflow = (((33)'(next_c) + 32'h1) > 33'hffffffff);
-                next_c = next_c + 32'h1;
+                field_combo.eth_drops[i0].tx.count.overflow = (((33)'(next_c) + hwif_in.eth_drops[i0].tx.count.incrvalue) > 33'hffffffff);
+                next_c = next_c + hwif_in.eth_drops[i0].tx.count.incrvalue;
                 load_next_c = '1;
             end else begin
                 field_combo.eth_drops[i0].tx.count.overflow = '0;

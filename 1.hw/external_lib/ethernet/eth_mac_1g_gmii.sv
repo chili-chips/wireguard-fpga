@@ -49,6 +49,8 @@ module eth_mac_1g_gmii #(
      * Status
      */
     output logic [1:0] speed,
+    // Chili.CHIPS: tx_clk's, a pulse for each frame whole on the GMII pins
+    output logic       tx_frame_done,
 
     /*
      * Configuration
@@ -201,6 +203,7 @@ module eth_mac_1g_gmii #(
       .gmii_txd      (mac_gmii_txd),
       .gmii_tx_en    (mac_gmii_tx_en),
       .gmii_tx_er    (mac_gmii_tx_er),
+      .tx_frame_done (tx_frame_done),
       .rx_mii_select (rx_mii_select_sync[1]),
       .tx_mii_select (tx_mii_select_sync[1]),
       .cfg_ifg       (cfg_ifg),
