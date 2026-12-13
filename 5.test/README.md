@@ -92,6 +92,8 @@ From the simplest to the whole system: go on only when a step passes. Steps 1 to
 
 A port without link never holds the data plane: what it cannot send, it drops and counts (`show ports`, and `eth<N> TX full or no TX clock` in `show drops`). The other ports and the CPU's table writes go on. If a cable out ever stops the other ports or the console says `The data plane does not drain`, write it down: that is a fail.
 
+A few TX drops in `show drops` right after a link comes up or changes speed are normal: frames sent to the port during its TX clock switch (about 1 µs at 1000 Mb/s, 3 µs at 10 Mb/s) are dropped and counted.
+
 ### 1. UART CLI
 
 Open the terminal at 115200 baud, 8N1, no flow control: on Linux `minicom -b 115200 -D /dev/ttyUSB0`, on Windows Tera Term on the board's COM port (the CP2102 USB UART), with UTF-8 (Setup > General > Language UTF-8; else the banner's © shows as `Â©`). Then load the bitfile. Avoid Ctrl-R in the terminal: it starts a UART bus-master session (what the `5.test` scripts use). On its own it does nothing: the session waits for a command byte and ends on any other byte, or after about 2 s. But Ctrl-R followed at once by Ctrl-E holds the CPU in reset (load the bitfile again), and by Ctrl-N, Ctrl-O or Ctrl-Z starts a bus access.
