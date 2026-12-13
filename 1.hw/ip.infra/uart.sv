@@ -335,15 +335,16 @@ module uart
     rx_nextbit = tick_1us & rx_cnt1us_is0;
 
     rx_fifo_we = rx_nextbit & (rx_state == STOP);
-    // a session's bytes never reach the console: not its SOP, nor the
-    // command that takes the bus (a byte that is no command after a stray
-    // SOP does: it ends the wait, and was typed)
+    // a session's bytes never reach the console: not its SOP (also one
+    // after a stray SOP), nor the command that takes the bus (a byte that
+    // is no command after a stray SOP does: it ends the wait, and was typed)
     rx_cmd_byte   = (rx_shift == C_IMPR)
                   | (rx_shift == C_BUSW)
                   | (rx_shift == C_BUSR)
                   | (rx_shift == C_IMWR)
                   | (rx_shift == C_EOP);
-    rx_bus_byte   = ((r.state == T_STATES_WAIT_SOP) & (rx_shift == C_SOP))
+    rx_bus_byte   = (((r.state == T_STATES_WAIT_SOP) | (r.state == T_STATES_WAIT_CMD))
+                     & (rx_shift == C_SOP))
                   | ((r.state == T_STATES_WAIT_CMD) & rx_cmd_byte);
     rx_fifo_wr = ~r.bus_vld & ~rx_bus_byte & rx_fifo_we;
   end
@@ -772,6 +773,14 @@ module uart
             C_EOP: begin
               r_next.bus_vld = 1'b0;
               r_next.state   = T_STATES_WAIT_SOP;
+            end
+            // another SOP: ignored in a session; after a stray SOP it is a
+            // script's, so the wait goes on, from its start (a Ctrl-R
+            // shortly before a session must not cost the session)
+            C_SOP: begin
+              if (r.bus_vld == 1'b0) begin
+                r_next.timeout = '0;
+              end
             end
             // not a command: ignored in a session; after a stray SOP it ends
             // the wait (a Ctrl-R, then typing: no later byte is a command)

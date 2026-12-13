@@ -440,10 +440,11 @@ It ends with `CHK_UART_BUS: PASS` or `FAIL`.
 
 #### UART session test (`UART_SOP_TEST`)
 
-`tb.sv` parameters, set with Verilator `-G`: `UART_SOP_TEST=1` runs two checks in `bfm_uart` after the routes, before the UDP senders go; `UART_TIMEOUT_LOG2` shortens the UART's bus-master timeout (`top`, default 21, about 2.1 s) to fit a short run.
+`tb.sv` parameters, set with Verilator `-G`: `UART_SOP_TEST=1` runs three checks in `bfm_uart` after the routes, before the UDP senders go; `UART_TIMEOUT_LOG2` shortens the UART's bus-master timeout (`top`, default 21, about 2.1 s) to fit a short run.
 
 - A stray SOP (`0x12`): the CPU must keep the bus. With no command, the UART ends the wait after its timeout, with no `C_TOUT` (the console has the TX); with a byte that is no command next (Ctrl-A), at once. The Ctrl-A must reach the console's RX FIFO, the SOPs must not.
 - One UART read of `csr.gpio`: the CSR block must see exactly one read, so a register with a read side effect (`uart.rx.data`, `trng.data`) loses nothing, and no byte of the session may reach the console's RX FIFO.
+- The same read after a stray SOP, its SOP 3/4 of the timeout later and its command half a timeout after that: the second SOP restarts the wait, and the session must work as without the stray SOP.
 
 ```
 cd 4.sim && make -f MakefileVProc.mk CPU=rtl run USRSIMOPTS="-GUART_SOP_TEST=1 -GUART_TIMEOUT_LOG2=13"

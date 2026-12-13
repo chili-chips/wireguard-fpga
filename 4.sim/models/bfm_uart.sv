@@ -341,17 +341,25 @@ module bfm_uart #(
 // (uart.rx.data, trng.data) would lose a word. csr.gpio has none. Counted
 // are the requests the CSR block takes (soc_csr cpuif_req), not the clocks
 // of vld: a read holds vld until its ack, a clock later (--rt-read-response)
+// stray: a stray SOP first (a Ctrl-R typed shortly before a script runs),
+// 3/4 of the UART's timeout before the session's SOP, and its command half
+// a timeout after that: the second SOP must restart the wait, and the
+// session must still work, no byte of it to the console
    localparam logic [31:0] CSR_GPIO = soc_pkg::CSR_BASE + 32'h48;
 
-   task automatic csr_read_once ();
+   task automatic csr_read_once (input bit stray = 1'b0);
+      string what;
+      int tout_clks;       // the UART's timeout, in clocks
       int csr_hits;
       int con;             // bytes into the console's RX FIFO: none of a session
       logic [31:0] rdat;   // what the CSR block answered
       logic [7:0]  sum;    // the reply's checksum: address and data bytes
       bit          reply;
-      csr_hits = 0;
-      con      = 0;
-      rdat     = 'X;
+      what      = stray ? "CSR read after a stray SOP" : "CSR read";
+      tout_clks = (2 ** TIMEOUT_LOG2) * (TICK_CLKS + 1);
+      csr_hits  = 0;
+      con       = 0;
+      rdat      = 'X;
       rx_q.delete ();
       fork
          begin : count
@@ -364,7 +372,12 @@ module bfm_uart #(
             end
          end
          begin : read
+            if (stray) begin
+               send_char (.char(8'h12));  // the stray SOP
+               repeat (tout_clks * 3 / 4) @(posedge tb.dut.u_fabric.cpu.clk);
+            end
             send_char (.char(8'h12));  // SOP
+            if (stray) repeat (tout_clks / 2) @(posedge tb.dut.u_fabric.cpu.clk);
             send_char (.char(8'h0F));  // BUSR
             for (int i=0; i<4; i++) send_char (.char(CSR_GPIO[i*8 +: 8]));
             #(60 * BITIME_NS * 1ns);   // 4 data bytes and the checksum come back
@@ -383,11 +396,11 @@ module bfm_uart #(
          for (int i=0; i<4 && reply; i++) reply = (rx_q[s+i] == rdat[i*8 +: 8]);
       end
       if (csr_hits == 1 && reply && con == 0)
-         $display("%t UART_SOP_TEST: CSR read PASS (1 CSR access, reply %h, checksum %h, no byte to the console)",
-                  $time, rdat, sum);
+         $display("%t UART_SOP_TEST: %s PASS (1 CSR access, reply %h, checksum %h, no byte to the console)",
+                  $time, what, rdat, sum);
       else
-         $display("%t UART_SOP_TEST: CSR read FAIL (%0d CSR accesses, want 1; %0d bytes in, no 4 + checksum of %h; %0d bytes to the console, want 0)",
-                  $time, csr_hits, rx_q.size(), rdat, con);
+         $display("%t UART_SOP_TEST: %s FAIL (%0d CSR accesses, want 1; %0d bytes in, no 4 + checksum of %h; %0d bytes to the console, want 0)",
+                  $time, what, csr_hits, rx_q.size(), rdat, con);
    endtask: csr_read_once
 
 //- - - - - - - - - - - - - - - - - - -
@@ -844,6 +857,7 @@ module bfm_uart #(
         // UART and answers: its bytes would mix with the replies); before the
         // senders: the run ends soon after the last frame
         sop_timeout ();
+        csr_read_once (.stray(1'b1));
         csr_read_once ();
      end
      program_neighbors ();  // after the firmware's boot
