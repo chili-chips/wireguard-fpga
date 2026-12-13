@@ -87,7 +87,7 @@ To run synthesis, place-and-route (PnR), and generate the FPGA bitfile, execute:
 make -f MakefileHW
 ```
 
-The project synthesizes with Vivado's default, `-flatten_hierarchy rebuilt` (since 2026-12-02; `none` before). Keep it: PipelineC writes every operator of the crypto core as a module of its own, and with `none` Vivado cannot pack LUTs across them. A build with `none` needed 156k LUTs and did not fit; with the default the SoC took 86k then ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)), and takes 59k with the 2026-12-04 core, 50k since ChaCha20 runs in two passes ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112)), 45.6k with the Poly1305 and ChaCha20 adds in DSP48E1s (2026-12-05); the shared Poly1305 MAC saves about 1k more.
+The project synthesizes with Vivado's default, `-flatten_hierarchy rebuilt` (since 2026-12-02; `none` before). Keep it: PipelineC writes every operator of the crypto core as a module of its own, and with `none` Vivado cannot pack LUTs across them. A build with `none` needed 156k LUTs and did not fit; with the default the SoC took 86k then ([#67](https://github.com/chili-chips/wireguard-fpga/issues/67)), and takes 59k with the 2026-12-04 core, 50k since ChaCha20 runs in two passes ([#112](https://github.com/chili-chips/wireguard-fpga/issues/112)), 45.6k with the Poly1305 and ChaCha20 adds in DSP48E1s (2026-12-05); the shared Poly1305 MAC saves about 1k more. The whole SoC of the board-test bitfile (2026-12-12, [5.test](../5.test/README.md#bitfiles)) takes 49,547 LUTs (37 %), 81.5 block RAMs and 101 DSPs.
 
 After the bitfile has been successfully generated, the FPGA device can be programmed using:
 
