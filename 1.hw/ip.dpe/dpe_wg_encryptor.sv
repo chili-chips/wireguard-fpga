@@ -233,7 +233,7 @@ module dpe_wg_encryptor
     udp_port_t     remote_port;  // [127:112]
     wg_receiver_t  remote_id;    // [111:80]
     wg_counter_t   counter;      // [79:16] the nonce counter: send_cnt at the read
-    len16_t        ip_len;       // [15:0]  the IPv4 total length
+    len16_t        out_len;      // [15:0]  the outer IPv4 total length
   } pkt_t;
 
   // feed's registers: r, and r_next, what they hold in the next clock
@@ -304,14 +304,16 @@ module dpe_wg_encryptor
   // The headers of the outgoing frame. The routing table holds MAC, IP and
   // UDP port in bus byte order (wire byte 0 in [7:0]): bswap*() gives their
   // natural values. Receivers check the IPv4 header checksum, so it is
-  // filled in; the UDP checksum may be 0 (none)
+  // filled in; the UDP checksum may be 0 (none). The outer length comes
+  // from the queue, its sum done at the push: the checksum's carry chains
+  // are a long enough path from the queue entry
   ipv4_hdr_t ip_hdr;
   always_comb begin
     ip_hdr = '{
         version: IPV4_VERSION,
         ihl: IPV4_IHL,
         dscp_ecn: '0,
-        total_len: wg_padded_len(e.pkt.ip_len) + WG_IPV4_OVERHEAD,
+        total_len: e.pkt.out_len,
         id: '0,
         flags_frag: '0,
         ttl: IPV4_TTL,
@@ -335,7 +337,7 @@ module dpe_wg_encryptor
           udp: '{
               src_port: bswap16(e.pkt.local_port),
               dst_port: bswap16(e.pkt.remote_port),
-              len: wg_padded_len(e.pkt.ip_len) + WG_UDP_OVERHEAD,
+              len: e.pkt.out_len - len16_t'(IPV4_HDR_LEN),
               checksum: '0
           },
           wg: '{msg_type: WG_TYPE_DATA, receiver: e.pkt.remote_id, counter: e.pkt.counter}
@@ -453,7 +455,7 @@ module dpe_wg_encryptor
           remote_port: r.peer_cfg.remote_port,
           remote_id: r.peer_cfg.remote_id,
           counter: r.peer_cfg.send_cnt,
-          ip_len: ip_len_now
+          out_len: ip_padded + WG_IPV4_OVERHEAD
       };
 
   always_ff @(posedge inp.clk) begin
