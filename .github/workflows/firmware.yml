@@ -13,6 +13,8 @@
 #     at one optimisation level only; sizes in the log, they need not fit
 #   - the host test suites (2.sw/tests/*), without sanitizers and with
 #     ASan + UBSan, every finding fatal
+#   - the CLI picture (0.doc/Wireguard/wireguard_cli.png) shows the text of
+#     the sources (render-cli.py --check)
 
 name: firmware
 
@@ -35,8 +37,12 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Install Python packages (test references)
-        run: python -m pip install -q cryptography==46.0.5
+      - name: Install Python packages (test references, the CLI picture check)
+        run: python -m pip install -q cryptography==46.0.5 pillow==12.1.1
+
+      - name: The CLI picture is up to date
+        run: python -I 0.doc/Wireguard/render-cli.py --check . 0.doc/Wireguard/wireguard_cli.png ||
+          { echo "::error::stale CLI picture: run 0.doc/Wireguard/render-cli.py and commit it"; exit 1; }
 
       - name: Cache xPack riscv-none-elf-gcc
         id: xpack-cache
