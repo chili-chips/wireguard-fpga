@@ -244,7 +244,11 @@ module tb
             inp.tlast = (i == 10);
             inp.tuser.bad = (f == 2) && (i == 10);
             @(posedge clk);
+            // the TX FIFO (DROP_WHEN_FULL) keeps tready high: a frame it
+            // cannot take it drops. Kept so the bench stays AXI-Stream
+            /* verilator lint_off UNUSEDLOOP */
             while (!inp.tready) @(posedge clk);
+            /* verilator lint_on UNUSEDLOOP */
             @(negedge clk);
          end
          inp.tvalid = 0;

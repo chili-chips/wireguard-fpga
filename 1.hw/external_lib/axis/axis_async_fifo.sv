@@ -17,7 +17,10 @@
 // USER_BAD_FRAME_VALUE, USER_BAD_FRAME_MASK, DROP_OVERSIZE_FRAME and
 // DROP_BAD_FRAME, the send-oversize-frame logic, and the status outputs but
 // s_status_overflow (the Ethernet TX drop count). The configuration checks
-// are elaboration-time ($fatal in generate blocks), not initial blocks
+// are elaboration-time ($fatal in generate blocks), not initial blocks.
+// With DROP_WHEN_FULL, s_axis_tready stays high also while the write side
+// is in the read side's reset (Alex's FIFO holds it low then): what comes
+// in meanwhile is dropped, so the writer never waits on the read clock
 
 /*
  * AXI4-Stream asynchronous frame FIFO
@@ -26,7 +29,9 @@ module axis_async_fifo #(
     // FIFO depth in bytes, KEEP_WIDTH a word: a power of 2 words, 4 or more
     parameter int DEPTH          = 4096,
     // Drop incoming frames when full
-    // When clear, s_axis_tready goes low when full; when set, it stays high
+    // When clear, s_axis_tready goes low when full and in a reset; when set,
+    // it stays high: a frame that finds the FIFO full or its write side in a
+    // reset (the read side's, too: a stopped read clock holds it) is dropped
     parameter bit DROP_WHEN_FULL = 0
 ) (
     // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
@@ -227,10 +232,15 @@ module axis_async_fifo #(
   assign s_status_overflow = s_status_overflow_reg;
 
   // ready by the FIFO's fill, before the reset: an oversize frame and, with
-  // DROP_WHEN_FULL, a frame that finds the FIFO full are taken in and dropped
+  // DROP_WHEN_FULL, a frame that finds the FIFO full are taken in and dropped.
+  // With DROP_WHEN_FULL, also a beat in the write side's reset (s_drop_rst):
+  // s_rst_sync3_reg ends only on read clock edges, and a read clock that has
+  // stopped (an Ethernet TX clock without link) must not hold the writer
   logic  s_axis_ready_fifo;
   assign s_axis_ready_fifo = ~full | full_wr | (DROP_WHEN_FULL != 0);
-  assign s_axis_tready     = s_axis_ready_fifo & ~s_rst_sync3_reg;
+  assign s_axis_tready     = s_axis_ready_fifo & (~s_rst_sync3_reg | (DROP_WHEN_FULL != 0));
+  logic  s_drop_rst;
+  assign s_drop_rst        = s_rst_sync3_reg & (DROP_WHEN_FULL != 0);
 
   logic [WIDTH-1:0] s_axis_word;
   assign s_axis_word = {s_axis_tuser, s_axis_tlast, keep2cnt(s_axis_tkeep), s_axis_tdata};
@@ -325,8 +335,8 @@ module axis_async_fifo #(
 
     if (s_axis_tready && s_axis_tvalid) begin
       // transfer in
-      if ((full && (DROP_WHEN_FULL != 0)) || full_wr || drop_frame_reg) begin
-        // full, packet overflow, or currently dropping frame
+      if ((full && (DROP_WHEN_FULL != 0)) || full_wr || drop_frame_reg || s_drop_rst) begin
+        // full, packet overflow, currently dropping frame, or in the reset
         // drop frame
         drop_frame_reg <= 1'b1;
         if (s_axis_tlast) begin

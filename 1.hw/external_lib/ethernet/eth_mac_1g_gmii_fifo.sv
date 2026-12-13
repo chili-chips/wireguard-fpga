@@ -223,10 +223,12 @@ module eth_mac_1g_gmii_fifo #(
 
   assign tx_clk_ok = ~&tx_quiet;
 
-  // TX: a frame that finds the FIFO full is dropped (Chili.CHIPS; Alex's
-  // default waits for room). Waiting would hold the data plane: a port
-  // slower than its traffic, or one that does not send at all, would stop
-  // every other port and the drain a table write waits for
+  // TX: a frame that finds the FIFO full, or its write side in the TX
+  // clock's reset, is dropped (Chili.CHIPS; Alex's default waits for room,
+  // and for the reset to end). Waiting would hold the data plane: a port
+  // slower than its traffic, or one whose TX clock has stopped in its reset
+  // (gmii_phy_if: a switch to a stopped TXC), would stop every other port
+  // and the drain a table write waits for
   axis_async_fifo_adapter #(
       .DEPTH          (TX_FIFO_DEPTH),
       .DROP_WHEN_FULL (1)

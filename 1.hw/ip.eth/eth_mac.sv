@@ -65,11 +65,14 @@ module eth_mac
       .rst (tx_fifo.rst)
   );
 
-  // A port never holds the data plane. Its TX FIFO drops a frame that finds
-  // it full. A frame that starts while the TX clock is stopped (tx_clk_ok
-  // 0: no link) is dropped here, whole: the FIFO may not take it (its
-  // write side waits for the TX clock's reset to end), and what it takes
-  // would go out stale once a link comes up. Each drop pulses tx_drop
+  // A port never holds the data plane. Its TX FIFO takes every beat at once
+  // (tready high): it drops a frame that finds it full or its write side in
+  // the TX clock's reset, which a stopped TX clock holds (a frame cut by
+  // that reset too: its start never leaves the FIFO). A frame that starts
+  // while the TX clock is stopped (tx_clk_ok 0: no link) is dropped here,
+  // whole: the FIFO, not in a reset, would keep it and send it stale once a
+  // link comes up. A frame that has started goes on into the FIFO: cutting
+  // it here would leave the FIFO without its end. Each drop pulses tx_drop
   logic  tx_in_frame;  // a frame has started and not ended
   logic  tx_drop_frame;  // the frame that has started is dropped
   logic  tx_drop_now;  // this beat is dropped

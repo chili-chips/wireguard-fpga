@@ -43,6 +43,13 @@
 //      a good FCS; up to 1000 Mb/s while TXC still runs, 20 frames out. Both
 //      switches may put a short pulse on the TX clock (the model does):
 //      gmii_phy_if holds the TX side in reset across them.
+//   7. The cable pulled at 1000 Mb/s, TXC stopped, while a long frame to
+//      port 1 comes in slowly: the speed detect reads 10 Mb/s, the mux goes
+//      to the stopped TXC, and the TX side stays in reset (no clock ends
+//      it). The demux still takes the frame and 10 broadcast frames at
+//      once, ports 2 to 4 send those, port 1 drops all 11, the demux is
+//      empty. A link at 1000 Mb/s again: port 1 sends two frames, whole and
+//      with a good FCS, and nothing of the cut one.
 //==========================================================================
 
 module tb
@@ -53,7 +60,9 @@ module tb
   localparam int N_FRAMES = 300;
   localparam int N_STOP = 50;  // phase 4's broadcast frames
   localparam int N_RELINK = 20;  // phase 5's frames to port 1
+  localparam int N_PULL = 10;  // phase 7's broadcast frames
   localparam int BEATS = 4;  // a 64-byte frame
+  localparam int LONG_BEATS = 60;  // phase 7's long frame (960 bytes)
   localparam int STALL_CLKS = 2000;  // a beat that waits this long: the demux is stuck
 
   // rst resets the MACs' async and sync logic, as the system reset does
@@ -162,10 +171,17 @@ module tb
     end
   end
 
-  // port 1's frames at 10 Mb/s (MII): a nibble a TXC, low nibble first, sampled
-  // in the middle of the clock. With p1_fcs on, each frame's FCS is checked:
-  // preamble and SFD off, the CRC-32 over the rest (FCS included) must leave
-  // the residue
+  // port 1's TX clock (the mux's output), its reset and the mux's select (1:
+  // TXC)
+  logic p1_tx_clk, p1_tx_rst, p1_sel;
+  assign p1_tx_clk = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_clk;
+  assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
+  assign p1_sel = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.tx_sel;
+
+  // port 1's frames: at 10 Mb/s (MII) a nibble a TX clock, at 1000 Mb/s
+  // (GMII) a byte, low nibble first, sampled in the middle of the clock. With
+  // p1_fcs on, each frame's FCS is checked: preamble and SFD off, the CRC-32
+  // over the rest (FCS included) must leave the residue
   bit p1_fcs = 1'b0;
   int p1_fcs_good, p1_fcs_bad;
   bit [3:0] p1_nib[$];
@@ -187,9 +203,10 @@ module tb
     p1_fcs_good = 0;
     p1_fcs_bad  = 0;
     forever begin
-      @(negedge gmii[0].mii_tx_clk);
+      @(negedge p1_tx_clk);
       if (gmii[0].txen) begin
         p1_nib.push_back(gmii[0].txd[3:0]);
+        if (!p1_sel) p1_nib.push_back(gmii[0].txd[7:4]);
       end
       else if (p1_nib.size() != 0) begin
         if (p1_fcs) begin
@@ -205,9 +222,6 @@ module tb
   // (4 ns) is a short pulse of a switch; the TX side must be in reset at it.
   // Counted from the first clock edge after the reset (before it, a random
   // start value is no edge)
-  logic p1_tx_clk, p1_tx_rst;
-  assign p1_tx_clk = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_clk;
-  assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
   int p1_short, p1_short_bad;  // short phases; of them, out of reset
 
   initial begin
@@ -232,20 +246,28 @@ module tb
     end
   end
 
+  int max_wait;  // the longest a beat waited for tready, from where it is cleared
+
   task automatic check(input string what, input bit ok);
     $display("%t %s: %s", $time, ok ? "ok  " : "FAIL", what);
     if (!ok) fails++;
   endtask
 
-  // one frame of BEATS beats to dst; 0 when a beat waited STALL_CLKS
-  task automatic send(input dpe_addr_t dst, input byte_t n, output bit ok);
+  // one frame of beats beats to dst, gap clocks without tvalid after each
+  // but the last; 0 when a beat waited STALL_CLKS
+  task automatic send(input dpe_addr_t dst, input byte_t n, output bit ok,
+                      input int beats = BEATS, input int gap = 0);
     ok = 1'b1;
-    for (int b = 0; b < BEATS; b++) begin
+    for (int b = 0; b < beats; b++) begin
       int w = 0;
+      if (b != 0 && gap != 0) begin
+        from_dpe.tvalid <= 1'b0;
+        repeat (gap) @(posedge clk);
+      end
       from_dpe.tvalid    <= 1'b1;
       from_dpe.tdata     <= {n, 8'(b), 112'h0102_0304_0506_0708_090A_0B0C_0D0E};
       from_dpe.tkeep     <= '1;
-      from_dpe.tlast     <= b == BEATS - 1;
+      from_dpe.tlast     <= b == beats - 1;
       from_dpe.tuser     <= '0;
       from_dpe.tuser.dst <= dst;
       from_dpe.tid       <= '0;
@@ -258,6 +280,7 @@ module tb
         end
         @(posedge clk);
       end
+      if (w > max_wait) max_wait = w;
     end
     from_dpe.tvalid <= 1'b0;
   endtask
@@ -463,6 +486,68 @@ module tb
     check($sformatf("6: port 1 sent all %0d at 1000 Mb/s (%0d), no drop (%0d)", N_RELINK,
                     frames_out[0] - out0, drops[0] - d0),
           sent == N_RELINK && frames_out[0] - out0 == N_RELINK && drops[0] == d0);
+
+    // 7. the cable pulled at 1000 Mb/s in a slow frame to port 1, TXC stopped:
+    // the mux goes to the stopped TXC, and the TX side stays in its reset
+    @(negedge clk2m5);
+    p1_txc_on = 1'b0;  // the PHY drives no TXC at 1000 Mb/s
+    p1_rx_on  = 1'b0;  // nor an RX clock once the cable is out
+    #5us;
+    d0   = drops[0];
+    base = frames_out;
+    fork
+      send(DPE_ADDR_ETH_1, 8'd77, ok, LONG_BEATS, 40);  // a beat every 41 clocks
+      begin
+        repeat (400) @(posedge clk);  // 10 beats into it
+        @(negedge clk125);
+        p1_rx_1g = 1'b0;  // the cable pulled
+      end
+    join
+    check("7: the demux took the long frame to port 1 whole, the cable pulled in it", ok);
+    #20us;
+    check($sformatf("7: port 1 at 10 Mb/s (%0d), on the stopped TXC (%0d), TX side in reset (%0d), TX clock stopped (%0d)",
+                    speed[0], p1_sel, p1_tx_rst, tx_clk_ok[0]),
+          speed[0] == 2'b00 && p1_sel && p1_tx_rst && !tx_clk_ok[0]);
+    max_wait = 0;
+    sent     = 0;
+    for (int n = 0; n < N_PULL; n++) begin
+      send(DPE_ADDR_BCAST, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+      repeat (76) @(posedge clk);
+    end
+    check($sformatf("7: the demux took all %0d broadcast frames (took %0d), no beat waited over 4 clocks (%0d)",
+                    N_PULL, sent, max_wait), sent == N_PULL && max_wait <= 4);
+    #20us;
+    check($sformatf("7: ports 2 to 4 sent all of them (%0d %0d %0d), port 1 none (%0d)",
+                    frames_out[1] - base[1], frames_out[2] - base[2], frames_out[3] - base[3],
+                    frames_out[0] - base[0]),
+          frames_out[1] - base[1] == N_PULL && frames_out[2] - base[2] == N_PULL &&
+          frames_out[3] - base[3] == N_PULL && frames_out[0] == base[0]);
+    check($sformatf("7: port 1 counted %0d drops (the long frame and %0d), the others none (%0d %0d %0d)",
+                    drops[0] - d0, N_PULL, drops[1], drops[2], drops[3]),
+          drops[0] - d0 == N_PULL + 1 && drops[1] == 0 && drops[2] == 0 && drops[3] == 0);
+    check("7: the demux is empty (drained)", demux_empty());
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // a link at 1000 Mb/s again, TXC still stopped
+    #30us;
+    check($sformatf("7: link at 1000 Mb/s (speed %0d): port 1's TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b10 && tx_clk_ok[0]);
+    d0     = drops[0];
+    out0   = frames_out[0];
+    good0  = p1_fcs_good;
+    p1_fcs = 1'b1;
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("7: the demux took a frame to port 1", ok);
+      repeat (76) @(posedge clk);
+    end
+    #20us;
+    check($sformatf("7: port 1 sent just the two (%0d), FCS good (%0d, %0d bad), no drop",
+                    frames_out[0] - out0, p1_fcs_good - good0, p1_fcs_bad),
+          frames_out[0] - out0 == 2 && p1_fcs_good - good0 == 2 && p1_fcs_bad == 0 &&
+          drops[0] == d0);
+
     check($sformatf("port 1's TX clock: %0d short phases (under 4 ns), %0d out of reset",
                     p1_short, p1_short_bad), p1_short_bad == 0);
 
