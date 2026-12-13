@@ -55,6 +55,10 @@
 //   8. 20 frames to port 1 at 10 Mb/s, queued in its TX FIFO, then a link
 //      at 1000 Mb/s: the TX reset across the switch wipes them and cuts the
 //      one on the pins. Each is whole on the pins or counted dropped, once.
+//      6 more frames to port 1 in that reset, from the TX FIFO's write side
+//      entering it on: they are dropped as they come in while the FIFO
+//      pulses its wiped frames, so tx_drop carries 2 on some clocks (both
+//      counted: the sum checked, and the 2 seen).
 //   9. A re-link at 10 Mb/s in a long frame to port 1 that comes in slowly:
 //      the switch's reset comes and goes in the frame. Nothing of it goes
 //      out, it is counted once, and two frames after it go out whole.
@@ -64,9 +68,20 @@
 //   10. Broadcast frames, one each 2 us, across four speed changes of port
 //      1: the demux takes each at once, ports 2 to 4 send all; each frame
 //      to port 1 is whole on the pins or counted dropped, once.
+//   11. Down to 10 Mb/s, two frames to port 1, and its TXC stops on the
+//      first one's last nibble (its MAC holds the frame's end, not yet
+//      counted done); then a link at 1000 Mb/s: the reset ends the frame on
+//      the pins short of that nibble, and both frames are counted dropped,
+//      none whole. Then two frames whole at 1000 Mb/s.
+//   12. 100 frames to port 1 back to back at 1000 Mb/s, then down to 10
+//      Mb/s with frames still queued: the GTX clock runs into the reset, so
+//      the done count sees edges in it before the TX FIFO's flush reads it.
+//      Each frame whole on the pins or counted dropped, once.
 //   Throughout, each frame on port 1's pins is checked: whole (FCS and the
 //   data send() made: no part lost, no two frames merged) or cut short by a
-//   TX reset (counted as dropped: phases 8 and 10).
+//   TX reset (counted as dropped: phases 8, 10, 11 and 12). And on each edge of
+//   port 1's TX clock in its reset (risen before that edge), the MAC must
+//   put no tx_en on the pins and no frame done to its TX FIFO.
 //==========================================================================
 
 module tb
@@ -82,6 +97,8 @@ module tb
   localparam int LONG_BEATS = 60;  // phase 7's long frame (960 bytes)
   localparam int STALL_CLKS = 2000;  // a beat that waits this long: the demux is stuck
   localparam int N_QUEUE = 20;  // phase 8's frames to port 1, queued at 10 Mb/s
+  localparam int N_IN_RST = 6;  // phase 8's frames to port 1 in the TX reset
+  localparam int N_BURST = 100;  // phase 12's frames to port 1, back to back at 1000 Mb/s
   localparam int N_SWITCH = 56;  // phase 9's broadcast frames, across three switches
   localparam int SLOW_GAP = 100;  // phase 9's long frame: a beat every 101 clocks (75 us)
 
@@ -191,6 +208,21 @@ module tb
     end
   end
 
+  // clocks on which port 1's tx_drop carried 2: a frame its TX reset wiped
+  // and one dropped as it came in, on the same clock
+  int p1_drop2;
+  initial p1_drop2 = 0;
+  always @(posedge clk) begin
+    if (!rst && tx_drop[0] == 2'd2) p1_drop2 <= p1_drop2 + 1;
+  end
+
+  // frames port 1's TX FIFO counted as wiped by a TX reset (its flush pulses)
+  int p1_flush;
+  initial p1_flush = 0;
+  always @(posedge clk) begin
+    if (!rst && g_eth[0].u_eth.tx_fifo_flush) p1_flush <= p1_flush + 1;
+  end
+
   // port 1's TX clock (the mux's output), its reset, the mux's select (1:
   // TXC) and the reset across a switch
   logic p1_tx_clk, p1_tx_rst, p1_sel, p1_sw_rst;
@@ -198,6 +230,47 @@ module tb
   assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
   assign p1_sel = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.tx_sel;
   assign p1_sw_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.tx_sw_rst;
+
+  // on each edge of port 1's TX clock in its TX reset, the MAC puts no tx_en
+  // on the pins (the pin flop's input) and no frame done to its TX FIFO (the
+  // done count must hold from the reset on). Checked from 1 ns after the
+  // reset rose: an edge in the same time step races it, as on a board
+  logic p1_mac_tx_en, p1_frame_done;
+  assign p1_mac_tx_en  = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_en;
+  assign p1_frame_done = g_eth[0].u_eth.eth.tx_frame_done;
+  bit p1_rst_old = 1'b0;  // p1_tx_rst high for 1 ns or more
+  int p1_rst_edges, p1_rst_bad;  // TX clock edges in the reset; of them, with tx_en or done
+
+  initial begin
+    forever begin
+      @(posedge p1_tx_rst);
+      #1ns;
+      p1_rst_old = p1_tx_rst;
+    end
+  end
+  initial begin
+    forever begin
+      @(negedge p1_tx_rst);
+      p1_rst_old = 1'b0;
+    end
+  end
+  initial begin
+    p1_rst_edges = 0;
+    p1_rst_bad   = 0;
+    @(posedge rst);
+    @(negedge rst);
+    forever begin
+      @(posedge p1_tx_clk);
+      if (p1_rst_old) begin
+        p1_rst_edges++;
+        if (p1_mac_tx_en || p1_frame_done) begin
+          p1_rst_bad++;
+          $display("%t FAIL: port 1's TX reset: an edge with tx_en %0d, frame done %0d", $time,
+                   p1_mac_tx_en, p1_frame_done);
+        end
+      end
+    end
+  end
 
   // port 1's frames: at 10 Mb/s (MII) a nibble a TX clock, at 1000 Mb/s
   // (GMII) a byte, low nibble first, sampled in the middle of the clock. With
@@ -425,7 +498,7 @@ module tb
 
   initial begin
     bit ok, mid_frame;
-    int sent, d0, out0, good0, whole0, broken0;
+    int sent, d0, out0, good0, whole0, broken0, drop2_0, flush0;
     time t_first, t_last;  // phase 9: the long frame's first and last beat
     int base[4];  // frames out before phase 1: a random start may leave a stray txen edge
     // a rising edge of the resets before any clock edge: the PHY interface's
@@ -702,15 +775,35 @@ module tb
     check($sformatf("8: the demux took all %0d frames to port 1 (took %0d), %0d out so far, no drop",
                     N_QUEUE, sent, p1_whole - whole0),
           sent == N_QUEUE && p1_whole - whole0 <= 2 && drops[0] == d0);
-    @(negedge clk125);
-    p1_rx_1g = 1'b1;  // TXC still runs
+    drop2_0 = p1_drop2;
+    fork
+      begin
+        @(negedge clk125);
+        p1_rx_1g = 1'b1;  // TXC still runs
+      end
+      begin
+        // frames to port 1 from the TX FIFO's write side entering the reset
+        // on: dropped as they come in, a drop every 4 clocks while the FIFO
+        // pulses its wiped frames (one a clock)
+        @(posedge g_eth[0].u_eth.eth.tx_fifo.fifo_inst.s_rst_sync3_reg);
+        sent = 0;
+        for (int n = 0; n < N_IN_RST; n++) begin
+          send(DPE_ADDR_ETH_1, 8'(n), ok);
+          if (!ok) break;
+          sent++;
+        end
+      end
+    join
     #30us;
-    check($sformatf("8: link at 1000 Mb/s (speed %0d), TX clock running (%0d)", speed[0],
-                    tx_clk_ok[0]), speed[0] == 2'b10 && tx_clk_ok[0]);
+    check($sformatf("8: link at 1000 Mb/s (speed %0d), TX clock running (%0d), the demux took all %0d frames in the reset (took %0d)",
+                    speed[0], tx_clk_ok[0], N_IN_RST, sent),
+          speed[0] == 2'b10 && tx_clk_ok[0] && sent == N_IN_RST);
     check($sformatf("8: port 1: of %0d, %0d whole on the pins, %0d counted dropped (%0d broken on the pins)",
-                    N_QUEUE, p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
-          p1_whole - whole0 + drops[0] - d0 == N_QUEUE && drops[0] - d0 >= N_QUEUE - 2 &&
-          p1_broken - broken0 <= 1);
+                    N_QUEUE + N_IN_RST, p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
+          p1_whole - whole0 + drops[0] - d0 == N_QUEUE + N_IN_RST &&
+          drops[0] - d0 >= N_QUEUE + N_IN_RST - 2 && p1_broken - broken0 <= 1);
+    check($sformatf("8: a wiped frame and a frame dropped in the reset on one clock (tx_drop 2, %0d clocks)",
+                    p1_drop2 - drop2_0), p1_drop2 - drop2_0 >= 1);
 
     // 9. a re-link (to 10 Mb/s) in a long frame to port 1 that comes in
     // slowly: the switch's reset comes and goes in the frame. Nothing of the
@@ -826,12 +919,87 @@ module tb
           p1_broken - broken0 <= 4);
     check("10: the demux is empty (drained)", demux_empty());
 
+    // 11. down to 10 Mb/s, two frames to port 1, its TXC stopped on the
+    // first one's last nibble (the MAC holds the frame's end, its done not
+    // yet counted), then a link at 1000 Mb/s: the reset ends the frame short
+    // of that nibble, and both are counted dropped, none whole
+    @(negedge clk2m5);
+    p1_rx_1g = 1'b0;
+    #30us;
+    check($sformatf("11: down to 10 Mb/s (speed %0d), TX clock running (%0d)", speed[0],
+                    tx_clk_ok[0]), speed[0] == 2'b00 && tx_clk_ok[0]);
+    d0      = drops[0];
+    whole0  = p1_whole;
+    broken0 = p1_broken;
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("11: the demux took a frame to port 1", ok);
+    end
+    @(posedge p1_frame_done);  // the first frame's last nibble on the pin flop's input
+    @(negedge clk2m5);  // in that TX clock, its low phase
+    p1_txc_on = 1'b0;
+    mid_frame = p1_frame_done;
+    #5us;
+    @(negedge clk125);
+    p1_rx_1g = 1'b1;  // TXC stays stopped
+    #30us;
+    check($sformatf("11: TXC stopped on a frame's end (done %0d); link at 1000 Mb/s (speed %0d), TX clock running (%0d)",
+                    mid_frame, speed[0], tx_clk_ok[0]),
+          mid_frame && speed[0] == 2'b10 && tx_clk_ok[0]);
+    check($sformatf("11: port 1: of 2, %0d whole on the pins, %0d counted dropped (%0d broken on the pins)",
+                    p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
+          p1_whole == whole0 && drops[0] - d0 == 2 && p1_broken - broken0 == 1);
+    d0     = drops[0];
+    whole0 = p1_whole;
+    for (int n = 0; n < 2; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      check("11: the demux took a frame to port 1", ok);
+      repeat (76) @(posedge clk);
+    end
+    #20us;
+    check($sformatf("11: port 1 sent both whole at 1000 Mb/s (%0d), no drop", p1_whole - whole0),
+          p1_whole - whole0 == 2 && drops[0] == d0);
+    check("11: the demux is empty (drained)", demux_empty());
+
+    // 12. frames queued at 1000 Mb/s, then down to 10 Mb/s: the GTX clock
+    // runs on into the reset, so the done count sees TX clock edges before
+    // the flush reads it; each frame whole on the pins or counted, once
+    @(negedge clk2m5);
+    p1_txc_on = 1'b1;  // the PHY drives TXC again (the mux is on the GTX clock)
+    #5us;
+    d0      = drops[0];
+    whole0  = p1_whole;
+    broken0 = p1_broken;
+    flush0  = p1_flush;
+    sent    = 0;
+    for (int n = 0; n < N_BURST; n++) begin
+      send(DPE_ADDR_ETH_1, 8'(n), ok);
+      if (!ok) break;
+      sent++;
+    end
+    @(negedge clk2m5);
+    p1_rx_1g = 1'b0;  // down to 10 Mb/s, frames still queued
+    #30us;
+    check($sformatf("12: the demux took all %0d frames to port 1 (took %0d); down to 10 Mb/s (speed %0d), TX clock running (%0d)",
+                    N_BURST, sent, speed[0], tx_clk_ok[0]),
+          sent == N_BURST && speed[0] == 2'b00 && tx_clk_ok[0]);
+    check($sformatf("12: port 1: of %0d, %0d whole on the pins, %0d counted dropped (%0d broken on the pins)",
+                    N_BURST, p1_whole - whole0, drops[0] - d0, p1_broken - broken0),
+          p1_whole - whole0 + drops[0] - d0 == N_BURST && drops[0] - d0 >= 1 &&
+          p1_broken - broken0 <= 1);
+    check($sformatf("12: the TX reset wiped most of them from the TX FIFO (%0d of %0d drops)",
+                    p1_flush - flush0, drops[0] - d0),
+          p1_flush - flush0 >= N_BURST / 2);
+    check("12: the demux is empty (drained)", demux_empty());
+
     check($sformatf("port 1: %0d frames whole on its pins, %0d cut by a TX reset, %0d broken otherwise",
                     p1_whole, p1_broken - p1_broken_bad, p1_broken_bad), p1_broken_bad == 0);
     check($sformatf("port 1's TX clock: %0d short phases (under 4 ns), %0d out of reset",
                     p1_short, p1_short_bad), p1_short_bad == 0);
     check($sformatf("port 1's TX clock: %0d switches, %0d before the TX side saw the reset",
                     p1_sw, p1_sw_bad), p1_sw_bad == 0);
+    check($sformatf("port 1's TX reset: %0d TX clock edges in it, %0d with tx_en or a frame done",
+                    p1_rst_edges, p1_rst_bad), p1_rst_edges > 0 && p1_rst_bad == 0);
 
     $display("RESULT: %s (%0d failed)", fails == 0 ? "PASS" : "FAIL", fails);
     $finish;

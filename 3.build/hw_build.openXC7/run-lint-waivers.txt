@@ -38,6 +38,10 @@ verilator ^%Warning-UNUSEDSIGNAL: .*'NC_[A-Za-z0-9_]+'
 # is mirrored across the instruction space (soc_cpu.PICORV32.sv: _decode)
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/ip\.cpu/imem\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(raddr|waddr)'\[31:[0-9]+\]$
 
+# axis_async_fifo reads m_frame_done only with COUNT_FLUSH (the TX FIFOs); the
+# RX FIFO ties it low and leaves it unread
+verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+:[0-9]+: Signal is not used: 'm_frame_done'$
+
 # PeakRDL regblock output (generated, rewritten by MakefileCSR), as on openPCIE:
 # - field_combo / field_storage are unpacked structs whose members are each
 #   written by their own always_comb / always_ff. Legal SV (one longest static
@@ -261,7 +265,7 @@ checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\
 # s_unread_reg, then s_flush_cnt_reg. Both are counts, each safe late: a late
 # read pointer drops a frame rather than commit it (not counted then), a late
 # done count leaves s_unread_reg one higher until it arrives, and the flush
-# waits a clock past the reset for it (axis_async_fifo)
+# waits 4 clocks into the reset for it (axis_async_fifo)
 checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.([a-z_]+\.)?(s_unread_reg|s_flush_cnt_reg) \[[0-9:]+\]' reconv/reconvergence: register combines 2 signals .*\(u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.([a-z_]+\.)?m_done_gray_reg, u_eth_[1-4]\.eth\.tx_fifo\.fifo_inst\.rd_ptr_gray_reg\)
 # checkrtl, eth_mac_1g_gmii_fifo: the 2-bit link speed, synchronized bit by bit:
 # speed_reg takes it only when two consecutive samples agree (see cdc CDC-6)

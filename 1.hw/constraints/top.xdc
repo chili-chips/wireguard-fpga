@@ -488,12 +488,12 @@ set_bus_skew -from [get_cells {u_eth_4/eth/rx_fifo/fifo_inst/rd_ptr_reg_reg[*] u
 set_bus_skew -from [get_cells {u_eth_4/eth/rx_fifo/fifo_inst/wr_ptr_sync_commit_reg_reg[*] u_eth_4/eth/rx_fifo/fifo_inst/wr_ptr_update_reg_reg}] -to [get_cells {u_eth_4/eth/rx_fifo/fifo_inst/wr_ptr_commit_sync_reg_reg[*] u_eth_4/eth/rx_fifo/fifo_inst/wr_ptr_update_sync1_reg_reg}] 8.000
 set_bus_skew -from [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/rd_ptr_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/rd_ptr_gray_reg_reg[*]}] -to [get_cells u_eth_4/eth/tx_fifo/fifo_inst/rd_ptr_gray_sync1_reg_reg[*]] 8.000
 set_bus_skew -from [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_sync_commit_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_update_reg_reg}] -to [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_commit_sync_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/wr_ptr_update_sync1_reg_reg}] 8.000
-# the TX FIFOs' done-frame count (COUNT_FLUSH) crosses gray-coded, as the read
-# pointer
-set_bus_skew -from [get_cells {u_eth_1/eth/tx_fifo/fifo_inst/g_count_flush.m_done_reg_reg[*] u_eth_1/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]}] -to [get_cells u_eth_1/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
-set_bus_skew -from [get_cells {u_eth_2/eth/tx_fifo/fifo_inst/g_count_flush.m_done_reg_reg[*] u_eth_2/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]}] -to [get_cells u_eth_2/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
-set_bus_skew -from [get_cells {u_eth_3/eth/tx_fifo/fifo_inst/g_count_flush.m_done_reg_reg[*] u_eth_3/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]}] -to [get_cells u_eth_3/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
-set_bus_skew -from [get_cells {u_eth_4/eth/tx_fifo/fifo_inst/g_count_flush.m_done_reg_reg[*] u_eth_4/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]}] -to [get_cells u_eth_4/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
+# the TX FIFOs' done-frame count (COUNT_FLUSH) is a gray counter (one bit a
+# step) and crosses as the read pointer does
+set_bus_skew -from [get_cells u_eth_1/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]] -to [get_cells u_eth_1/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
+set_bus_skew -from [get_cells u_eth_2/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]] -to [get_cells u_eth_2/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
+set_bus_skew -from [get_cells u_eth_3/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]] -to [get_cells u_eth_3/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
+set_bus_skew -from [get_cells u_eth_4/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_reg_reg[*]] -to [get_cells u_eth_4/eth/tx_fifo/fifo_inst/g_count_flush.m_done_gray_sync1_reg_reg[*]] 8.000
 
 ### Input/Output Delay ###
 # GE PHY is Realtek RTL8211EG (AX7201 User Manual; carrier schematic), on all 4 ports.

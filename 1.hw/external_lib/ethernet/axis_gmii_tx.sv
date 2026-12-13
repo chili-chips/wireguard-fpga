@@ -122,9 +122,17 @@ module axis_gmii_tx #(
   // Chili.CHIPS: a frame is whole once its last byte (MII: its last nibble)
   // has left gmii_txd: tx_frame_done pulses on that clock, out of reset. A
   // reset ends the frame on the pins at once, also the byte it would put out
-  // on that clock (gmii_tx_en low), so a frame is whole on the pins exactly
-  // when tx_frame_done counts it. axis_async_fifo counts the others as lost
-  // (a TX reset: gmii_phy_if's clock switch)
+  // on that clock (gmii_tx_en low), so a frame is whole on the pins when
+  // tx_frame_done counts it. axis_async_fifo counts the others as lost (a TX
+  // reset: gmii_phy_if's clock switch). Both are gated by rst itself, which
+  // asserts asynchronously: the count must hold from the reset on, before
+  // the FIFO's flush reads it, also with a slow or stopped clock, and the
+  // MAC's own flops may take that reset an edge apart, so a later gate (a
+  // synchronized copy of rst) would let a cut frame count as whole. The cost:
+  // rst reaches the pin flop and the count by untimed paths (its assertion
+  // is false-pathed), a few ns apart, so a reset that rises within that
+  // difference of the very edge that ends a frame may count one frame wrong
+  // at most (a TX reset comes only at a link up or speed change)
   assign gmii_tx_en    = gmii_tx_en_reg & ~rst;
   assign tx_frame_done = gmii_tx_en_reg & ~gmii_tx_en_next & ~rst;
 

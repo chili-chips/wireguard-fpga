@@ -45,12 +45,15 @@ lint_off -rule UNUSEDPARAM -file "*/csr_build/generated-files/csr_pkg.sv" -match
 lint_off -rule CMPCONST -file "*/csr_build/generated-files/csr.sv" -match "Comparison is constant due to limited range"
 // csr.eth_drops[k].tx.count adds up to 2 a clock (incrwidth = 2): the sum
 // widens the 2-bit incrvalue, as intended
-lint_off -rule WIDTHEXPAND -file "*/csr_build/generated-files/csr.sv" -match "Operator ADD expects 3* bits on the RHS, but RHS's SEL generates 2 bits*"
+lint_off -rule WIDTHEXPAND -file "*/csr_build/generated-files/csr.sv" -match "Operator ADD expects 32 bits on the RHS, but RHS's SEL generates 2 bits."
+lint_off -rule WIDTHEXPAND -file "*/csr_build/generated-files/csr.sv" -match "Operator ADD expects 33 bits on the RHS, but RHS's SEL generates 2 bits."
 // external_lib, as in run-lint-waivers.txt: a reset synchronizer's output resets
 // async and sync logic by design; an axis_fifo with ID_ENABLE = 0 reads no tid;
+// an axis_async_fifo without COUNT_FLUSH reads no m_frame_done (the RX FIFO);
 // the MAC FIFO's receive tuser (bad frame) is not used
 lint_off -rule SYNCASYNCNET -file "*/external_lib/axis/sync_reset.sv" -match "*'*sync_reg'"
 lint_off -rule SYNCASYNCNET -file "*/external_lib/ethernet/gmii_phy_if.sv" -match "*'*_rst_reg'"
 lint_off -rule UNUSEDSIGNAL -file "*/external_lib/axis/axis_fifo.sv" -match "Signal is not used: 's_axis_tid'"
+lint_off -rule UNUSEDSIGNAL -file "*/external_lib/axis/axis_async_fifo.sv" -match "Signal is not used: 'm_frame_done'"
 lint_off -rule UNUSEDSIGNAL -file "*/external_lib/ethernet/eth_mac_1g_gmii_fifo.sv" -match "Signal is not used: 'rx_axis_tuser'"
 lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"

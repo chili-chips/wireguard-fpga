@@ -22,7 +22,7 @@
 // is in the read side's reset (Alex's FIFO holds it low then): what comes
 // in meanwhile is dropped, so the writer never waits on the read clock.
 // Added: m_frame_done and s_status_flush, the frames a reset of the read
-// side wipes (committed, not yet done), counted exactly
+// side wipes (committed, not yet done), counted
 
 /*
  * AXI4-Stream asynchronous frame FIFO
@@ -540,20 +540,33 @@ module axis_async_fifo #(
   // through s_rst_sync3_reg, so each frame committed and not yet done is
   // lost: in the memory, being read, or in the reader (the MAC). The write
   // side counts them: frames committed less frames done (s_unread_reg). The
-  // done count crosses gray-coded, as rd_ptr_gray_reg does. It is reset with
-  // s_rst only, never with m_rst (a frame done just before m_rst would be
-  // lost to the count), through a reset synchronizer of its own: m_rst also
-  // sets m_rst_sync3_reg. m_frame_done is low in m_rst, so the count holds
-  // from m_rst on, and s_rst_sync3_reg rises two s_clk edges after m_rst or
-  // later: one clock after that the synchronized count is final, and what
-  // s_unread_reg holds then is lost (s_flush: moved to s_flush_cnt_reg,
-  // which pulses s_status_flush once a clock). No frame is committed in the
-  // reset (s_drop_rst; with DROP_WHEN_FULL clear, tready is low). A frame
-  // still done after s_rst (committed before it) is counted below 0 never:
+  // done count is a gray counter that steps in place (no binary copy), so a
+  // step changes one bit: an edge that m_rst or a short clock pulse catches
+  // in mid-step leaves the old count or the new one, never another, and the
+  // count crosses as rd_ptr_gray_reg does. It is reset with s_rst only, never
+  // with m_rst (a frame done just before m_rst would be lost to the count),
+  // through a reset synchronizer of its own: m_rst also sets
+  // m_rst_sync3_reg. s_rst without m_rst is safe here only because a TX
+  // clock restart always comes with a switch reset, eth_mac drops while
+  // tx_clk_ok is low, and a PLL relock outlasts any frame.
+  // m_frame_done is low in m_rst, so the count's last step is at an m_clk
+  // edge no later than m_rst plus its path to m_frame_done (untimed: the
+  // Ethernet TX reset's assertion is false-pathed, a few ns). s_rst_sync3_reg
+  // rises two s_clk edges after m_rst or later, and the flush (s_flush) waits
+  // 4 clocks more (s_flush_arm_reg): it reads the count the synchronizer took
+  // 4 s_clk periods or more after m_rst (50 ns at 80 MHz), which leaves the
+  // gray bits over 40 ns to cross (set_bus_skew bounds their skew to 8 ns,
+  // not their delay: the clocks are false-pathed, as for rd_ptr_gray_reg).
+  // What s_unread_reg holds then is lost (moved to s_flush_cnt_reg, which
+  // pulses s_status_flush once a clock). m_rst must last that long (the
+  // Ethernet TX reset lasts over 1 us). No frame is committed in the reset
+  // (s_drop_rst; with DROP_WHEN_FULL clear, tready is low). A frame still
+  // done after s_rst (committed before it) is counted below 0 never:
   // s_unread_reg stops at 0. At most 2**ADDR_WIDTH frames in the memory and
-  // two in the reader: FRAMES_W bits hold the counts
+  // four past it (the two read pipeline stages, the adapter's word, the
+  // MAC's frame): FRAMES_W bits hold the counts
   if (COUNT_FLUSH) begin : g_count_flush
-    localparam int FRAMES_W = ADDR_WIDTH + 1;
+    localparam int FRAMES_W = $clog2(2 ** ADDR_WIDTH + 4 + 1);
 
     function automatic logic [FRAMES_W-1:0] gray2bin(input logic [FRAMES_W-1:0] g);
       logic [FRAMES_W-1:0] b;
@@ -570,10 +583,9 @@ module axis_async_fifo #(
 
     (* ASYNC_REG = "TRUE", SHREG_EXTRACT = "NO" *)
     logic [ 1:0]         m_done_rst_sync_reg;  // s_rst in m_clk, not m_rst
-    logic [FRAMES_W-1:0] m_done_reg;  // frames done (read side)
-    logic [FRAMES_W-1:0] m_done_gray_reg;
-    logic [FRAMES_W-1:0] m_done_inc;
-    assign               m_done_inc = m_done_reg + 1'b1;
+    logic [FRAMES_W-1:0] m_done_gray_reg;  // frames done (read side), gray-coded
+    logic [FRAMES_W-1:0] m_done_inc;  // the count plus one, binary
+    assign               m_done_inc = gray2bin(m_done_gray_reg) + 1'b1;
 
     always_ff @(posedge m_clk or posedge s_rst) begin
       if (s_rst) begin
@@ -586,11 +598,9 @@ module axis_async_fifo #(
 
     always_ff @(posedge m_clk) begin
       if (m_done_rst_sync_reg[1]) begin
-        m_done_reg      <= '0;
         m_done_gray_reg <= '0;
       end
       else if (m_frame_done) begin
-        m_done_reg      <= m_done_inc;
         m_done_gray_reg <= m_done_inc ^ (m_done_inc >> 1);
       end
     end
@@ -611,9 +621,9 @@ module axis_async_fifo #(
     assign               s_unread_next = (s_unread_sum > {1'b0, s_done_new})
                                        ? FRAMES_W'(s_unread_sum - {1'b0, s_done_new})
                                        : '0;
-    logic                s_flush_arm_reg;  // s_rst_sync3_reg a clock ago
+    logic [3:0]          s_flush_arm_reg;  // s_rst_sync3_reg 1 to 4 clocks ago
     logic                s_flush;  // in the read side's reset, the done count final
-    assign               s_flush         = s_rst_sync3_reg & s_flush_arm_reg;
+    assign               s_flush         = s_rst_sync3_reg & s_flush_arm_reg[3];
     logic [FRAMES_W-1:0] s_flush_cnt_reg;  // frames wiped, still to pulse
     logic [FRAMES_W-1:0] s_flush_cnt_dec;  // less the one pulsed this clock
     assign               s_flush_cnt_dec = s_flush_cnt_reg - FRAMES_W'(|s_flush_cnt_reg);
@@ -626,7 +636,7 @@ module axis_async_fifo #(
         m_done_gray_sync2_reg <= '0;
         s_done_prev_reg       <= '0;
         s_unread_reg          <= '0;
-        s_flush_arm_reg       <= 1'b0;
+        s_flush_arm_reg       <= '0;
         s_flush_cnt_reg       <= '0;
         s_status_flush_reg    <= 1'b0;
       end
@@ -634,7 +644,7 @@ module axis_async_fifo #(
         m_done_gray_sync1_reg <= m_done_gray_reg;
         m_done_gray_sync2_reg <= m_done_gray_sync1_reg;
         s_done_prev_reg       <= s_done;
-        s_flush_arm_reg       <= s_rst_sync3_reg;
+        s_flush_arm_reg       <= {s_flush_arm_reg[2:0], s_rst_sync3_reg};
         s_status_flush_reg    <= |s_flush_cnt_reg;
         if (s_flush) begin
           s_unread_reg    <= '0;
@@ -659,9 +669,7 @@ module axis_async_fifo #(
 `endif
   end
   else begin : g_no_count_flush
-    assign s_status_flush = 1'b0;
-    logic  NC_frame_done;  // not read without COUNT_FLUSH
-    assign NC_frame_done  = m_frame_done;
+    assign s_status_flush = 1'b0;  // m_frame_done not read (a lint waiver)
   end
 
   assign m_axis_tready_pipe = m_axis_tready;

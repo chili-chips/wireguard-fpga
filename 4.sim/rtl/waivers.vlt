@@ -5,8 +5,6 @@
 // Block-level benches: no warnings from vendor models and generated code
 // (run-lint.sh checks the generated code with its own waivers)
 `verilator_config
-// no-connect signals (NC_), unused by design, as run-lint-waivers.txt
-lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
 // trng_bank SIM_ONLY ring model: its stage delays are >= 330 ps at runtime, never #0
 lint_off -rule ZERODLY -file "*/ip.infra/trng/trng_bank.sv"
 lint_off -file "*/models/no-change/*"
@@ -18,11 +16,13 @@ lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"
 // own fields (dpe's from_csr), as run-lint-waivers.txt
 lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe.sv" -match "*Bits of signal are not used: 'from_csr'*"
 // external_lib is linted in full; the same waivers as run-lint-waivers.txt:
-// a reset synchronizer's output resets async and sync logic by design, and
-// the MAC FIFO's receive tuser (bad frame) is not used
+// a reset synchronizer's output resets async and sync logic by design;
+// the MAC FIFO's receive tuser (bad frame) is not used; an axis_async_fifo
+// without COUNT_FLUSH (the RX FIFO) reads no m_frame_done
 lint_off -rule SYNCASYNCNET -file "*/external_lib/axis/sync_reset.sv"
 lint_off -rule SYNCASYNCNET -file "*/external_lib/ethernet/gmii_phy_if.sv"
 lint_off -rule UNUSEDSIGNAL -file "*/external_lib/ethernet/eth_mac_1g_gmii_fifo.sv" -match "*rx_axis_tuser*"
+lint_off -rule UNUSEDSIGNAL -file "*/external_lib/axis/axis_async_fifo.sv" -match "*'m_frame_done'*"
 // gmii2gmii_test: its reset is driven from an initial block and resets the
 // MAC's async and sync logic
 lint_off -rule SYNCASYNCNET -file "*/gmii2gmii_test/tb.sv"
