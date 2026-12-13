@@ -889,6 +889,33 @@ int main(void) {
         wg_handshake_wipe(&r);
     }
 
+    // 8b. a session with no data either way, only persistent keepalives: the
+    // initiator rekeys on its first keepalive at REKEY_AFTER_TIME or later,
+    // as after data (Linux: keep_key_fresh runs after every packet sent)
+    {
+        fresh(dev_priv);
+        int kn  = wg_peer_add(peer.pub, psk, &src);
+        tm_peer = kn;
+        const wg_peer_t *p = wg_peer(kn);
+        wg_handshake_t   r;
+        check("keepalive only: we initiate, the session live",
+              kn > 0 && our_handshake(kn, &peer, psk, 0x9201, &r) && p->live && (p->tm & WG_TM_INITIATOR));
+        wg_peer_set_keepalive(kn, 25);
+        uint32_t rk0 = wg_stats()->rekeys, ka0 = wg_stats()->keepalive_tx;
+        int      tx0 = tx_n;
+        run_ms(REKEY_AFTER_TIME_MS - 1000 - age_ms(), 0, 0);
+        check("... to 119 s: a keepalive every 25 s, no rekey",
+              wg_stats()->keepalive_tx == ka0 + 4 && wg_stats()->rekeys == rk0 && inits_from(tx0) == 0);
+        run_ms(REKEY_AFTER_TIME_MS + 6000 - age_ms(), 0, 0);  // the next keepalive at 125 s
+        int i = tx_n - 1;
+        check("... the keepalive at 125 s: a rekey, message 1 in the same poll",
+              wg_stats()->keepalive_tx == ka0 + 5 && wg_stats()->rekeys == rk0 + 1 && inits_from(tx0) == 1
+              && i > tx0 && is_init(i) && tx_len[i - 1] == WG_MSG_KEEPALIVE_LEN
+              && tx_at[i] - tx_at[i - 1] < WG_TIMER_POLL_MS  // one poll (the host clock also runs in real time)
+              && (p->tm & WG_TM_ATTEMPT) && p->live);
+        wg_handshake_wipe(&r);
+    }
+
     // 9. the session pool full (#85): 63 peers, all with sessions; a rekey
     // then goes in place (counted); a free entry makes it overlap again
     {

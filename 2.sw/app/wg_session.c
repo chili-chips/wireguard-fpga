@@ -950,11 +950,22 @@ static int retransmit(int n, wg_peer_t *p, uint32_t now) {
     return 1;
 }
 
+// After a packet sent on the current keys, data or keepalive (Linux:
+// keep_key_fresh, called for both): a rekey is due when the session has
+// sent REKEY_AFTER_MESSAGES (sc: its send counter now), or we initiated it
+// and it is REKEY_AFTER_TIME old. A session that only sends keepalives
+// (persistent keepalive, no data) is rekeyed so too
+static int rekey_due(const wg_peer_t *p, uint64_t sc, uint32_t now) {
+    return sc >= REKEY_AFTER_MESSAGES ||
+           ((p->tm & WG_TM_INITIATOR) && now - p->cur.t_start >= REKEY_AFTER_TIME_MS);
+}
+
 // A keepalive: a transport data message with an empty payload, built here,
 // since the data plane only encrypts what it forwards. Its counter comes
 // from the current entry (wg_hw_take_send_cnt: the encryptor never reuses
 // it), the key is our copy of the session's send key, the nonce 4 zero
-// bytes and the counter, no AAD: the tag over nothing
+// bytes and the counter, no AAD: the tag over nothing. Then the rekey
+// check, as after data (rekey_due); its message 1 counts in the result
 static int send_keepalive(wg_peer_t *p, uint32_t now) {
     uint8_t  msg[WG_MSG_KEEPALIVE_LEN], nonce[CHACHA20POLY1305_NONCE_SIZE];
     uint64_t c;
@@ -976,7 +987,7 @@ static int send_keepalive(wg_peer_t *p, uint32_t now) {
     p->t_conf        = now;  // also a key confirmation (WG_TM_CONFIRM)
     p->tm            = (uint16_t)(p->tm & ~(WG_TM_KA | WG_TM_CONF_DUE));
     st.keepalive_tx++;
-    return 1;
+    return 1 + (rekey_due(p, c + 1, now) && want_handshake((int)(p - peers), p, now, 1) > 0);
 }
 
 // REJECT_AFTER_*: the keys leave the data plane: cur cleared in place
@@ -1093,8 +1104,7 @@ static int peer_timers(int n, wg_peer_t *p, uint32_t now) {
         reject(p);
         return tx;
     }
-    if (sent && (sc >= REKEY_AFTER_MESSAGES ||
-                 ((p->tm & WG_TM_INITIATOR) && age >= REKEY_AFTER_TIME_MS))) {
+    if (sent && rekey_due(p, sc, now)) {
         tx += want_handshake(n, p, now, 1) > 0;
     }
     // the one-shot events end only when a handshake is under way; refused

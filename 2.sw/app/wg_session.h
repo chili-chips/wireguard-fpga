@@ -270,7 +270,8 @@ int  wg_session_initiate(int n, uint8_t msg[WG_MSG_INIT_LEN], wg_endpoint_t *dst
 // data (no keepalive of ours for them). wg_session_timers() polls
 // them every WG_TIMER_POLL_MS and runs the protocol's timers per peer:
 // - rekey: the initiator of the session starts a new handshake when it
-//   sends and the session is REKEY_AFTER_TIME old, or on receive at
+//   sends (data, or a keepalive of ours: Linux's keep_key_fresh) and the
+//   session is REKEY_AFTER_TIME old, or on receive at
 //   REJECT_AFTER_TIME - KEEPALIVE_TIMEOUT - REKEY_TIMEOUT (once); either
 //   side after REKEY_AFTER_MESSAGES sent, and when it sent data and got
 //   nothing back for KEEPALIVE_TIMEOUT + REKEY_TIMEOUT
