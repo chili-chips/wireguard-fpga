@@ -325,15 +325,27 @@ module uart
   logic        [7:0] rx_shift;
   logic rx_fifo_we, rx_fifo_full, rx_oflow;
   logic       rx_fifo_wr;  // a received byte, while the bus does not read the FIFO
+  logic       rx_bus_byte;  // the SOP, or the command after it: the session's, not the console's
+  logic       rx_cmd_byte;  // a command, or EOP
   logic       rx_fifo_empty;
   logic [7:0] rx_fifo_dout;
 
   always_comb begin
     rx_cnt1us_is0 = (rx_cnt1us == '0);
-    rx_nextbit    = tick_1us & rx_cnt1us_is0;
+    rx_nextbit = tick_1us & rx_cnt1us_is0;
 
-    rx_fifo_we    = rx_nextbit & (rx_state == STOP);
-    rx_fifo_wr    = ~r.bus_vld & rx_fifo_we;
+    rx_fifo_we = rx_nextbit & (rx_state == STOP);
+    // a session's bytes never reach the console: not its SOP, nor the
+    // command that takes the bus (a byte that is no command after a stray
+    // SOP does: it ends the wait, and was typed)
+    rx_cmd_byte   = (rx_shift == C_IMPR)
+                  | (rx_shift == C_BUSW)
+                  | (rx_shift == C_BUSR)
+                  | (rx_shift == C_IMWR)
+                  | (rx_shift == C_EOP);
+    rx_bus_byte   = ((r.state == T_STATES_WAIT_SOP) & (rx_shift == C_SOP))
+                  | ((r.state == T_STATES_WAIT_CMD) & rx_cmd_byte);
+    rx_fifo_wr = ~r.bus_vld & ~rx_bus_byte & rx_fifo_we;
   end
 
   always_ff @(negedge arst_n or posedge clk) begin
@@ -702,21 +714,29 @@ module uart
     r_next = r;
 
     unique case (r.state)
+      // SOP alone takes nothing: the bus (bus_vld) goes to the UART at the
+      // first command, so a stray SOP (a Ctrl-R on the console) neither
+      // stops the CPU nor eats the console's bytes
       T_STATES_WAIT_SOP: begin
         if ((uart_rx_valid == 1'b1) && (uart_rx_data == C_SOP)) begin
-          r_next.bus_vld = 1'b1;
           r_next.timeout = '0;
           r_next.state   = T_STATES_WAIT_CMD;
         end
       end
 
-      // a command, or EOP; none in the timeout (a stray SOP byte, e.g. a
-      // Ctrl-R on the console) ends the session, so the CPU gets the bus back
+      // a command, or EOP; none in the timeout ends the session: after a
+      // command (the bus held) with C_TOUT, so the CPU gets the bus back;
+      // after a stray SOP quietly (the console has the TX)
       T_STATES_WAIT_CMD: begin
         if ((uart_rx_valid == 1'b0) && (r.timeout[TIMEOUT_LOG2] == 1'b1)) begin
-          r_next.uart_tx_data  = C_TOUT;
-          r_next.uart_tx_valid = 1'b1;
-          r_next.state         = T_STATES_TIMEOUT;
+          if (r.bus_vld == 1'b1) begin
+            r_next.uart_tx_data  = C_TOUT;
+            r_next.uart_tx_valid = 1'b1;
+            r_next.state         = T_STATES_TIMEOUT;
+          end
+          else begin
+            r_next.state = T_STATES_WAIT_SOP;
+          end
         end
         else if ((uart_rx_valid == 1'b0) && (tick_1us == 1'b1)) begin
           r_next.timeout = r.timeout + 22'd1;
@@ -724,6 +744,7 @@ module uart
         if (uart_rx_valid == 1'b1) begin
           unique case (uart_rx_data)
             C_IMPR: begin
+              r_next.bus_vld   = 1'b1;
               r_next.cpu_rst_n = 1'b0;
               r_next.data_cnt  = '0;
               r_next.checksum  = '0;
@@ -731,16 +752,19 @@ module uart
               r_next.state     = T_STATES_IMPR_WAIT_LEN_LB;
             end
             C_BUSW: begin
+              r_next.bus_vld  = 1'b1;
               r_next.checksum = '0;
               r_next.timeout  = '0;
               r_next.state    = T_STATES_BUSW_WAIT_ADDR0;
             end
             C_BUSR: begin
+              r_next.bus_vld  = 1'b1;
               r_next.checksum = '0;
               r_next.timeout  = '0;
               r_next.state    = T_STATES_BUSR_WAIT_ADDR0;
             end
             C_IMWR: begin
+              r_next.bus_vld  = 1'b1;
               r_next.checksum = '0;
               r_next.timeout  = '0;
               r_next.state    = T_STATES_IMWR_WAIT_ADDR0;
@@ -749,7 +773,12 @@ module uart
               r_next.bus_vld = 1'b0;
               r_next.state   = T_STATES_WAIT_SOP;
             end
-            default: begin  // not a command: ignored
+            // not a command: ignored in a session; after a stray SOP it ends
+            // the wait (a Ctrl-R, then typing: no later byte is a command)
+            default: begin
+              if (r.bus_vld == 1'b0) begin
+                r_next.state = T_STATES_WAIT_SOP;
+              end
             end
           endcase
         end

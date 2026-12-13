@@ -59,7 +59,7 @@ The UART interface is implemented with a dual purpose:
 - Standard data exchange of printable characters between the PC host and the CPU within the FPGA SoC, supporting a CLI in the software
 - A special mode for binary data exchange between the PC host and the FPGA SoC
 
-Console bytes go to a 64-byte RX FIFO (`sync_fifo_srl`, `uart.sv` parameter `RX_AWIDTH` = 6: an SRL per bit, two LUT6 and a MUXF7 at 64 deep; [#102](https://github.com/chili-chips/wireguard-fpga/issues/102)). A byte into the full FIFO is lost and sets `csr.uart.rx.oflow`, sticky until the CPU's next read of `csr.uart.rx` (a loss in the clock of that read stays for the read after). The bytes of a special-mode session never enter the FIFO, only its SOP. `top` passes the depth (`UART_RX_AWIDTH`) and the UART's time base (`UART_TICK_CLKS`) to `csr.hw_cfg` too: the firmware's console drains and times by them.
+Console bytes go to a 64-byte RX FIFO (`sync_fifo_srl`, `uart.sv` parameter `RX_AWIDTH` = 6: an SRL per bit, two LUT6 and a MUXF7 at 64 deep; [#102](https://github.com/chili-chips/wireguard-fpga/issues/102)). A byte into the full FIFO is lost and sets `csr.uart.rx.oflow`, sticky until the CPU's next read of `csr.uart.rx` (a loss in the clock of that read stays for the read after). The bytes of a special-mode session never enter the FIFO, nor its SOP and the command after it. `top` passes the depth (`UART_RX_AWIDTH`) and the UART's time base (`UART_TICK_CLKS`) to `csr.hw_cfg` too: the firmware's console drains and times by them.
 
 The special mode enables four functionalities:
 - Programming the IMEM, ie. modifying the entire content with CPU reset (`IMPR`)
@@ -81,7 +81,7 @@ After that, CPU reset is deasserted. This allows the application on the PC host 
 
 The UART FSM also implements a timeout mechanism to ensure correct system operation even in the event of a communication interruption between the PC host and the FPGA SoC during an active transaction. The following figure illustrates a timeout occurring during IMEM programming.
 
-The same timeout (2^21 µs, about 2.1 s; `top`'s `UART_TIMEOUT_LOG2`) also ends a session that waits for a command: a stray SOP (`0x12`, a Ctrl-R on the console) no longer holds the CPU off the bus. A host must not pause longer than that between the commands of one session. While a session holds the bus, the UART shows its address only during an access, so no CSR sees a read with side effects.
+SOP alone takes nothing: the UART takes the bus (and the console's RX) at the first command byte. So a stray SOP (`0x12`, a Ctrl-R on the console) neither stops the CPU nor eats typed bytes: the wait for a command ends on any other byte, or quietly after the same timeout (2^21 µs, about 2.1 s; `top`'s `UART_TIMEOUT_LOG2`). Neither the SOP nor the command reaches the console's RX FIFO; a byte that ends the wait does (it was typed). After a command, the timeout ends the session with `C_TOUT`. A host must not pause longer than that between the commands of one session. While a session holds the bus, the UART shows its address only during an access, so no CSR sees a read with side effects.
 
 ![UARTIMPRTimeout](../0.doc/Wireguard/uart_impr_timeout.png)
 

@@ -274,43 +274,65 @@ module bfm_uart #(
    endtask: bus_stress
 
 //- - - - - - - - - - - - - - - - - - -
-// A stray SOP (0x12, a Ctrl-R on the console), then nothing: uart.sv must
-// end the session after its timeout (TIMEOUT_LOG2, set low for this test) and
-// give the CPU the bus back; while it holds the bus, the CSR block must see
-// no access (the address waits at the DMEM base: no read side effects)
+// A stray SOP (0x12, a Ctrl-R on the console): uart.sv takes the bus only
+// at a command, so the CPU must keep it. (1) SOP, then nothing: the UART
+// waits for a command until its timeout (TIMEOUT_LOG2, set low for this
+// test), then ends the wait quietly (no C_TOUT: the console has the TX).
+// (2) SOP, then a byte that is no command (typing on): the wait ends at once
    localparam logic [7:0] C_TOUT = 8'h07;  // uart.sv: the timeout reply
 
    task automatic sop_timeout ();
-      int limit, least, waited, csr_hits;
-      bit took, tout;
-      limit    = 4 * (2 ** TIMEOUT_LOG2) * (TICK_CLKS + 1);
-      least    = (2 ** TIMEOUT_LOG2) * (TICK_CLKS + 1) / 2;  // not before the timeout
-      waited   = 0;
-      csr_hits = 0;
-      took     = 1'b0;
+      int limit, least, waited, typed, con1, con2;
+      bit took, tout, counting;
+      limit  = 4 * (2 ** TIMEOUT_LOG2) * (TICK_CLKS + 1);
+      least  = (2 ** TIMEOUT_LOG2) * (TICK_CLKS + 1) / 2;  // not before the timeout
+      waited = 0;
+      took   = 1'b0;
+      con1   = 0;  // bytes into the console's RX FIFO: none for a SOP
+      con2   = 0;  // one: the typed Ctrl-A
       rx_q.delete ();
+      counting = 1'b1;
+      fork
+         while (counting) begin
+            @(posedge tb.dut.u_fabric.cpu.clk);
+            if (tb.dut.u_uart.rx_fifo_wr) begin
+               if (tb.dut.u_uart.rx_shift == 8'h01) con2++;
+               else con1++;
+            end
+         end
+      join_none
       send_char (.char(8'h12));  // SOP, and no command
-      // the UART takes the bus at SOP; give it a few bit times
-      for (int i=0; i<20 * (TICK_CLKS + 1) * 87 && !took; i++) begin
+      // the UART waits for a command once it has the SOP: a few bit times
+      for (int i=0; i<20 * (TICK_CLKS + 1) * 87 && tb.dut.u_uart.r.state == 0; i++)
          @(posedge tb.dut.u_fabric.cpu.clk);
-         took = tb.dut.u_fabric.uart_busy;
-      end
-      while (took && tb.dut.u_fabric.uart_busy && waited < limit) begin
+      while (tb.dut.u_uart.r.state != 0 && waited < limit) begin
          @(posedge tb.dut.u_fabric.cpu.clk);
-         if (tb.dut.u_fabric.csr.vld) csr_hits++;
+         if (tb.dut.u_fabric.uart_busy) took = 1'b1;
          waited++;
       end
-      #(12 * BITIME_NS * 1ns);  // the C_TOUT reply
+      #(12 * BITIME_NS * 1ns);  // a C_TOUT reply, if any
       // anywhere in rx_q: boot text may come before or after it (C_TOUT is no text)
       tout = 1'b0;
       foreach (rx_q[i]) if (rx_q[i] == C_TOUT) tout = 1'b1;
-      if (took && !tb.dut.u_fabric.uart_busy && waited >= least && tout && csr_hits == 0)
-         $display("%t UART_SOP_TEST: PASS (bus back after %0d clocks, C_TOUT, no CSR access)",
+      // (2) SOP, then Ctrl-A (no command; the firmware drops it): the wait ends at once
+      // (r.state 0: T_STATES_WAIT_SOP, the first of uart.sv's states)
+      send_char (.char(8'h12));
+      send_char (.char(8'h01));
+      typed = 0;
+      while (tb.dut.u_uart.r.state != 0 && typed < limit) begin
+         @(posedge tb.dut.u_fabric.cpu.clk);
+         if (tb.dut.u_fabric.uart_busy) took = 1'b1;
+         typed++;
+      end
+      #(12 * BITIME_NS * 1ns);
+      counting = 1'b0;
+      if (!took && waited >= least && waited < limit && !tout && typed < least && con1 == 0 &&
+          con2 == 1)
+         $display("%t UART_SOP_TEST: PASS (CPU kept the bus; the wait ended after %0d clocks, no C_TOUT; at once on a typed byte; the console got it, not the SOPs)",
                   $time, waited);
       else
-         $display("%t UART_SOP_TEST: FAIL (took the bus: %0d, %s after %0d clocks (at least %0d), C_TOUT: %0d, %0d CSR accesses)",
-                  $time, took, tb.dut.u_fabric.uart_busy ? "still held" : "back", waited, least,
-                  tout, csr_hits);
+         $display("%t UART_SOP_TEST: FAIL (took the bus: %0d, the wait ended after %0d clocks (at least %0d), C_TOUT: %0d, after a typed byte: %0d clocks; console bytes: %0d SOP, %0d typed (want 0, 1))",
+                  $time, took, waited, least, tout, typed, con1, con2);
    endtask: sop_timeout
 
 //- - - - - - - - - - - - - - - - - - -
@@ -323,10 +345,12 @@ module bfm_uart #(
 
    task automatic csr_read_once ();
       int csr_hits;
+      int con;             // bytes into the console's RX FIFO: none of a session
       logic [31:0] rdat;   // what the CSR block answered
       logic [7:0]  sum;    // the reply's checksum: address and data bytes
       bit          reply;
       csr_hits = 0;
+      con      = 0;
       rdat     = 'X;
       rx_q.delete ();
       fork
@@ -336,6 +360,7 @@ module bfm_uart #(
                if (tb.dut.u_fabric.uart_busy && tb.dut.u_soc_csr.cpuif_req) csr_hits++;
                if (tb.dut.u_fabric.uart_busy && tb.dut.u_fabric.csr.vld &&
                    tb.dut.u_fabric.csr.rdy) rdat = tb.dut.u_fabric.csr.rdat;
+               if (tb.dut.u_uart.rx_fifo_wr) con++;
             end
          end
          begin : read
@@ -357,12 +382,12 @@ module bfm_uart #(
          reply = (rx_q[s+4] == sum);
          for (int i=0; i<4 && reply; i++) reply = (rx_q[s+i] == rdat[i*8 +: 8]);
       end
-      if (csr_hits == 1 && reply)
-         $display("%t UART_SOP_TEST: CSR read PASS (1 CSR access, reply %h, checksum %h)",
+      if (csr_hits == 1 && reply && con == 0)
+         $display("%t UART_SOP_TEST: CSR read PASS (1 CSR access, reply %h, checksum %h, no byte to the console)",
                   $time, rdat, sum);
       else
-         $display("%t UART_SOP_TEST: CSR read FAIL (%0d CSR accesses, want 1; %0d bytes in, no 4 + checksum of %h)",
-                  $time, csr_hits, rx_q.size(), rdat);
+         $display("%t UART_SOP_TEST: CSR read FAIL (%0d CSR accesses, want 1; %0d bytes in, no 4 + checksum of %h; %0d bytes to the console, want 0)",
+                  $time, csr_hits, rx_q.size(), rdat, con);
    endtask: csr_read_once
 
 //- - - - - - - - - - - - - - - - - - -

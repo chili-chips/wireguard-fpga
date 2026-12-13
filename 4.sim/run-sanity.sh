@@ -14,8 +14,8 @@
 #                                must not overfill the core (wg_check.py wgx)
 #   lkup_peer_table              receiver index 0 never matches (an unwritten
 #                                entry holds local_id 0 and a zero key)
-#   cosim-rtl-sop                a stray UART SOP must time out and give the
-#                                CPU the bus back, with no CSR access meanwhile;
+#   cosim-rtl-sop                a stray UART SOP must leave the CPU the bus
+#                                and end its wait (timeout, or a typed byte);
 #                                a UART read of a CSR must read it once
 #                                (tb.sv UART_SOP_TEST, set with -G)
 #   uart_bus                     a UART bus write lands once, also while the
