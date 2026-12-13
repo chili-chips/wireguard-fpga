@@ -80,9 +80,12 @@ module gmii_phy_if (
   // leaving it is glitch-free. IGNORE1 also takes TXC at once, so a switch
   // either way may put one short pulse on the TX clock: the TX side is held
   // in reset across each switch (tx_sw_rst), so the pulse finds it in reset
-  // with no data moving
-  localparam int SW_W  = 6;  // tx_sw_rst lasts 2**SW_W clocks (512 ns)
-  localparam int SW_AT = 8;  // the switch, this many clocks into it
+  // with no data moving. The switch comes 512 ns into the reset, more than a
+  // period of the slowest TXC (400 ns at 10 Mb/s): a TXC that runs clocks
+  // the reset into the TX side before the mux leaves it, and a stopped one
+  // is left after the same 512 ns (counted on clk, not on TXC)
+  localparam int SW_W  = 7;   // tx_sw_rst lasts 2**SW_W clocks (1024 ns)
+  localparam int SW_AT = 64;  // the switch, this many clocks into it (512 ns)
 
   logic            tx_sel;  // the mux's select: mii_select, SW_AT clocks late
   logic            tx_sw;  // in a switch (or after rst): counting

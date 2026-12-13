@@ -42,7 +42,9 @@
 //   6. Speed changes with TXC running: down to 10 Mb/s, two frames out with
 //      a good FCS; up to 1000 Mb/s while TXC still runs, 20 frames out. Both
 //      switches may put a short pulse on the TX clock (the model does):
-//      gmii_phy_if holds the TX side in reset across them.
+//      gmii_phy_if holds the TX side in reset across them. Each switch away
+//      from a running clock must come after the TX side saw its reset on an
+//      edge of that clock (checked throughout).
 //   7. The cable pulled at 1000 Mb/s, TXC stopped, while a long frame to
 //      port 1 comes in slowly: the speed detect reads 10 Mb/s, the mux goes
 //      to the stopped TXC, and the TX side stays in reset (no clock ends
@@ -171,12 +173,13 @@ module tb
     end
   end
 
-  // port 1's TX clock (the mux's output), its reset and the mux's select (1:
-  // TXC)
-  logic p1_tx_clk, p1_tx_rst, p1_sel;
+  // port 1's TX clock (the mux's output), its reset, the mux's select (1:
+  // TXC) and the reset across a switch
+  logic p1_tx_clk, p1_tx_rst, p1_sel, p1_sw_rst;
   assign p1_tx_clk = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_clk;
   assign p1_tx_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.mac_gmii_tx_rst;
   assign p1_sel = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.tx_sel;
+  assign p1_sw_rst = g_eth[0].u_eth.eth.eth_mac_1g_gmii_inst.gmii_phy_if_inst.tx_sw_rst;
 
   // port 1's frames: at 10 Mb/s (MII) a nibble a TX clock, at 1000 Mb/s
   // (GMII) a byte, low nibble first, sampled in the middle of the clock. With
@@ -243,6 +246,48 @@ module tb
         end
       end
       t_edge = $time;
+    end
+  end
+
+  // a switch of the mux away from a clock that runs (the GTX clock, or a TXC
+  // that runs) must come after an edge of it found the TX side in the
+  // switch's reset (a TX side that never saw it may take a short pulse
+  // out of reset). Counted after the reset
+  bit p1_armed = 1'b0;
+  bit p1_rst_seen = 1'b0;  // an edge of the TX clock in this switch's reset
+  int p1_sw, p1_sw_bad;  // switches; of them, before the TX side saw the reset
+
+  initial begin
+    @(posedge rst);
+    @(negedge rst);
+    p1_armed = 1'b1;
+  end
+  initial begin
+    forever begin
+      @(posedge p1_sw_rst);
+      p1_rst_seen = 1'b0;
+    end
+  end
+  initial begin
+    forever begin
+      @(posedge p1_tx_clk);
+      if (p1_sw_rst) p1_rst_seen = 1'b1;
+    end
+  end
+  initial begin
+    p1_sw     = 0;
+    p1_sw_bad = 0;
+    forever begin
+      @(p1_sel);
+      if (p1_armed) begin
+        p1_sw++;
+        // to TXC: away from the GTX clock; to it: away from TXC, if it runs
+        if (!p1_rst_seen && (p1_sel || p1_txc_on)) begin
+          p1_sw_bad++;
+          $display("%t FAIL: port 1's TX clock switched before the TX side saw the reset",
+                   $time);
+        end
+      end
     end
   end
 
@@ -550,6 +595,8 @@ module tb
 
     check($sformatf("port 1's TX clock: %0d short phases (under 4 ns), %0d out of reset",
                     p1_short, p1_short_bad), p1_short_bad == 0);
+    check($sformatf("port 1's TX clock: %0d switches, %0d before the TX side saw the reset",
+                    p1_sw, p1_sw_bad), p1_sw_bad == 0);
 
     $display("RESULT: %s (%0d failed)", fails == 0 ? "PASS" : "FAIL", fails);
     $finish;
