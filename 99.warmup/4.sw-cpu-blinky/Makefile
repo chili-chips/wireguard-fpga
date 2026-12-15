@@ -12,6 +12,8 @@
 
 OPENXC7_ROOT   ?= $(or $(NEXTPNR_XILINX_DIR),$(abspath $(dir $(shell command -v nextpnr-xilinx))..))
 PRJXRAY_DB_DIR ?= $(OPENXC7_ROOT)/share/nextpnr/prjxray-db
+# ** openXC7's tools first: its bin need not be on the shell's PATH
+export PATH := $(OPENXC7_ROOT)/venv/bin:$(OPENXC7_ROOT)/bin:$(PATH)
 XILINX_GEN      = $(OPENXC7_ROOT)/share/nextpnr/himbaechel/uarch/xilinx/gen/xilinx_gen.py
 
 YOSYS          ?= yosys

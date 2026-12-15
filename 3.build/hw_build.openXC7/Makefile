@@ -29,6 +29,9 @@ FRONTEND  ?= $(if $(filter old,$(TOOLCHAIN)),sv2v,slang)
 ifeq ($(TOOLCHAIN),new)
     # openXC7 prefix: NEXTPNR_XILINX_DIR (set-env), else where yosys is
     OPENXC7_ROOT   ?= $(or $(NEXTPNR_XILINX_DIR),$(abspath $(dir $(shell command -v yosys))..))
+    # openXC7's tools first: its bin need not be on the shell's PATH, and
+    # another nextpnr-himbaechel (OSS CAD Suite's) may be
+    export PATH := $(OPENXC7_ROOT)/venv/bin:$(OPENXC7_ROOT)/bin:$(PATH)
     PRJXRAY_DB_DIR ?= $(OPENXC7_ROOT)/share/nextpnr/prjxray-db
     XILINX_GEN      = $(OPENXC7_ROOT)/share/nextpnr/himbaechel/uarch/xilinx/gen/xilinx_gen.py
     TC_SFX          = $(if $(filter sv2v,$(FRONTEND)),.new,.slang)
