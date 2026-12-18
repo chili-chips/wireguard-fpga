@@ -43,10 +43,6 @@ verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/ip\.cpu/imem\.sv:[0-9]+:[0-9]+: Bits of 
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+:[0-9]+: Signal is not used: 'm_frame_done'$
 
 # PeakRDL regblock output (generated, rewritten by MakefileCSR), as on openPCIE:
-# - field_combo / field_storage are unpacked structs whose members are each
-#   written by their own always_comb / always_ff. Legal SV (one longest static
-#   prefix per process); Verilator flags the whole variable:
-#   https://github.com/verilator/verilator/issues/4226
 # - unnamed generate blocks, an address decode bit and package constants the
 #   design does not use
 # - error-response logic, only read with --err-if-bad-addr / --err-if-bad-rw,

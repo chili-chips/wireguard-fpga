@@ -15,13 +15,10 @@ still fails (#84): a real-valued parameter default (PLLE2_BASE: 15 of them,
 STARTUPE2: SIM_CCLK_FREQ). So the declarations are taken from Yosys's own
 cells_xtra.v / cells_sim.v and reduced to header, ports and parameters.
 
-Two adjustments, both for upstream problems:
-  * real-valued parameter defaults become strings -- sv-elab cannot pass a real
-    to a primitive, not even an untouched default (povik/sv-elab#282). The RTL
-    leaves its own real-valued settings out under `define SYN_YOSYS_BUG.
-  * IBUFDS_GTE2.CLKSWING_CFG defaults to "TRUE" in cells_xtra.v; Xilinx's
-    unisims say 2'b11, and nextpnr aborts on "TRUE" ("Expecting numeric value").
-    Fixed on Yosys main after f960e972 (yosys#6498, #6562).
+One adjustment, for an upstream problem: real-valued parameter defaults become
+strings -- sv-elab cannot pass a real to a primitive, not even an untouched
+default (povik/sv-elab#282). The RTL leaves its own real-valued settings out
+under `define SYN_YOSYS_BUG.
 
 usage: python3 gen_xilinx_bb.py <yosys datdir>/xilinx <out.sv> PRIMITIVE [...]
 """
@@ -32,10 +29,6 @@ usage: python3 gen_xilinx_bb.py <yosys datdir>/xilinx <out.sv> PRIMITIVE [...]
 
 import re
 import sys
-
-# Defaults that Yosys's cells_xtra.v gets wrong (Vivado unisims are the reference)
-# FIXME: remove once our openXC7 Yosys is past yosys#6562 (CLKSWING_CFG, openPCIE #5)
-DEFAULT_FIXES = {("IBUFDS_GTE2", "CLKSWING_CFG"): "2'b11"}
 
 
 def module_text(lib, name):
@@ -68,9 +61,6 @@ def stub(lib, name):
         m = re.match(r"parameter\s+real\s+(\w+)\s*=\s*([-0-9.eE+]+)\s*;$", s)
         if m:
             s = f'parameter {m.group(1)} = "{m.group(2)}";'
-        m = re.match(r"parameter\s+(?:\[[^\]]*\]\s*)?(\w+)\s*=", s)
-        if m and (name, m.group(1)) in DEFAULT_FIXES:
-            s = f"parameter {m.group(1)} = {DEFAULT_FIXES[(name, m.group(1))]};"
         if re.match(r"(parameter|input|output|inout)\b", s):
             keep.append("  " + s)
 

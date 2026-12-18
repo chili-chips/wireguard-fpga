@@ -144,10 +144,7 @@ module sync_fifo_srl #(
       end
     end
 
-    // a part-select: Yosys read_slang makes a $shiftx of it, which
-    // xilinx_srl maps to SRLs (of a bit-select it makes a $bmux, left in
-    // flops; #103)
-    assign dout_comb[b] = srl[rd_addr+:1];
+    assign dout_comb[b] = srl[rd_addr];
   end
 
   always_ff @(posedge clk) begin
