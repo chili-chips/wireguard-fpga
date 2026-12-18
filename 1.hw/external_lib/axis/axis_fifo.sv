@@ -175,9 +175,6 @@ module axis_fifo #(
   logic [  ADDR_WIDTH:0] wr_ptr_commit_reg;
   logic [  ADDR_WIDTH:0] rd_ptr_reg;
 
-  (* ramstyle = "no_rw_check" *)
-  logic [     WIDTH-1:0] mem                    [ 2**ADDR_WIDTH];
-
   (* shreg_extract = "no" *)
   logic [     WIDTH-1:0] m_axis_pipe_reg        [RAM_PIPELINE+1];
   logic [RAM_PIPELINE:0] m_axis_tvalid_pipe_reg;
@@ -285,6 +282,42 @@ module axis_fifo #(
   assign s_axis_tuser_bad =
       (DROP_BAD_FRAME != 0) & |(USER_BAD_MASK & ~(s_axis_tuser ^ USER_BAD_VALUE));
 
+  // Chili.CHIPS: the RAM by its depth, as our lint's ram rule: LUT RAM up to
+  // 256 rows (at any width), block RAM beyond. Either way an asynchronous
+  // read here and the read register below (m_axis_pipe_reg[0])
+  localparam bit LUT_RAM = (2 ** ADDR_WIDTH) <= 256;
+
+  // a beat goes into the RAM unless frame mode drops it
+  logic mem_we;
+  assign mem_we = s_axis_tready & s_axis_tvalid &
+      ~((FRAME_FIFO != 0) & ((full & (DROP_WHEN_FULL != 0)) |
+                             (full_wr & (DROP_OVERSIZE_FRAME != 0)) | drop_frame_reg));
+
+  logic [WIDTH-1:0] mem_rdata;
+
+  if (LUT_RAM) begin : g_lut_ram
+    (* ramstyle = "no_rw_check", ram_style = "distributed" *)
+    logic [WIDTH-1:0] mem[2**ADDR_WIDTH];
+
+    always_ff @(posedge clk) begin
+      if (mem_we) begin
+        mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
+      end
+    end
+    assign mem_rdata = mem[rd_ptr_reg[ADDR_WIDTH-1:0]];
+  end
+  else begin : g_block_ram
+    (* ramstyle = "no_rw_check" *)
+    logic [WIDTH-1:0] mem[2**ADDR_WIDTH];
+
+    always_ff @(posedge clk) begin
+      if (mem_we) begin
+        mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
+      end
+    end
+    assign mem_rdata = mem[rd_ptr_reg[ADDR_WIDTH-1:0]];
+  end
+
   // Write logic
   always_ff @(posedge clk) begin
 
@@ -304,8 +337,7 @@ module axis_fifo #(
         end
         else begin
           // store it
-          mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
-          wr_ptr_reg                      <= wr_ptr_reg + 1;
+          wr_ptr_reg <= wr_ptr_reg + 1;
           if (s_axis_tlast || (!DROP_OVERSIZE_FRAME && (full_wr || send_frame_reg))) begin
             // end of frame or send frame
             send_frame_reg <= ~s_axis_tlast;
@@ -330,9 +362,8 @@ module axis_fifo #(
     else begin
       // normal FIFO mode
       if (s_axis_tready && s_axis_tvalid) begin
-        mem[wr_ptr_reg[ADDR_WIDTH-1:0]] <= s_axis_word;
-        wr_ptr_reg                      <= wr_ptr_reg + 1;
-        wr_ptr_commit_reg               <= wr_ptr_reg + 1;
+        wr_ptr_reg        <= wr_ptr_reg + 1;
+        wr_ptr_commit_reg <= wr_ptr_reg + 1;
       end
     end
 
@@ -367,7 +398,7 @@ module axis_fifo #(
       if (!empty) begin
         // not empty: read a word, increment pointer (a stage loads
         // only a word that is there, so its tlast and tuser are never X)
-        m_axis_pipe_reg[0]        <= mem[rd_ptr_reg[ADDR_WIDTH-1:0]];
+        m_axis_pipe_reg[0]        <= mem_rdata;
         m_axis_tvalid_pipe_reg[0] <= 1'b1;
         rd_ptr_reg                <= rd_ptr_reg + 1;
       end

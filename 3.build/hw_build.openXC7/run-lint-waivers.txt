@@ -5,7 +5,7 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | ram | iob | checkrtl | slang | verible | ghdl |
+#   <phase>  tags | verilator | yosys | reset | init | ram | iob | checkrtl | slang | verible | ghdl |
 #            ghdl-verilator | cdc | check-timing | methodology
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
@@ -58,9 +58,7 @@ verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[
 # Verilator reports the other bits
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/[^ ]+\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(from_csr|nb_cfg)'\[[0-9:,]+\]$
 verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_reg_strb'\[[0-9:,]+\]$
-verilator ^%Warning-MULTIDRIVEN: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Variable written to in always_(comb|ff) also written by other process .*: '(field_combo|field_storage)'$
 verilator ^%Warning-GENUNNAMED: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Unnamed generate block 'genblk[0-9]+'
-verilator ^%Warning-UNUSEDSIGNAL: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: Bits of signal are not used: 'decoded_addr'
 verilator ^%Warning-UNUSEDPARAM: bld/csr_build/generated-files/csr_pkg\.sv:[0-9]+:[0-9]+: Parameter is not used: '(CSR_DATA_WIDTH|CSR_SIZE)'$
 # - csr.eth_drops[k].tx.count adds up to 2 a clock (incrwidth = 2): the
 #   generated sum widens the 2-bit incrvalue to the counter's 32 bits and
@@ -90,13 +88,6 @@ verilator ^%Warning-PROCASSINIT: 1\.hw/ip\.lkup/lkup_peer_table\.sv:[0-9]+:[0-9]
 # nothing): unique checks that the items never overlap, the default that no
 # value goes unhandled. slang -Wextra flags it (-Wcase-redundant-default)
 slang ^1\.hw/[^ ]+\.sv:[0-9]+:[0-9]+: warning: .case[zx]?. marked .(unique|priority). has .default. label
-
-# The PicoRV32 pcpi units (third party) are Verible-formatted like our own RTL
-# but still Verilog 2001: untyped parameters, unlabelled generate blocks, [N]
-# unpacked dimensions, untyped function arguments, always @*. Waived for these
-# files only
-verible ^1\.hw/ip\.cpu/cpu\.PICORV32/picorv32_pcpi_[a-z_]+\.sv:[0-9]+:[0-9-]+: .*\[(explicit-parameter-storage-type|unpacked-dimensions-range-ordering|generate-label|generate-label-prefix|explicit-function-task-parameter-type)\]$
-verible ^1\.hw/ip\.cpu/cpu\.PICORV32/picorv32_pcpi_[a-z_]+\.sv:[0-9]+:[0-9-]+: .*\[always-comb\]$
 
 # reset: data and address flops need no reset (our rule: control flops and
 # flags do). These reach a select through a compare or an address decode, each
@@ -157,17 +148,11 @@ reset '[^']*\.fifo_fwft_inst\.data_out_pipe_reg'
 verilator ^%Warning-SYNCASYNCNET: 1\.hw/external_lib/(axis/sync_reset|ethernet/gmii_phy_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg)'$
 # CPU=picorv32: read data (PicoRV32's mem_rdata_q, the data bus, the
 # routing, neighbor and cryptokey table RAMs) reaches the instruction decode,
-# a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table;
-# the real dpe_switch's egress route memory (lkup_route_mem rdata) and
-# neighbor table (lkup_egress nb_rd_data), read back over CSR
+# a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table
+# (top.filelist's DUMMY option, not in CI)
 reset 'u_cpu\.u_cpu\.mem_rdata_q'
 reset 'bus_dmem\.rdat'
 reset 'u_dpe\.u_dpe_switch\.u_(cryptokey|routing|neighbor)_table\.dout_a'
-reset 'u_dpe\.u_dpe_switch\.u_egress\.u_mem\.rdata'
-reset 'u_dpe\.u_dpe_switch\.u_egress\.nb_rd_data'
-#   and the UART's RX FIFO storage (sync_fifo_srl: SRLs, which have no reset),
-#   read over csr.uart.rx with its valid bit, which is reset
-reset 'u_uart\.u_rx_fifo\.g_srl\[[0-9]+\]\.srl'
 # CPU=picorv32 with RV32M: the multiplier's and divider's operands
 reset 'u_cpu\.u_cpu\.(g_enable_mul\.pcpi_mul\.rs1|g_enable_div\.pcpi_div\.(dividend|divisor))'
 
@@ -242,17 +227,6 @@ methodology ^XDCH-2 Warning: The same (input|output) delay of 0\.000 ns has been
 # not data, so no I/O flop
 iob ^1\.hw/fpgatech_lib/XILINX/fpga_pll_80M\.sv:[0-9]+: 'rst_n' input: 
 
-# checkrtl (the Yosys plugin) rule sdc, external_lib axis_async_fifo: the RX
-# FIFO's false paths (top.xdc, e<N>_rx_clk to sys_pll_out) cover 144 signals
-# with no synchronizer: the read register of the FIFO's memory (134 bits) and
-# the committed write pointer (wr_ptr_commit_sync_reg, 10 bits). Both are
-# qualified crossings, safe without one: a word is read only when the
-# committed write pointer says it is there, long after its write, and that
-# pointer is held still by the wr_ptr_update toggle and its ack while it is
-# taken (its skew is bounded by set_bus_skew in top.xdc). Rule cdc accepts the
-# FIFO; rule sdc counts the same crossings as unsynchronized (uhdm2rtlil#1989).
-# The count is pinned: a new crossing under these false paths shows up
-checkrtl ^1\.hw/external_lib/axis/axis_async_fifo\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.rx_fifo\.fifo_inst\.wr_ptr_commit_sync_reg \[0\]' sdc/unsynchronized_cut: set_false_path \(1\.hw/constraints/top\.xdc:[0-9]+\) leaves 144 signals from clock e[1-4]_rx_clk into clock u_clk_rst_gen\.u_sys_pll\.sys_pll_out untimed,
 # checkrtl, axis_async_fifo write side: the gray read pointer (full: may a beat
 # be written) and the ack of the last commit (may the next one be sent) are
 # synchronized apart and meet in the commit registers. Each is safe late, and no
@@ -317,11 +291,3 @@ checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startup
 # The cut ends on the model's flop that samples S0 in I0's clock
 # (checkrtl_models/BUFGCTRL.sv), not on tx_sel (uhdm2rtlil#1990)
 checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s0_m' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 1 register of 1 that
-# rule sdc: the false paths between sys_pll_out (80 MHz) and eth_pll_out (125
-# MHz). Both PLLs take clk_p, so Vivado times the two as related clocks, over
-# a 0.5 ns edge pair; the signals between them are synchronized (the link
-# speed into eth_mac_1g_gmii_fifo: speed_sync_reg_1..3), so the cut is needed
-# and right. checkrtl puts the two clocks in one family, timed as synchronous,
-# and then does not count the crossings between them: it says the cut matches
-# nothing (uhdm2rtlil#1988)
-checkrtl ^constraints:0: 'u_clk_rst_gen\.u_(sys_pll\.sys|eth_pll\.eth)_pll_out -> u_clk_rst_gen\.u_(sys_pll\.sys|eth_pll\.eth)_pll_out' sdc/no_path:

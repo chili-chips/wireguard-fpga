@@ -5,11 +5,11 @@
 # RTL lint gate: 3.build/hw_build.openXC7/run-lint.sh on top and the DPE block
 # tops (BLOCK_TOPS in sources.sh), chip and simulation views with eduBOS5 (the
 # default CPU), chip view with PicoRV32; phases tags, verilator, yosys, reset,
-# ram, iob and checkrtl (chip view only) and slang. The cdc, check-timing and
+# init, ram, iob and checkrtl (chip view only) and slang. The cdc, check-timing and
 # methodology phases need Vivado; the verible phase is gated in verible.yml.
 # Job pypeline-lint runs phases ghdl and ghdl-verilator on the Pypeline core.
 # The tools match the project's own runs (3.build/README.md, Tool versions):
-# OSS CAD Suite 2026-12-09 for Yosys with the yosys-slang plugin, slang (the
+# OSS CAD Suite 2026-12-17 for Yosys with the yosys-slang plugin, slang (the
 # simulation view's slang phase) and GHDL, and
 # Verilator built from master at VERILATOR_REV (cached), as its newer checks
 # are not in the suite yet; and checkrtl, a Yosys plugin, built for the suite's
@@ -22,10 +22,10 @@ on:
   pull_request:
 
 env:
-  VERILATOR_REV: v5.054-550-g7d00ea0d   # git describe; built from its hash
-  VERILATOR_SHA: 7d00ea0d
-  CHECKRTL_SHA: 805c2dcf                # chipsalliance/uhdm2rtlil, 2026-12-10
-  OSS_CAD_SUITE_VERSION: '2026-12-09'
+  VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
+  VERILATOR_SHA: 929d7281
+  CHECKRTL_SHA: e5d9d06f                # chipsalliance/uhdm2rtlil, 2026-12-11
+  OSS_CAD_SUITE_VERSION: '2026-12-17'
   # a phase named below whose tool is not found fails, not skips: a tool gone
   # from a new suite must not pass the gate
   LINT_REQUIRE_TOOLS: 1
@@ -110,7 +110,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: run-lint (simulation view)
         if: always()
@@ -126,7 +126,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/picorv32
           CPU: picorv32
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset ram iob checkrtl slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
 
       - name: Keep the lint reports
         if: always()

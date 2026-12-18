@@ -21,9 +21,15 @@
 #              no reset (data and address flops need none: waived by name);
 #              the tops, then eduBOS5 alone with RV32M and the counters, then
 #              the netlist of the generated crypto core
+#   init       the netlists of the tops and eduBOS5 after proc, and
+#              run-lint-init.py: an initial value on an output port or a
+#              signal (initializer or initial block); start values come from
+#              the reset. Memory contents are allowed
 #   ram        Yosys memory_libmap (synth_xilinx's) and run-lint-ram.py: a
 #              memory mapped to block or LUT RAM with read-first or
-#              transparency logic built in fabric; the tops
+#              transparency logic built in fabric; a shallow memory in block
+#              RAM or a deep one in LUT RAM (LUT RAM up to 256 words on
+#              Xilinx, RAM_LUT_MAX_DEPTH_XILINX); the tops
 #   iob        the same netlist and run-lint-iob.py: every data pin of top
 #              reaches its flop directly (input: pin to D; output: Q to pin
 #              and nothing else), so the flop can sit in the I/O tile
@@ -168,8 +174,8 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
-PHASE_NAMES="tags verilator yosys reset ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
+PHASES=${*:-tags verilator yosys reset init ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
+PHASE_NAMES="tags verilator yosys reset init ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
 for ph in $PHASES; do  # every name first, before minutes of Vivado
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -190,7 +196,7 @@ W=$(cd "$W" && pwd)
 # a reused LINT_WORK keeps no stale sources, stubs, generated VHDL or netlists
 # (iob reads reset's netlist when both run)
 rm -rf "$W/1.hw" "$W/bld" "$W/bb.sv" "$W/pypeline" "$W/pypeline.failed" "$W/ghdl.work" \
-  "$W"/reset*.json "$W"/ram*.json
+  "$W"/reset*.json "$W"/init*.json "$W"/ram*.json "$W"/ram*.mem
 (cd "$REPO" && cp -r --parents 1.hw/top.filelist 1.hw/top.sv 1.hw/top_pkg.sv 1.hw/fpgatech_lib 1.hw/external_lib \
    1.hw/ip.* 1.hw/constraints "$W/")
 mkdir -p "$W/bld/csr_build/generated-files" "$W/bld/sw_build"
@@ -438,8 +444,8 @@ run_reset() {
   : > reset.log; : > reset.out
   for t in $TOPS; do
     "$YOSYS" $YOSYS_ARGS -q -l reset.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
-        bb.sv $(top_sv $t); hierarchy -check -top $t; proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; \
-        write_json reset.$t.json" >/dev/null 2>&1
+        bb.sv $(top_sv $t); hierarchy -check -top $t; proc; write_json init.$t.json; flatten; opt_expr; opt_clean; \
+        opt_dff; opt_clean; write_json reset.$t.json" >/dev/null 2>&1
     rc=$?
     cat reset.$t.log >> reset.log
     [ $rc -eq 0 ] && [ -s reset.$t.json ] || { failed reset "top $t: exit $rc, no netlist"; return; }
@@ -452,7 +458,8 @@ run_reset() {
   local E=1.hw/ip.cpu/cpu.EDUBOS5
   "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
       $E/edubos5_pkg.sv $E/edubos5_rf.sv $E/edubos5_alu.sv $E/edubos5.sv; hierarchy -check -top edubos5; \
-      proc; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.cpu.json" >/dev/null 2>&1
+      proc; write_json init.cpu.json; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.cpu.json" \
+      >/dev/null 2>&1
   rc=$?
   cat reset.cpu.log >> reset.log
   [ $rc -eq 0 ] && [ -s reset.cpu.json ] || { failed reset "eduBOS5 alone: exit $rc, no netlist"; return; }
@@ -475,6 +482,36 @@ run_reset() {
   found reset < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' reset.out | sort -u)
 }
 
+# Our rule: no initial value on an output port or a signal; a flop starts from
+# its reset. Uses the netlists after proc that the reset phase writes when
+# this run made them: the tops and eduBOS5 alone (the generated cores are not
+# ours). The rules are in run-lint-init.py
+run_init() {
+  [ $VIEW = sim ] && { skip_view init; return; }
+  have "$YOSYS" || { skip init "$YOSYS not found"; return; }
+  bb || { skip init "no Xilinx stubs"; return; }
+  local t rc E=1.hw/ip.cpu/cpu.EDUBOS5
+  : > init.log; : > init.out
+  for t in $TOPS cpu; do
+    if [[ " $PHASES " != *" reset "* ]] || [ ! -s init.$t.json ]; then
+      if [ $t = cpu ]; then
+        "$YOSYS" $YOSYS_ARGS -q -l init.$t.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+            $E/edubos5_pkg.sv $E/edubos5_rf.sv $E/edubos5_alu.sv $E/edubos5.sv; hierarchy -check -top edubos5; \
+            proc; write_json init.$t.json" >/dev/null 2>&1
+      else
+        "$YOSYS" $YOSYS_ARGS -q -l init.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
+            bb.sv $(top_sv $t); hierarchy -check -top $t; proc; write_json init.$t.json" >/dev/null 2>&1
+      fi
+      rc=$?
+      cat init.$t.log >> init.log
+      [ $rc -eq 0 ] && [ -s init.$t.json ] || { failed init "$t: exit $rc, no netlist"; return; }
+    fi
+    "$PYTHON" "$HERE/run-lint-init.py" init.$t.json >> init.out 2>> init.log ||
+      { failed init "$t: netlist check failed"; return; }
+  done
+  found init < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' init.out | sort -u)
+}
+
 # A memory mapped to block or LUT RAM must need no read-first or transparency
 # logic in fabric: Yosys builds it there, saying so only in its debug log.
 # synth_xilinx up to its memory mapping, then that step under debug, so the
@@ -482,6 +519,9 @@ run_reset() {
 # come from a netlist written before it (after it, the simulation models it
 # reads stop write_json). One finding per memory, at its source line; the
 # rules are in run-lint-ram.py.
+# Also the size of each memory, from a dump of the memories just before the
+# mapping: depth first, LUT RAM up to RAM_LUT_MAX_DEPTH_XILINX words (256),
+# block RAM deeper; width never decides (run-lint-ram.py)
 run_ram() {
   [ $VIEW = sim ] && { skip_view ram; return; }
   have "$YOSYS" || { skip ram "$YOSYS not found"; return; }
@@ -492,13 +532,13 @@ run_ram() {
     syn="synth_xilinx -family xc7 -top $t"
     "$YOSYS" $YOSYS_ARGS -q -l ram.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
         bb.sv $(top_sv $t); hierarchy -check -top $t; proc; flatten; write_json ram.$t.json; \
-        $syn -run begin:map_memory; debug $syn -run map_memory:map_ffram" \
+        $syn -run begin:map_memory; tee -q -o ram.$t.mem dump t:\$mem_v2; debug $syn -run map_memory:map_ffram" \
         >/dev/null 2>&1
     rc=$?
     cat ram.$t.log >> ram.log
-    [ $rc -eq 0 ] && [ -s ram.$t.json ] && grep -q 'Executing MEMORY_LIBMAP' ram.$t.log ||
+    [ $rc -eq 0 ] && [ -s ram.$t.json ] && [ -e ram.$t.mem ] && grep -q 'Executing MEMORY_LIBMAP' ram.$t.log ||
       { failed ram "top $t: exit $rc, memory_libmap not reached"; return; }
-    "$PYTHON" "$HERE/run-lint-ram.py" ram.$t.log ram.$t.json >> ram.out 2>> ram.log ||
+    "$PYTHON" "$HERE/run-lint-ram.py" ram.$t.log ram.$t.json ram.$t.mem >> ram.out 2>> ram.log ||
       { failed ram "top $t: log check failed"; return; }
   done
   found ram < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' ram.out | sort -u)

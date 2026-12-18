@@ -13,20 +13,20 @@ The build process for the WireGuard project consists of three steps:
 
 ## Tool Versions
 
-Build and lint tools as used locally (WSL, 2026-12-10). CI uses OSS CAD Suite 2026-12-09, whose Yosys is also the local one; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
+Build and lint tools as used locally (WSL, 2026-12-17). CI uses OSS CAD Suite 2026-12-17, whose Yosys is also the local one; [`lint.yml`](../.github/workflows/lint.yml) builds the same Verilator master and checkrtl revisions, [`lintcrux.yml`](../.github/workflows/lintcrux.yml) uses the suite's. Simulation tools: [`4.sim` Tool Versions](../4.sim/README.md#tool-versions).
 
 | Tool | In use | Use | Source |
 |---|---|---|---|
 | Vivado | 2026.2 (Artix-7) | reference flow, Pypeline core synthesis | [AMD](https://www.amd.com/en/products/software/adaptive-socs-and-fpgas/vivado.html) |
 | openXC7 | main (2026-11-26): nextpnr-himbaechel 1.0.0-396-g7077312a; Yosys: the OSS CAD Suite's | open-source flow | [openXC7](https://github.com/openXC7) |
-| yosys-slang | OSS CAD Suite 2026-12-09 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
-| slang | 12.1.0 (OSS CAD Suite 2026-12-09) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
+| yosys-slang | OSS CAD Suite 2026-12-17 | `read_slang` front end, lint | [povik/yosys-slang](https://github.com/povik/yosys-slang) |
+| slang | 12.1.0 (OSS CAD Suite 2026-12-17) | lint of the simulation view (`VIEW=sim`) | [MikePopoloski/slang](https://github.com/MikePopoloski/slang) |
 | sv2v | 0.0.13 | `FRONTEND=sv2v` | [zachjs/sv2v](https://github.com/zachjs/sv2v) |
-| checkrtl (Yosys plugin) | `805c2dcf` (2026-12-10), built for each Yosys: openXC7's and the OSS CAD Suite's; CI builds the same | lint: CDC, reset domains, async resets, and the clocks of `top.xdc` (rule `sdc`) ([`run-lint.sh`](hw_build.openXC7/run-lint.sh) `checkrtl`, with our [models of the black boxes](hw_build.openXC7/checkrtl_models/README.md)) | [chipsalliance/uhdm2rtlil](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) |
+| checkrtl (Yosys plugin) | `e5d9d06f` (2026-12-11), built for each Yosys: openXC7's and the OSS CAD Suite's; CI builds the same | lint: CDC, reset domains, async resets, and the clocks of `top.xdc` (rule `sdc`) ([`run-lint.sh`](hw_build.openXC7/run-lint.sh) `checkrtl`, with our [models of the black boxes](hw_build.openXC7/checkrtl_models/README.md)) | [chipsalliance/uhdm2rtlil](https://github.com/chipsalliance/uhdm2rtlil/tree/main/src/plugins/checkrtl) |
 | Verible | v0.0-4302-gc6b29d62 | format, lint | [chipsalliance/verible](https://github.com/chipsalliance/verible) |
-| Verilator | 5.055 devel (master `v5.054-550-g7d00ea0d`, 2026-12-06; CI builds the same) | lint | [verilator.org](https://verilator.org) |
-| GHDL | 7.0.0-dev (`6.0.0.r827.g01b348320`, OSS CAD Suite 2026-12-09; latest release v6.0.0) | Pypeline VHDL lint, cocotb sim | [ghdl/ghdl](https://github.com/ghdl/ghdl) |
-| Yosys (+ GHDL plugin) | 0.71+220 (`0717fcba`, OSS CAD Suite 2026-12-09) | open-source flow, lint, LEQ; Pypeline VHDL to Verilog | [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) |
+| Verilator | 5.055 devel (master `v5.054-659-g929d7281`, 2026-12-17; CI builds the same) | lint | [verilator.org](https://verilator.org) |
+| GHDL | 7.0.0-dev (`6.0.0.r839.g0a56e7112`, OSS CAD Suite 2026-12-17; latest release v6.0.0) | Pypeline VHDL lint, cocotb sim | [ghdl/ghdl](https://github.com/ghdl/ghdl) |
+| Yosys (+ GHDL plugin) | 0.72+25 (`6655329b`, OSS CAD Suite 2026-12-17) | open-source flow, lint, LEQ; Pypeline VHDL to Verilog | [YosysHQ/oss-cad-suite-build](https://github.com/YosysHQ/oss-cad-suite-build) |
 | LintCrux | 1.2.0 (the free open-core CLI) | lint: GHDL, Verilator, Verible, slang and svlint in one run, baseline gate, SARIF ([`run-lintcrux.sh`](lintcrux_build/run-lintcrux.sh), CI: [`lintcrux.yml`](../.github/workflows/lintcrux.yml), which pins every engine, OSS CAD Suite 2026-12-09) | [lintcrux.app](https://lintcrux.app) |
 | svlint | v0.9.5 | LintCrux lint, functional rules ([`.svlint.toml`](../.svlint.toml)) | [dalance/svlint](https://github.com/dalance/svlint) |
 | PipelineC (Pypeline) | the commit in [`pipelinec.ref`](pypeline_build/pipelinec.ref) | crypto core | [JulianKemmerer/PipelineC](https://github.com/JulianKemmerer/PipelineC) |

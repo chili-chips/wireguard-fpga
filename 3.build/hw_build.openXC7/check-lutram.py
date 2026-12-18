@@ -4,7 +4,8 @@
 #
 # After synthesis: every memory in distributed RAM (LUTRAM) has the shape
 # LUTRAM is for. The form factor decides, not the LUT count alone:
-#   - shallow (depth <= LUTRAM_MAX_DEPTH, default 64): LUTRAM, at any width.
+#   - shallow (depth <= LUTRAM_MAX_DEPTH, default 256, as the lint's ram phase):
+#     LUTRAM, at any width.
 #     A block RAM is at most 72 bits wide and 512 deep (simple dual port), so a
 #     shallow, wide memory would take one RAMB18 per 36 bits and fill <= 1/8 of
 #     its rows; LUTRAM also gives the combinational read FIFOs and tables need
@@ -43,7 +44,7 @@ PRIM = {
 }
 arg = lambda i, env, d: int(sys.argv[i] if len(sys.argv) > i else os.environ.get(env, d))
 max_luts = arg(2, 'LUTRAM_MAX_LUTS', 64)
-max_depth = arg(3, 'LUTRAM_MAX_DEPTH', 64)
+max_depth = arg(3, 'LUTRAM_MAX_DEPTH', 256)
 allow_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lutram-allow.txt')
 allow = [re.compile(l.strip()) for l in open(allow_file)
          if l.strip() and not l.lstrip().startswith('#')] if os.path.exists(allow_file) else []
