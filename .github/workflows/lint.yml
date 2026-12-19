@@ -24,7 +24,7 @@ on:
 env:
   VERILATOR_REV: v5.054-659-g929d7281   # git describe; built from its hash
   VERILATOR_SHA: 929d7281
-  CHECKRTL_SHA: e5d9d06f                # chipsalliance/uhdm2rtlil, 2026-12-11
+  CHECKRTL_SHA: 80c03eb8                # chipsalliance/uhdm2rtlil, 2026-12-18
   OSS_CAD_SUITE_VERSION: '2026-12-17'
   # a phase named below whose tool is not found fails, not skips: a tool gone
   # from a new suite must not pass the gate

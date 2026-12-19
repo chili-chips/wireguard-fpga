@@ -789,7 +789,7 @@ The best gain is 1.1x (`mix1420`, 4 threads), under the 1.3x that would justify 
 |---|---|---|
 | Verilator | 5.055 (devel, `v5.054-659-g929d7281`) | [verilator.org](https://verilator.org) |
 | JanusHDL | 0.31.0 (`--strict` needs 0.31 or later), optional (`SIM=janushdl`): the default test passes (347 s on 0.31.0, 2026-12-07), see [JanusHDL](#janushdl) | [que.no/janushdl](https://que.no/janushdl/) |
-| Icarus Verilog | 14.0 devel (`s20260301-1307-g837b0c0e5`), optional: some block benches (`SIM=icarus`, [rtl/README.md](rtl/README.md#status)) | [steveicarus/iverilog](https://github.com/steveicarus/iverilog) |
+| Icarus Verilog | 14.0 devel (`s20260301-1652-gc8785cc6f`), optional: some block benches (`SIM=icarus`, [rtl/README.md](rtl/README.md#status)) | [steveicarus/iverilog](https://github.com/steveicarus/iverilog) |
 | VProc **(modified, see below)** | 1.13.4 + 2 (`ae80e5b5`) | [wyvernSemi/vproc](https://github.com/wyvernSemi/vproc) |
 | mem_model | `main` c7b9c62 (1.0.1 + one fix) | [wyvernSemi/mem_model](https://github.com/wyvernSemi/mem_model) |
 | rv32 ISS **(modified, see below)** | 1.3.3 (`774d84fa`) | [wyvernSemi/rv32](https://github.com/wyvernSemi/rv32) |
