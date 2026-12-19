@@ -47,7 +47,9 @@
 //     - send_char  (<byte>);
 //     - send_string(<string>);
 //
-//  along with always-on monitoring of Rx wire.
+//  along with monitoring of the Rx wire, armed while rst_n is high (tie it
+//  to the DUT's reset, low until that reset is released) and the line idle.
+//  A frame whose START bit is not 0 at mid-bit is reported and dropped.
 //
 //  Run with +UART_BFM_DEBUG=1 for its debug messages (+UART_DEBUG=1: uart.sv's).
 //
@@ -71,6 +73,7 @@ module bfm_uart #(
    parameter int PRELOAD_TEST = 0,     // #4: preload_ck() after the neighbors (1 typical, 2 full)
    parameter int FW_READY_US  = 30_000 // not booted by then: the neighbors anyway
 ) (
+   input  logic  rst_n,   // receiver off while low
    input  logic  uart_rx,
    output logic  uart_tx
 );
@@ -895,7 +898,9 @@ module bfm_uart #(
    byte   recv_data;
    string recv_line = "";
 
-   initial forever begin: receiver
+   // One frame. A false start (line not low at mid-START) is dropped, as a
+   // real UART does.
+   task automatic rx_frame ();
 
      //___START: Look for the first input negedge
       @(negedge uart_rx);
@@ -903,7 +908,8 @@ module bfm_uart #(
      // wait till the middle of START bit, then check if valid
       #(BITIME_NS / 2 * 1ns);
       if (uart_rx !== 1'b0) begin
-         $display("%t %m RX_ERROR: START bit not 0", $time);
+         $display("%t %m RX_ERROR: START bit not 0, frame dropped", $time);
+         return;
       end
 
      //___DATA0-7: Collect 8 data bits (LSB comes in first)
@@ -949,6 +955,17 @@ module bfm_uart #(
    if (debug) begin
       recv_data = 'X;
    end
+   endtask: rx_frame
+
+   // Armed only out of reset and with the line idle: the DUT's Tx flops hold
+   // random start values until their reset acts. A reset aborts the frame.
+   initial forever begin: receiver
+      wait (rst_n === 1'b1 && uart_rx === 1'b1);
+      fork
+         rx_frame ();
+         wait (rst_n !== 1'b1);
+      join_any
+      disable fork;
    end: receiver
 
 endmodule: bfm_uart

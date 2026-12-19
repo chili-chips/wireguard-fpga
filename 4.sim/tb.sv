@@ -434,6 +434,15 @@ assign gmii[3].txd  = e4_txd;
 //--------------------------------------------------------------
 // model of external UART
 //--------------------------------------------------------------
+   // The BFM listens once the power-up reset is over (sys_rst_n starts high
+   // and falls at 1 ns, below), then follows sys_rst_n
+   logic por_seen = 1'b0;
+   initial begin
+      wait (dut.sys_rst_n === 1'b0);
+      por_seen = 1'b1;
+   end
+   wire bfm_rst_n = por_seen & dut.sys_rst_n;
+
    bfm_uart #(
       .SOP_TEST     (UART_SOP_TEST),
       .TIMEOUT_LOG2 (UART_TIMEOUT_LOG2),
@@ -445,8 +454,9 @@ assign gmii[3].txd  = e4_txd;
       .PRELOAD_TEST (UART_PRELOAD_TEST),
       .FW_READY_US  (RUN_SIM_US * 3 / 5)  // past the boot (about 1 ms), before the end
    ) bfm_uart (
-      .uart_rx  (uart_tx), //i
-      .uart_tx  (uart_rx)  //o
+      .rst_n    (bfm_rst_n), //i  receiver off while low
+      .uart_rx  (uart_tx),   //i
+      .uart_tx  (uart_rx)    //o
    );
 
 
