@@ -81,8 +81,8 @@ module eth_mac_1g_gmii_fifo #(
       .KEEP_W (AXIS_KEEP_WIDTH),
       .ID_W   (1)
   ) tx_logic_axis (
-      .clk (logic_clk),
-      .rst (logic_rst)
+      .clk   (logic_clk),
+      .rst_n (tx_axis.rst_n)
   );
 
   axis_if #(
@@ -90,8 +90,8 @@ module eth_mac_1g_gmii_fifo #(
       .KEEP_W (AXIS_KEEP_WIDTH),
       .ID_W   (1)
   ) rx_logic_axis (
-      .clk (logic_clk),
-      .rst (logic_rst)
+      .clk   (logic_clk),
+      .rst_n (tx_axis.rst_n)
   );
 
   assign tx_logic_axis.tdata  = tx_axis.tdata;
@@ -115,14 +115,20 @@ module eth_mac_1g_gmii_fifo #(
   logic tx_rst;
   logic rx_rst;
 
+  // Chili.CHIPS: axis_if takes its reset active low
+  logic  tx_rst_n;
+  assign tx_rst_n = ~tx_rst;
+  logic  rx_rst_n;
+  assign rx_rst_n = ~rx_rst;
+
   // the FIFOs' MAC side: a byte a beat, tuser the bad-frame flag
   axis_if tx_fifo_axis (
-      .clk (tx_clk),
-      .rst (tx_rst)
+      .clk   (tx_clk),
+      .rst_n (tx_rst_n)
   );
   axis_if rx_fifo_axis (
-      .clk (rx_clk),
-      .rst (rx_rst)
+      .clk   (rx_clk),
+      .rst_n (rx_rst_n)
   );
 
   logic [1:0] speed_int;

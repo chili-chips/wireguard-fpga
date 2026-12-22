@@ -55,7 +55,7 @@ module dpe_pcapreader
 );
 
    avalon_if #(.DATA_WIDTH(128)) avalon_int(.clk(outp.clk),.rst(outp.rst));
-   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(outp.clk),.rst(outp.rst));
+   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(outp.clk),.rst_n(outp.rst_n));
 
    assign outp.tdata = axis_int.tdata;
    assign outp.tvalid = axis_int.tvalid;

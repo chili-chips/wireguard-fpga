@@ -155,17 +155,15 @@ module top
   // Clock and reset generation
   //==========================================================================
   logic sys_clk;
-  logic sys_rst;
   logic sys_rst_n;
   logic eth_gtx_clk;
-  logic eth_gtx_rst;
+  logic eth_gtx_rst;  // the Ethernet MACs' (external_lib): active high
 
   clk_rst_gen u_clk_rst_gen (
       .clk_p       (clk_p),
       .clk_n       (clk_n),
       .rst_n       (rst_n),
       .sys_clk     (sys_clk),
-      .sys_rst     (sys_rst),
       .sys_rst_n   (sys_rst_n),
       .eth_gtx_clk (eth_gtx_clk),
       .eth_gtx_rst (eth_gtx_rst)
@@ -180,16 +178,16 @@ module top
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) from_port[DPE_PORTS] (
-      .clk (sys_clk),
-      .rst (sys_rst)
+      .clk   (sys_clk),
+      .rst_n (sys_rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) to_port[DPE_PORTS] (
-      .clk (sys_clk),
-      .rst (sys_rst)
+      .clk   (sys_clk),
+      .rst_n (sys_rst_n)
   );
   csr__in_t  to_csr;
   csr__out_t from_csr;

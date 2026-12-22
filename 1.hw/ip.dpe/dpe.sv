@@ -63,16 +63,16 @@ module dpe
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) muxed_1 (
-      .clk (from_port[0].clk),
-      .rst (from_port[0].rst)
+      .clk   (from_port[0].clk),
+      .rst_n (from_port[0].rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) muxed_2 (
-      .clk (from_port[0].clk),
-      .rst (from_port[0].rst)
+      .clk   (from_port[0].clk),
+      .rst_n (from_port[0].rst_n)
   );
 
   // fcr.idle: the multiplexer stopped (pause) and the switch holds no packet

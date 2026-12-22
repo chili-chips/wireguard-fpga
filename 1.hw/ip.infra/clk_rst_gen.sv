@@ -45,8 +45,7 @@ module clk_rst_gen (
     input  logic clk_n,
     input  logic rst_n,
     output logic sys_clk,
-    output logic sys_rst,
-    output logic sys_rst_n,
+    output logic sys_rst_n,    // asynchronous assert, synchronous release
     output logic eth_gtx_clk,
     output logic eth_gtx_rst
 );
@@ -88,17 +87,17 @@ module clk_rst_gen (
   );
 
   // The system reset on a global buffer: it has thousands of loads all over
-  // the chip, and on ordinary wires it was the worst 80 MHz path (#112)
-  logic sys_reset_g;
+  // the chip, and on ordinary wires it was the worst 80 MHz path (#112).
+  // Active low, as our flops take it; the AXIS library inverts it (axis_if)
+  logic  sys_reset_n;
+  assign sys_reset_n = ~sys_reset;
 
   BUFG sys_rst_bufg_inst (
-      .O (sys_reset_g),
-      .I (sys_reset)
+      .O (sys_rst_n),
+      .I (sys_reset_n)
   );
 
-  assign sys_rst   = sys_reset_g;
-  assign sys_rst_n = ~sys_reset_g;
-  assign sys_clk   = sys_pll_clk;
+  assign sys_clk = sys_pll_clk;
 
   //==========================================================================
   // PLL for Ethernet clock domain

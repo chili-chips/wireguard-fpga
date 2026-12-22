@@ -147,8 +147,8 @@ module dpe_wg_disassembler
   assign ka_defer = is_wg & ka_len & (wg_type == WG_TYPE_DATA) & ~ka_wait & ~inp.tlast;
   assign decide   = in_hs & ~hdr_done & (((in_beat == 2'(HDR_LAST_BEAT)) & ~ka_defer) | inp.tlast);
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       in_beat    <= '0;
       hdr_done   <= 1'b0;
       hdr_ok     <= 1'b0;
@@ -158,32 +158,34 @@ module dpe_wg_disassembler
       ka_len     <= 1'b0;
       ka_wait    <= 1'b0;
     end
-    else if (in_hs) begin
-      if (inp.tlast) begin
-        in_beat  <= '0;
-        hdr_done <= 1'b0;
-      end
-      else begin
-        if (in_beat != 2'(HDR_LAST_BEAT)) begin
-          in_beat <= in_beat + 2'd1;
+    else begin
+      if (in_hs) begin
+        if (inp.tlast) begin
+          in_beat  <= '0;
+          hdr_done <= 1'b0;
         end
-        if (decide) begin
-          hdr_done <= 1'b1;
+        else begin
+          if (in_beat != 2'(HDR_LAST_BEAT)) begin
+            in_beat <= in_beat + 2'd1;
+          end
+          if (decide) begin
+            hdr_done <= 1'b1;
+          end
         end
-      end
-      ka_wait <= ka_defer & ~hdr_done;
-      hdr_ok  <= (in_beat == '0) ? beat_ok : hdr_ok & beat_ok;
-      if (in_beat == '0) begin
-        keep_tuser <= first_keep_tuser;
-      end
-      if (in_beat == 2'(beat_of(WG_TYPE_OFFSET))) begin
-        wg_type <= le32(inp.tdata, WG_TYPE_OFFSET);
-      end
-      if (in_beat == 2'(beat_of(WG_RECEIVER_OFFSET))) begin
-        rcv_lo <= le16(inp.tdata, WG_RECEIVER_OFFSET);
-      end
-      if (in_beat == 2'(beat_of(IPV4_TOTAL_LEN_OFFSET))) begin
-        ka_len <= be16(inp.tdata, IPV4_TOTAL_LEN_OFFSET) == WG_IPV4_OVERHEAD;
+        ka_wait <= ka_defer & ~hdr_done;
+        hdr_ok  <= (in_beat == '0) ? beat_ok : hdr_ok & beat_ok;
+        if (in_beat == '0) begin
+          keep_tuser <= first_keep_tuser;
+        end
+        if (in_beat == 2'(beat_of(WG_TYPE_OFFSET))) begin
+          wg_type <= le32(inp.tdata, WG_TYPE_OFFSET);
+        end
+        if (in_beat == 2'(beat_of(WG_RECEIVER_OFFSET))) begin
+          rcv_lo <= le16(inp.tdata, WG_RECEIVER_OFFSET);
+        end
+        if (in_beat == 2'(beat_of(IPV4_TOTAL_LEN_OFFSET))) begin
+          ka_len <= be16(inp.tdata, IPV4_TOTAL_LEN_OFFSET) == WG_IPV4_OVERHEAD;
+        end
       end
     end
   end
@@ -199,8 +201,8 @@ module dpe_wg_disassembler
   logic dcsn_is_ka;  // ... of a keepalive (by its IPv4 length)
   logic dcsn_ka_ok;  // ... which ends where a keepalive does
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       dcsn_pending    <= 1'b0;
       dcsn_is_wg      <= 1'b0;
       dcsn_is_data    <= 1'b0;
@@ -268,8 +270,8 @@ module dpe_wg_disassembler
     end
   end
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       dcsn_wr <= '0;
       dcsn_rd <= '0;
     end
@@ -290,8 +292,8 @@ module dpe_wg_disassembler
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) buffered (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
 
   axis_fifo #(

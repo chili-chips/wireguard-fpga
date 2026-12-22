@@ -95,13 +95,13 @@ module dpe_mux
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) to_dpe_sbuff (
-      .clk (to_dpe.clk),
-      .rst (to_dpe.rst)
+      .clk   (to_dpe.clk),
+      .rst_n (to_dpe.rst_n)
   );
 
   // FSM registers
-  always_ff @(posedge to_dpe.clk) begin
-    if (to_dpe.rst) begin
+  always_ff @(negedge to_dpe.rst_n or posedge to_dpe.clk) begin
+    if (to_dpe.rst_n == 1'b0) begin
       phase <= IDLE;
       port  <= '0;
     end

@@ -68,7 +68,7 @@ module lkup_route_mem
     parameter route_act_t DEFAULT     = ROUTE_DEFAULT         // no entry matches
 ) (
     input  logic                         clk,
-    input  logic                         rst,            // hi_q, rsp, the valid and has_gw flags
+    input  logic                         rst_n,          // hi_q, rsp, the valid and has_gw flags
     // Write Interface: the fields of entry waddr that we selects
     input  logic       [ROUTE_IDX_W-1:0] waddr,
     input  route_we_t                    we,
@@ -114,8 +114,8 @@ module lkup_route_mem
   end
 
   // valid and has_gw: control flags, clear after reset
-  always_ff @(posedge clk) begin
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       for (int i = 0; i < ENTRY_COUNT; i++) begin
         valid[i]  <= 1'b0;
         has_gw[i] <= 1'b0;
@@ -182,8 +182,8 @@ module lkup_route_mem
                          (routes[k].prefix[15:0] & routes[k].mask[15:0]));
   end
 
-  always_ff @(posedge clk) begin
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       hi_q <= '0;
     end
     else begin
@@ -224,8 +224,8 @@ module lkup_route_mem
 
   // the first match, registered (rsp*): what it does, its index and whether it
   // has a gateway (control, reset)
-  always_ff @(posedge clk) begin
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       rsp_hit       <= 1'b0;
       rsp_route_idx <= '0;
       rsp           <= DEFAULT;

@@ -19,7 +19,7 @@ module lkup_peer_table_top
   import lkup_pkg::*;
 (
     input  logic         clk,
-    input  logic         rst,
+    input  logic         rst_n,
     input  ck_cfg_t      csr_cfg,
     output ck_sta_t      csr_sta,
     input  peer_req_t    enc_req,
@@ -51,7 +51,7 @@ module lkup_peer_table_top
 
   lkup_peer_table u_blk (
       .clk      (clk),
-      .rst      (rst),
+      .rst_n    (rst_n),
       .csr_cfg  (csr_cfg),
       .csr_sta  (csr_sta),
       .enc_lkup (enc_lkup),

@@ -48,7 +48,7 @@ module dpe_pcapwriter
    axis_if.s_axis inp
 );
    avalon_if #(.DATA_WIDTH(128)) avalon_int(.clk(inp.clk),.rst(inp.rst));
-   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(inp.clk),.rst(inp.rst));
+   axis_if #(.DATA_W(DPE_DATA_W)) axis_int(.clk(inp.clk),.rst_n(inp.rst_n));
 
    assign axis_int.tdata = inp.tdata;
    assign axis_int.tvalid = inp.tvalid;

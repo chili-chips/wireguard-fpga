@@ -55,8 +55,8 @@ module dpe_demux
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) from_dpe_sbuff (
-      .clk (from_dpe.clk),
-      .rst (from_dpe.rst)
+      .clk   (from_dpe.clk),
+      .rst_n (from_dpe.rst_n)
   );
 
   // Multicast and broadcast: each selected output takes the beat when it is
@@ -69,12 +69,14 @@ module dpe_demux
 
   assign from_dpe_sbuff.tready = &(~pend | out_ready);
 
-  always_ff @(posedge from_dpe.clk) begin
-    if (from_dpe.rst) begin
+  always_ff @(negedge from_dpe.rst_n or posedge from_dpe.clk) begin
+    if (from_dpe.rst_n == 1'b0) begin
       sent <= '0;
     end
-    else if (from_dpe_sbuff.tvalid) begin
-      sent <= from_dpe_sbuff.tready ? '0 : sent | (pend & out_ready);
+    else begin
+      if (from_dpe_sbuff.tvalid) begin
+        sent <= from_dpe_sbuff.tready ? '0 : sent | (pend & out_ready);
+      end
     end
   end
 
@@ -85,8 +87,8 @@ module dpe_demux
         .ID_W   (DPE_ID_W),
         .user_t (dpe_tuser_t)
     ) to_sbuff (
-        .clk (from_dpe.clk),
-        .rst (from_dpe.rst)
+        .clk   (from_dpe.clk),
+        .rst_n (from_dpe.rst_n)
     );
 
     assign to_sbuff.tvalid = pend[p] & from_dpe_sbuff.tvalid;

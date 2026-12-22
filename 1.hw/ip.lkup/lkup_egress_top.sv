@@ -17,7 +17,7 @@ module lkup_egress_top
   import lkup_pkg::*;
 (
     input  logic          clk,
-    input  logic          rst,
+    input  logic          rst_n,
     output logic          inp_tready,
     input  logic          inp_tvalid,
     input  dpe_data_t     inp_tdata,
@@ -46,16 +46,16 @@ module lkup_egress_top
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) inp (
-      .clk (clk),
-      .rst (rst)
+      .clk   (clk),
+      .rst_n (rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) outp (
-      .clk (clk),
-      .rst (rst)
+      .clk   (clk),
+      .rst_n (rst_n)
   );
 
   assign inp_tready  = inp.tready;

@@ -46,8 +46,8 @@ module axis_pipeline_register #(
       .ID_W   (ID_WIDTH),
       .user_t (logic [USER_WIDTH-1:0])
   ) link[LENGTH+1] (
-      .clk (s_axis.clk),
-      .rst (s_axis.rst)
+      .clk   (s_axis.clk),
+      .rst_n (s_axis.rst_n)
   );
 
   assign link[0].tdata       = s_axis.tdata;

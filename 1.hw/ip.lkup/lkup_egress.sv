@@ -217,8 +217,8 @@ module lkup_egress
   // lkup_route_mem registers the entry the request addresses (rdata)
   logic      rd_ack;
   rt_field_t rd_field;
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       rd_ack   <= 1'b0;
       rd_field <= FIELD_PREFIX;
     end
@@ -313,16 +313,18 @@ module lkup_egress
       end
     end
 
-    always_ff @(posedge inp.clk) begin
-      if (inp.rst) begin
+    always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+      if (inp.rst_n == 1'b0) begin
         for (int i = 0; i < NB_SETS; i++) begin
           valid[i] <= 1'b0;
           pend[i]  <= 1'b0;
         end
       end
-      else if (wr && nb_field == NB_VALID) begin
-        valid[nb_set] <= nb_cfg.wr_data[0];
-        pend[nb_set]  <= nb_cfg.wr_data[1];
+      else begin
+        if (wr && nb_field == NB_VALID) begin
+          valid[nb_set] <= nb_cfg.wr_data[0];
+          pend[nb_set]  <= nb_cfg.wr_data[1];
+        end
       end
     end
 
@@ -345,8 +347,8 @@ module lkup_egress
   // a read answers one clock later, as the routing table's
   logic                      nb_rd_ack;
   logic [CSR_DATA_WIDTH-1:0] nb_rd_data;
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       nb_rd_ack <= 1'b0;
     end
     else begin
@@ -379,8 +381,8 @@ module lkup_egress
   lkup_route_mem #(
       .ENTRY_COUNT (ENTRY_COUNT)
   ) u_mem (
-      .clk (inp.clk),
-      .rst (inp.rst),
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n),
 
       .waddr (mem_idx),
       .we    (we),
@@ -539,17 +541,19 @@ module lkup_egress
     logic [TICK_W-1:0] ticks;
     logic [ TOK_W-1:0] tokens;
     logic              tick, refill;
-    assign             tick       = ticks == TICK_W'(TOKEN_CLKS - 1);
     assign             refill     = tick & ((tokens != TOK_W'(BURST)) | bk_take[b]);
     assign             bk_have[b] = tokens != '0;
 
-    always_ff @(posedge inp.clk) begin
-      if (inp.rst) begin
+    always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+      if (inp.rst_n == 1'b0) begin
         ticks  <= '0;
+        tick   <= 1'b0;
         tokens <= TOK_W'(BURST);
       end
       else begin
         ticks  <= tick ? '0 : ticks + TICK_W'(1);
+        // tick must be flopped: set as ticks steps to TOKEN_CLKS - 1
+        tick   <= ~tick & (ticks == TICK_W'(TOKEN_CLKS - 2));
         tokens <= tokens - TOK_W'(bk_take[b]) + TOK_W'(refill);
       end
     end
@@ -867,8 +871,8 @@ module lkup_egress
     end
   end
 
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       state      <= IDLE;
       in_beat    <= '0;
       buf_rd_ptr <= '0;
@@ -1027,10 +1031,10 @@ module lkup_egress
     end
   end
 
-  // The buffered beats' data: no reset value (only their valid flags above),
-  // and held while in reset, as before
+  // The buffered beats' data: no reset (only their valid flags above). A beat
+  // written in reset is never read: the flags are clear
   always_ff @(posedge inp.clk) begin
-    if (!inp.rst && state == IDLE && in_hs) begin
+    if (state == IDLE && in_hs) begin
       beat_buf[0].data <= inp.tdata;
       beat_buf[0].keep <= inp.tkeep;
       beat_buf[0].last <= inp.tlast;
@@ -1038,23 +1042,23 @@ module lkup_egress
     end
     // to a neighbor: its MAC the destination, the port's the source (frame
     // bytes 0 to 5 and 6 to 11, network order)
-    if (!inp.rst && nb_apply && nb_hit) begin
+    if (nb_apply && nb_hit) begin
       beat_buf[0].data[0+:2*$bits(mac_addr_t)] <= {bswap48(src_mac), bswap48(nb_mac)};
     end
-    if (!inp.rst && state == COLLECT && in_hs) begin
+    if (state == COLLECT && in_hs) begin
       beat_buf[in_beat].data <= inp.tdata;
       beat_buf[in_beat].keep <= inp.tkeep;
       beat_buf[in_beat].last <= inp.tlast;
       beat_bad[in_beat]      <= inp.tuser.bad;
     end
     // the TTL 1 lower and the checksum to match, from beat 1 as it comes in
-    if (!inp.rst && state == COLLECT && in_hs && in_beat == TTL_BEAT) begin
+    if (state == COLLECT && in_hs && in_beat == TTL_BEAT) begin
       ttl_new  <= in_ttl - 8'd1;
       csum_new <= ipv4_csum_ttl_dec(be16(inp.tdata, IPV4_CSUM_OFFSET));
     end
     // written while beat 0 leaves, before beat 1 is read; again in a
     // stalled clock, the same bytes
-    if (!inp.rst && state == FLUSH && buf_rd_ptr == '0 && ttl_rewrite) begin
+    if (state == FLUSH && buf_rd_ptr == '0 && ttl_rewrite) begin
       beat_buf[TTL_BEAT].data[8*(IPV4_TTL_OFFSET%BEAT_BYTES)+:8]      <= ttl_new;
       beat_buf[TTL_BEAT].data[8*(IPV4_CSUM_OFFSET%BEAT_BYTES)+:8]     <= csum_new[15:8];
       beat_buf[TTL_BEAT].data[8*((IPV4_CSUM_OFFSET+1)%BEAT_BYTES)+:8] <= csum_new[7:0];
@@ -1097,8 +1101,8 @@ module lkup_egress
   assign idle = state == IDLE;
 
   // the drop pulses, a clock later (csr.dpe_drops: a counter's increment)
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       drop <= '0;
     end
     else begin

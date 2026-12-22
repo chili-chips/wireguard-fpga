@@ -347,8 +347,8 @@ module dpe_wg_decryptor
   q_addr_t q_wr, q_rd;  // the entry the next packet takes; the oldest
   q_cnt_t q_cnt;  // packets in the queue
   q_cnt_t in_core;  // packets in the core: fed, their plaintext not out
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       q_wr    <= '0;
       q_rd    <= '0;
       q_cnt   <= '0;
@@ -381,16 +381,16 @@ module dpe_wg_decryptor
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) piped (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) muxed (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   logic  verified;  // the core's plaintext beats are of a packet whose tag checked out
   assign verified = core_verified;
@@ -511,8 +511,8 @@ module dpe_wg_decryptor
   end
 
   // FSM registers
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       r.offered    <= 1'b0;
       r.no_sess    <= 1'b0;
       r.no_key     <= 1'b0;
@@ -940,8 +940,8 @@ module dpe_wg_decryptor
 
 `ifdef SIM_ONLY
   // the queue never overflows: a packet starts only with room in the core
-  always_ff @(posedge inp.clk) begin
-    if (!inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b1) begin
       assert (!(q_push && int'(q_cnt) == OVERLAP))
       else begin
         $error("dpe_wg_decryptor: queue overflow");
@@ -958,8 +958,8 @@ module dpe_wg_decryptor
   // streaming one (build.py --decrypt-stream) on its last beat only, 0 before
   logic sim_mid;  // a packet's beat came, not its last
   logic sim_ver;  // the verdict on that packet's beats so far
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       sim_mid <= 1'b0;
       sim_ver <= 1'b0;
     end

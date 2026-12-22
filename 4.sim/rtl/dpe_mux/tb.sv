@@ -50,8 +50,8 @@ module tb;
     logic pause;
     logic out_ready;  // tready of to_dpe
 
-    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
-    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dpe(.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_port[DPE_PORTS] (.clk(clk), .rst_n(~rst));  // CPU, Ethernet 1 to 4
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dpe(.clk(clk), .rst_n(~rst));
 
     // One test packet per input port. The multiplexer passes dst through
     // and sets tuser_src to the input port.

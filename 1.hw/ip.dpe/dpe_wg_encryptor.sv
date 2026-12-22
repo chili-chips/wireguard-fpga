@@ -282,8 +282,8 @@ module dpe_wg_encryptor
   q_addr_t q_wr, q_rd;  // the entry the next packet takes; the oldest
   q_cnt_t q_cnt;  // packets in the queue
   q_cnt_t in_core;  // packets in the core: fed, their tags not out of it
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       q_wr    <= '0;
       q_rd    <= '0;
       q_cnt   <= '0;
@@ -369,16 +369,16 @@ module dpe_wg_encryptor
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) piped (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) muxed (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
 
   // the core's ciphertext and tag as emit takes them: from the frame buffer
@@ -389,8 +389,8 @@ module dpe_wg_encryptor
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) ct (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
 
   logic  piped_hs, enc_in_hs, ct_hs, muxed_hs;
@@ -465,8 +465,8 @@ module dpe_wg_encryptor
   end
 
   // FSM registers
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       r.offered         <= 1'b0;
       r.no_key          <= 1'b0;
       r.state           <= IDLE;
@@ -775,8 +775,8 @@ module dpe_wg_encryptor
     assign v_any  = (v_cnt != '0);
     assign v_bad  = vq[v_rd];
 
-    always_ff @(posedge inp.clk) begin
-      if (inp.rst) begin
+    always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+      if (inp.rst_n == 1'b0) begin
         v_wr  <= '0;
         v_rd  <= '0;
         v_cnt <= '0;
@@ -798,8 +798,8 @@ module dpe_wg_encryptor
     end
 
 `ifdef SIM_ONLY
-    always_ff @(posedge inp.clk) begin
-      if (!inp.rst) begin
+    always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+      if (inp.rst_n == 1'b1) begin
         assert (!(v_push && !v_pop && int'(v_cnt) == VQ))
         else begin
           $error("dpe_wg_encryptor: mark queue overflow");
@@ -845,8 +845,8 @@ module dpe_wg_encryptor
   // the queue never overflows: a packet starts only with room in the core
   // and the queue. Its read goes out in IDLE, after the write-back of the
   // packet before (no read of a stale send_cnt)
-  always_ff @(posedge inp.clk) begin
-    if (!inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b1) begin
       assert (!(q_push && int'(q_cnt) == OVERLAP))
       else begin
         $error("dpe_wg_encryptor: queue overflow");

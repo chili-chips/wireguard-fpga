@@ -74,7 +74,7 @@ module tb;
 
   lkup_peer_table dut (
       .clk      (clk),
-      .rst      (rst),
+      .rst_n    (~rst),
       .csr_cfg  (csr_cfg),
       .csr_sta  (csr_sta),
       .enc_lkup (enc_lkup),

@@ -57,8 +57,8 @@ module chk_uart_bus #(
       busw_cnt++;
     end
 
-    if (tb.dut.sys_rst) seen_rst <= 1'b1;
-    p_vld  <= tb.dut.u_fabric.cpu.vld & ~tb.dut.sys_rst;
+    if (!tb.dut.sys_rst_n) seen_rst <= 1'b1;
+    p_vld  <= tb.dut.u_fabric.cpu.vld & tb.dut.sys_rst_n;
     p_rdy  <= tb.dut.u_fabric.cpu.rdy;
     p_we   <= tb.dut.u_fabric.cpu.we;
     p_addr <= tb.dut.u_fabric.cpu.addr;

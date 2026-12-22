@@ -56,7 +56,7 @@ module lkup_peer_table
   import lkup_pkg::*;
 (
     input  logic    clk,
-    input  logic    rst,
+    input  logic    rst_n,
 
     // the CSR cryptokey_table regfile (csr.rdl)
     input  ck_cfg_t csr_cfg,
@@ -110,8 +110,8 @@ module lkup_peer_table
   logic   [CK_WORD_W-1:0] pw_word;
   word_t                  pw_data;
   logic   [          3:0] pw_be;  // its byte enables (wr_biten bit 8b: byte b)
-  always_ff @(posedge clk) begin
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       pw_valid <= 1'b0;
       pw_e     <= '0;
       pw_word  <= '0;
@@ -133,8 +133,8 @@ module lkup_peer_table
 `ifdef SIM_ONLY
   // the posted write assumes CPU requests are clocks apart (eduBOS5,
   // PicoRV32 and the UART path give that); one in its clock would be lost
-  always_ff @(posedge clk) begin
-    if (!rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b1) begin
       assert (!(pw_valid & csr_cfg.req))
       else begin
         $error("lkup_peer_table: a CSR request in a posted write's clock");
@@ -251,8 +251,8 @@ module lkup_peer_table
   // CPU: write acknowledged at once, read data one clock after the request
   logic  rd_ack;
   word_t rd_data;
-  always_ff @(posedge clk) begin
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       rd_ack  <= 1'b0;
       rd_data <= '0;
     end

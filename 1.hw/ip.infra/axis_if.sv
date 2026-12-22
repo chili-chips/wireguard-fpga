@@ -9,7 +9,9 @@
 //  the DPE (dpe_pkg's widths and dpe_tuser_t), the Ethernet MACs, the CPU
 //  FIFOs and the AXIS library (external_lib). The instance sets the widths;
 //  a module with an axis_if port takes them from its port ($bits(x.tdata)),
-//  never as parameters of its own. tkeep has a bit per byte of tdata
+//  never as parameters of its own. tkeep has a bit per byte of tdata.
+//  Reset: rst_n, asynchronous and active low, for our RTL. rst is its
+//  inverse, the synchronous active-high reset of the AXIS library
 //==========================================================================
 
 interface axis_if #(
@@ -20,7 +22,7 @@ interface axis_if #(
 ) (
     // verilator lint_off UNUSED
     input logic clk,
-    input logic rst
+    input logic rst_n
 );
   logic               tready;
   logic               tvalid;
@@ -29,10 +31,14 @@ interface axis_if #(
   logic  [KEEP_W-1:0] tkeep;
   user_t              tuser;
   logic  [  ID_W-1:0] tid;
+
+  logic  rst;  // the AXIS library's reset (external_lib)
+  assign rst = ~rst_n;
   // verilator lint_on UNUSED
 
   modport m_axis(
       input clk,
+      input rst_n,
       input rst,
       input tready,
       output tvalid,
@@ -45,6 +51,7 @@ interface axis_if #(
 
   modport s_axis(
       input clk,
+      input rst_n,
       input rst,
       output tready,
       input tvalid,

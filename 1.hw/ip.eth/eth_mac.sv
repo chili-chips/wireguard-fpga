@@ -61,8 +61,8 @@ module eth_mac
       .DATA_W ($bits(tx_fifo.tdata)),
       .ID_W   (1)
   ) tx_mac (
-      .clk (tx_fifo.clk),
-      .rst (tx_fifo.rst)
+      .clk   (tx_fifo.clk),
+      .rst_n (tx_fifo.rst_n)
   );
 
   // A port never holds the data plane. Its TX FIFO takes every beat at once
@@ -90,8 +90,8 @@ module eth_mac
   // come a clock after their frame's last beat, and two frames never end in
   // one clock, so they never come together; tx_fifo_flush may come with
   // either: 2 bits
-  always_ff @(posedge tx_fifo.clk) begin
-    if (tx_fifo.rst) begin
+  always_ff @(negedge tx_fifo.rst_n or posedge tx_fifo.clk) begin
+    if (tx_fifo.rst_n == 1'b0) begin
       tx_in_frame   <= 1'b0;
       tx_drop_frame <= 1'b0;
       tx_stop_drop  <= 1'b0;

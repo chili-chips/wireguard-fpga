@@ -64,8 +64,8 @@ module axis_async_fifo_adapter #(
       .ID_W   (1),
       .user_t (logic [USER_WIDTH-1:0])
   ) pre_fifo_axis (
-      .clk (s_axis.clk),
-      .rst (s_axis.rst)
+      .clk   (s_axis.clk),
+      .rst_n (s_axis.rst_n)
   );
 
   axis_if #(
@@ -74,8 +74,8 @@ module axis_async_fifo_adapter #(
       .ID_W   (1),
       .user_t (logic [USER_WIDTH-1:0])
   ) post_fifo_axis (
-      .clk (m_axis.clk),
-      .rst (m_axis.rst)
+      .clk   (m_axis.clk),
+      .rst_n (m_axis.rst_n)
   );
 
   generate

@@ -64,7 +64,7 @@ module flash_spi
   state_t             state;
   logic               eos;
   logic   [DIV_W-1:0] div;  // clk cycles in this half SCK period
-  logic               tick;  // the last of them
+  logic               tick;  // the last of them (a flop)
   logic   [      5:0] edges;  // SCK edges so far, 16 per byte
   logic               sck;
   logic               pending;  // a transfer written, not yet started
@@ -81,8 +81,6 @@ module flash_spi
     $error("flash_spi: HALF_CLKS = %0d, at least 2 (MISO timing)", HALF_CLKS);
   end
 
-  assign tick = (div == DIV_W'(HALF_CLKS - 1));
-
   fpga_startup u_startup (
       .usrcclko (sck),  //i
       .eos      (eos)   //o
@@ -93,6 +91,7 @@ module flash_spi
       eos_sync  <= '0;
       state     <= S_EOS;
       div       <= '0;
+      tick      <= 1'b0;
       edges     <= '0;
       sck       <= 1'b0;
       pending   <= 1'b0;
@@ -128,7 +127,9 @@ module flash_spi
         end
 
         S_START, S_XFER: begin
-          div <= tick ? '0 : div + 1'b1;
+          div  <= tick ? '0 : div + 1'b1;
+          // tick must be flopped: set as div steps to HALF_CLKS - 1
+          tick <= ~tick & (div == DIV_W'(HALF_CLKS - 2));
           if (tick == 1'b1) begin
             sck   <= ~sck;
             edges <= edges + 1'b1;

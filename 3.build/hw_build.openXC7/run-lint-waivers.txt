@@ -5,8 +5,8 @@
 # Accepted lint findings, read by run-lint.sh.
 #
 # One waiver per line:  <phase> <regex>
-#   <phase>  tags | verilator | yosys | reset | init | ram | iob | checkrtl | slang | verible | ghdl |
-#            ghdl-verilator | cdc | check-timing | methodology
+#   <phase>  tags | verilator | yosys | reset | init | ram | iob | strobe | checkrtl | slang | verible |
+#            ghdl | ghdl-verilator | cdc | check-timing | methodology
 #   <regex>  extended regex (grep -E), matched against one finding line as it
 #            appears in <phase>.all of a run-lint.sh work directory
 # A finding that matches is waived. Put the reason on a comment line above it.
@@ -140,8 +140,9 @@ reset '[^']*\.poly1305_mac_pipelined_body_pipeline_[^']*\.uint133_mod_prime_[^']
 reset '[^']*\.fifo_fwft_inst\.data_out_pipe_reg'
 
 # external_lib: a reset synchronizer's output resets the async FIFO reset
-# synchronizers (async) and the logic of its clock domain (sync), by design
-verilator ^%Warning-SYNCASYNCNET: 1\.hw/external_lib/(axis/sync_reset|ethernet/gmii_phy_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg)'$
+# synchronizers (async) and the logic of its clock domain (sync), by design;
+# axis_if's rst (the AXIS library's) is that reset inverted from rst_n
+verilator ^%Warning-SYNCASYNCNET: 1\.hw/(external_lib/(axis/sync_reset|ethernet/gmii_phy_if)|ip\.infra/axis_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg|rst)'$
 # CPU=picorv32: read data (PicoRV32's mem_rdata_q, the data bus, the
 # routing, neighbor and cryptokey table RAMs) reaches the instruction decode,
 # a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table
@@ -287,3 +288,6 @@ checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startup
 # The cut ends on the model's flop that samples S0 in I0's clock
 # (checkrtl_models/BUFGCTRL.sv), not on tx_sel (uhdm2rtlil#1990)
 checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s0_m' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 1 register of 1 that
+
+# eduBOS5 core copy: mul_ce/div_ce marked TBD in eduBOS5 (master); remove when eduBOS5 flops them
+strobe ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce)' clock enable: driven by

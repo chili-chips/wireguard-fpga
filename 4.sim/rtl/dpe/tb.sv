@@ -53,8 +53,8 @@ module tb;
    csr_pkg::csr__routing_table__external__in_t   rt_sta;
    csr_pkg::csr__neighbor_table__external__in_t  nb_sta;
    csr_pkg::csr__cryptokey_table__external__in_t ck_sta;
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_port[DPE_PORTS] (.clk(clk), .rst(rst));  // CPU, Ethernet 1 to 4
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_port[DPE_PORTS] (.clk(clk), .rst_n(~rst));  // CPU, Ethernet 1 to 4
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_port[DPE_PORTS] (.clk(clk), .rst_n(~rst));  // CPU, Ethernet 1 to 4
 
    // One test packet per input port. dst is where the DPE delivers it: its
    // dpe_switch.DUMMY.sv picks the output from the source port (CPU to ETH 1,

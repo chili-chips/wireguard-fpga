@@ -61,8 +61,8 @@ module tb;
    logic rst;
 
    // Interfaces
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp(.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp(.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp(.clk(clk), .rst_n(~rst));
 
    // Test data: the beats of both packets one after the other, byte 0 in
    // bits [7:0]. Packet 0: "Hello CHILIChips - Wireguard team, let's test

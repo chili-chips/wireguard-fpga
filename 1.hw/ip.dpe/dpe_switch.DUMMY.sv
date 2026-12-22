@@ -110,8 +110,8 @@ module dpe_switch
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) outp_sbuff (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
 
   // Backpressure
@@ -174,8 +174,8 @@ module dpe_switch
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)       // port B: the crossbar does not read the table
   );
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       rt_rd_ack <= 1'b0;
     end
     else begin
@@ -210,8 +210,8 @@ module dpe_switch
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)      // port B: the crossbar does not read the table
   );
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       nb_rd_ack <= 1'b0;
     end
     else begin
@@ -246,8 +246,8 @@ module dpe_switch
       .din_b  ('0),
       .dout_b (  /*LINT:OK*/)       // port B: the crossbar does not read the table
   );
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       ck_rd_ack <= 1'b0;
     end
     else begin

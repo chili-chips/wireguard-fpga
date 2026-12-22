@@ -36,13 +36,13 @@ module tb
   logic clk, rst;
   logic pcapfinished, enc_idle, dec_idle;
 
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc    (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc  (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) wire_in   (.clk(clk), .rst(rst));  // the WireGuard frames, stalled
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dec    (.clk(clk), .rst(rst));  // the same, one frame corrupted
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dec  (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc    (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc  (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) wire_in   (.clk(clk), .rst_n(~rst));  // the WireGuard frames, stalled
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dec    (.clk(clk), .rst_n(~rst));  // the same, one frame corrupted
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dec  (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst_n(~rst));
 
   // The peer's routing-table entry; MAC, IP and port in bus byte order
   localparam wg_peer_cfg_t PEER = '{
@@ -87,8 +87,8 @@ module tb
     dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in (.inp(from_pcap), .outp(to_enc));
 
     // its core: standalone encrypt (in the SoC, dpe_switch's shared one)
-    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc_core   (.clk(clk), .rst(rst));
-    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc_core (.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_enc_core   (.clk(clk), .rst_n(~rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_enc_core (.clk(clk), .rst_n(~rst));
     logic [255:0] enc_key;
     logic [ 95:0] enc_nonce;
 
@@ -186,8 +186,8 @@ module tb
   assign to_dec.tid     = wire_in.tid;
 
   // the core: standalone decrypt (in the SoC, dpe_switch's shared one)
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst_n(~rst));
   logic [255:0] core_key;
   logic [ 95:0] core_nonce;
   logic         core_verified;
@@ -230,7 +230,7 @@ module tb
   // a frame FIFO that drops a frame marked bad at its tlast, as the Ethernet
   // TX FIFO (eth_mac) and the CPU's (cpu_fifo) do: with STREAM_DECRYPT the
   // corrupted frame ends there; without it none is marked
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) dropped (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) dropped (.clk(clk), .rst_n(~rst));
   axis_fifo #(
       .DEPTH                (8192),
       .FRAME_FIFO           (1),

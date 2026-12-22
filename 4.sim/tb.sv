@@ -469,7 +469,7 @@ assign gmii[3].txd  = e4_txd;
 // unique/priority; JanusHDL (0.30.0) still reports them while off.
    initial begin
       $assertcontrol(4);  // off
-      @(negedge dut.sys_rst);
+      @(posedge dut.sys_rst_n);
       repeat (16) @(posedge dut.sys_clk);
       $assertcontrol(3);  // on
    end
@@ -478,8 +478,8 @@ assign gmii[3].txd  = e4_txd;
 // With LOCKED low from time 0, the reset synchronizers' input (~locked) has
 // no edge, and their flops keep their random start values (SEED) until the
 // first PLL clock: sys_rst_n may start low and never fall. So the
-// synchronizers start out of reset, and their input rises at 1 ns: sys_rst
-// and eth_gtx_rst rise, sys_rst_n falls, before the first clock.
+// synchronizers start out of reset, and their input rises at 1 ns:
+// eth_gtx_rst rises, sys_rst_n falls, before the first clock.
    initial begin
       force dut.u_clk_rst_gen.sys_sync_reset_inst.sync_reg = '0;
       force dut.u_clk_rst_gen.eth_sync_reset_inst.sync_reg = '0;

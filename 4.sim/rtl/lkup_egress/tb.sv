@@ -99,10 +99,10 @@ module tb;
 
   logic clk, rst;
 
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_src (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut   (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_snk   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_src (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut   (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_snk   (.clk(clk), .rst_n(~rst));
 
   rt_cfg_t csr_cfg;
   rt_sta_t csr_sta;

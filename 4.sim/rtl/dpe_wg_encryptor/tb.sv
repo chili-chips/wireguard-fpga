@@ -62,10 +62,10 @@ module tb #(
    logic pcapfinished;
    logic idle;
 
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap(.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_encryptor(.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_encryptor(.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap(.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_encryptor(.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_encryptor(.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap(.clk(clk), .rst_n(~rst));
 
    dpe_pcapreader #(
       .PCAP_FILENAME("../plaintext_mix.pcap"),
@@ -92,7 +92,7 @@ module tb #(
 
    // Stalls on both sides: bubbles into the encryptor, backpressure out of
    // it. ../wg_check.py checks the output (see the Makefile)
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_stall(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_stall(.clk(clk), .rst_n(~rst));
    dpe_tb_throttle #(.PASS_PCT(60), .SEED(16'hACE1)) stall_in (
       .inp (from_pcap),
       .outp(from_stall)
@@ -153,8 +153,8 @@ module tb #(
    );
 
    // the core: standalone encrypt (in the SoC, dpe_switch's shared one)
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_core   (.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_core (.clk(clk), .rst_n(~rst));
    logic [255:0] core_key;
    logic [ 95:0] core_nonce;
 

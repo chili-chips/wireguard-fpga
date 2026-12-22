@@ -118,24 +118,24 @@ module dpe_switch
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) disassembled (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) decrypted (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) routed (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
 
   // the shared core's two sides
@@ -144,32 +144,32 @@ module dpe_switch
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) to_decrypt (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) from_decrypt (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) to_encrypt (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) from_encrypt (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   // the same four streams at the core's ports, behind the register slices
   axis_if #(
@@ -177,32 +177,32 @@ module dpe_switch
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) core_dec_in (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) core_dec_out (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) core_enc_in (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) core_enc_out (
-      .clk (inp.clk),
-      .rst (inp.rst)
+      .clk   (inp.clk),
+      .rst_n (inp.rst_n)
   );
   logic [255:0] dec_key, enc_key;
   logic [95:0] dec_nonce, enc_nonce;
@@ -328,8 +328,8 @@ module dpe_switch
   logic [255:0] core_enc_key, core_dec_key;
   logic [95:0] core_enc_nonce, core_dec_nonce;
   logic enc_sop, dec_sop;  // the next beat into the slice is a packet's first
-  always_ff @(posedge inp.clk) begin
-    if (inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b0) begin
       enc_sop <= 1'b1;
       dec_sop <= 1'b1;
     end
@@ -356,8 +356,8 @@ module dpe_switch
 
 `ifdef SIM_ONLY
   // what the slice argument above needs: no packet of one beat into the core
-  always_ff @(posedge inp.clk) begin
-    if (!inp.rst) begin
+  always_ff @(negedge inp.rst_n or posedge inp.clk) begin
+    if (inp.rst_n == 1'b1) begin
       assert (!(to_encrypt.tvalid && to_encrypt.tready && enc_sop && to_encrypt.tlast))
       else begin
         $error("dpe_switch: a one-beat packet into the core (encrypt)");
@@ -373,7 +373,7 @@ module dpe_switch
   // the shared ChaCha20-Poly1305 core (AAD: none, today)
   chacha20poly1305_encrypt_decrypt_shared u_aead (
       .clk_80p0              (inp.clk),
-      .rst                   (inp.rst),
+      .rst                   (inp.rst),              // the generated core: synchronous, active high
       .encrypt_key           (core_enc_key),
       .encrypt_nonce         (core_enc_nonce),
       .encrypt_aad           (256'd0),
@@ -407,7 +407,7 @@ module dpe_switch
 
   lkup_peer_table u_peers (
       .clk      (inp.clk),
-      .rst      (inp.rst),
+      .rst_n    (inp.rst_n),
       .csr_cfg  (ck_cfg),
       .csr_sta  (ck_sta),
       .enc_lkup (enc_lkup),

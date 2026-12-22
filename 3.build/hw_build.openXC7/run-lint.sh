@@ -33,6 +33,9 @@
 #   iob        the same netlist and run-lint-iob.py: every data pin of top
 #              reaches its flop directly (input: pin to D; output: Q to pin
 #              and nothing else), so the flop can sit in the I/O tile
+#   strobe     the same netlists as reset (the tops), and run-lint-strobe.py:
+#              every tick, strobe and clock enable (by name: tick, *_tick,
+#              strobe_*, *_stb, *_ce, clk_en, ...) must be flopped, not logic
 #   checkrtl   Yosys plugin checkrtl (chipsalliance/uhdm2rtlil) on the netlist
 #              of top: clock and reset domain crossings with no synchronizer,
 #              logic before one, a bus synchronized bit by bit that is not Gray
@@ -75,7 +78,8 @@
 #              (about 3 min); skipped without Vivado, so not in CI
 #
 # The phase names and helpers are those of openPCIE and openCologne-PCIE
-# (run-lint-ram.py, run-lint-iob.py, run-lint-reset.py: the same files).
+# (run-lint-ram.py, run-lint-iob.py, run-lint-reset.py: the same files);
+# run-lint-strobe.py is eduBOS5's.
 #
 # usage:  bash run-lint.sh [phase ...]    default: all phases
 #         VIEW=sim bash run-lint.sh        lint the simulation view (SIM_ONLY
@@ -174,8 +178,8 @@ case $VIEW in
 esac
 
 WAIVERS=${LINT_WAIVERS:-$HERE/run-lint-waivers.txt}
-PHASES=${*:-tags verilator yosys reset init ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
-PHASE_NAMES="tags verilator yosys reset init ram iob checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
+PHASES=${*:-tags verilator yosys reset init ram iob strobe checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology}
+PHASE_NAMES="tags verilator yosys reset init ram iob strobe checkrtl slang verible ghdl ghdl-verilator cdc check-timing methodology"
 for ph in $PHASES; do  # every name first, before minutes of Vivado
   case " $PHASE_NAMES " in *" $ph "*) ;; *) echo "unknown phase: $ph ($PHASE_NAMES)"; exit 2 ;; esac
 done
@@ -562,6 +566,31 @@ run_iob() {
   "$PYTHON" "$HERE/run-lint-iob.py" reset.top.json > iob.out 2>> iob.log ||
     { failed iob "netlist check failed"; return; }
   found iob < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' iob.out | sort -u)
+}
+
+# Ticks, strobes and clock enables must be flopped: logic in their place adds
+# itself to every path they enable (run-lint-strobe.py). The tops, on the
+# reset phase's netlists when this run made them; not the generated cores
+# (not ours)
+run_strobe() {
+  [ $VIEW = sim ] && { skip_view strobe; return; }
+  have "$YOSYS" || { skip strobe "$YOSYS not found"; return; }
+  bb || { skip strobe "no Xilinx stubs"; return; }
+  local t rc
+  : > strobe.log; : > strobe.out
+  for t in $TOPS; do
+    if [[ " $PHASES " != *" reset "* ]] || [ ! -s reset.$t.json ]; then
+      "$YOSYS" $YOSYS_ARGS -q -l strobe.$t.log -p "read_slang --allow-toplevel-iface-ports $SL_DEFS --top $t -I $INC \
+          bb.sv $(top_sv $t); hierarchy -check -top $t; proc; flatten; opt_expr; opt_clean; opt_dff; \
+          opt_clean; write_json reset.$t.json" >/dev/null 2>&1
+      rc=$?
+      cat strobe.$t.log >> strobe.log
+      [ $rc -eq 0 ] && [ -s reset.$t.json ] || { failed strobe "top $t: exit $rc, no netlist"; return; }
+    fi
+    "$PYTHON" "$HERE/run-lint-strobe.py" reset.$t.json >> strobe.out 2>> strobe.log ||
+      { failed strobe "top $t: netlist check failed"; return; }
+  done
+  found strobe < <(sed -E 's#^(\.\./)+[^ ]*/(1\.hw|bld)/#\2/#' strobe.out | sort -u)
 }
 
 # CDC, reset and clock checks with the checkrtl plugin, on the netlist of top

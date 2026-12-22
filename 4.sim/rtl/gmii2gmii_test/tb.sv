@@ -54,10 +54,10 @@ module tb
    logic rst;
 
    // Interfaces
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp  (.clk(clk), .rst(rst));
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) inp  (.clk(clk), .rst_n(~rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) outp (.clk(clk), .rst_n(~rst));
    // into the MAC, as eth_mac makes it: tuser the bad-frame flag (1 bit), tuser.bad
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(1)) mac_in (.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(1)) mac_in (.clk(clk), .rst_n(~rst));
    assign mac_in.tdata  = inp.tdata;
    assign mac_in.tkeep  = inp.tkeep;
    assign mac_in.tvalid = inp.tvalid;

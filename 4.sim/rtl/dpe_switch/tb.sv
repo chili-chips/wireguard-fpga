@@ -87,11 +87,11 @@ module tb
   logic pcapfinished, idle;
   logic perf_go;  // PERF: the frames go
 
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst(rst_src));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_thr    (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut    (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut  (.clk(clk), .rst(rst));
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_pcap (.clk(clk), .rst_n(~rst_src));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_thr    (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_dut    (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) from_dut  (.clk(clk), .rst_n(~rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) to_pcap   (.clk(clk), .rst_n(~rst));
 
   rt_cfg_t rt_cfg;
   rt_sta_t rt_sta;
@@ -126,7 +126,7 @@ module tb
 
   // PERF: the frames wait here (the reader leaves gaps between them)
   if (PERF) begin : g_perf_fifo
-    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) fifo_out (.clk(clk), .rst(rst));
+    axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) fifo_out (.clk(clk), .rst_n(~rst));
     axis_fifo #(.DEPTH(1 << 20), .ID_ENABLE(0)) u_fifo (.s_axis(from_pcap), .m_axis(fifo_out));
     assign to_thr.tvalid   = fifo_out.tvalid & perf_go;
     assign fifo_out.tready = to_thr.tready & perf_go;
@@ -187,11 +187,11 @@ module tb
     end
   end
 
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) throttled (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) throttled (.clk(clk), .rst_n(~rst));
   // STREAM_DECRYPT: a port's frame FIFO (eth_mac's TX FIFO, cpu_fifo's)
   // drops a frame marked bad; without it none is marked, and outp goes
   // straight on (no FIFO: the outp hold must reach the core)
-  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) out_port (.clk(clk), .rst(rst));
+  axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) out_port (.clk(clk), .rst_n(~rst));
   int n_marked = 0, n_mark_mid = 0;  // frames out marked bad; marks not on a last beat
   always_ff @(posedge clk) begin
     if (!rst && from_dut.tvalid && from_dut.tready && from_dut.tuser.bad) begin

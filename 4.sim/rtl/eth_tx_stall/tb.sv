@@ -140,7 +140,7 @@ module tb
       .user_t (dpe_tuser_t)
   ) from_dpe (
       .clk (clk),
-      .rst (rst)
+      .rst_n (~rst)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
@@ -148,7 +148,7 @@ module tb
       .user_t (dpe_tuser_t)
   ) to_port[DPE_PORTS] (
       .clk (clk),
-      .rst (rst)
+      .rst_n (~rst)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
@@ -156,7 +156,7 @@ module tb
       .user_t (dpe_tuser_t)
   ) from_eth[4] (
       .clk (clk),
-      .rst (rst)
+      .rst_n (~rst)
   );
 
   dpe_demux u_demux (

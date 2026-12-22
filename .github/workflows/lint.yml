@@ -5,8 +5,9 @@
 # RTL lint gate: 3.build/hw_build.openXC7/run-lint.sh on top and the DPE block
 # tops (BLOCK_TOPS in sources.sh), chip and simulation views with eduBOS5 (the
 # default CPU), chip view with PicoRV32; phases tags, verilator, yosys, reset,
-# init, ram, iob and checkrtl (chip view only) and slang. The cdc, check-timing and
-# methodology phases need Vivado; the verible phase is gated in verible.yml.
+# init, ram, iob, strobe and checkrtl (chip view only) and slang. The cdc,
+# check-timing and methodology phases need Vivado; the verible phase is gated
+# in verible.yml.
 # Job pypeline-lint runs phases ghdl and ghdl-verilator on the Pypeline core.
 # The tools match the project's own runs (3.build/README.md, Tool versions):
 # OSS CAD Suite 2026-12-17 for Yosys with the yosys-slang plugin, slang (the
@@ -110,7 +111,7 @@ jobs:
         env:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/chip
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang
 
       - name: run-lint (simulation view)
         if: always()
@@ -126,7 +127,7 @@ jobs:
           YOSYS_ARGS: -m slang
           LINT_WORK: ${{ runner.temp }}/lint/picorv32
           CPU: picorv32
-        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob checkrtl slang
+        run: bash 3.build/hw_build.openXC7/run-lint.sh tags verilator yosys reset init ram iob strobe checkrtl slang
 
       - name: Keep the lint reports
         if: always()

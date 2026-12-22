@@ -50,7 +50,7 @@ module tb
    logic rst;
    logic pcapfinished;
 
-   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) stream(.clk(clk), .rst(rst));
+   axis_if #(.DATA_W(DPE_DATA_W), .ID_W(DPE_ID_W), .user_t(dpe_tuser_t)) stream(.clk(clk), .rst_n(~rst));
 
    dpe_pcapreader #(
       .PCAP_FILENAME("../test1.pcap")

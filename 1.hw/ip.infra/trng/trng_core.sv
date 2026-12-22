@@ -36,19 +36,21 @@ module trng_core
   //--------------------------------------
   logic [TRNG_DIV_W-1:0] div;
   logic [TRNG_DIV_W-1:0] period;
-  assign                 period = TRNG_DIV_W'(TRNG_SAMPLE_CLKS) << cfg.rate;
-  logic                  tick;  // a sample of each bank
-  assign                 tick   = (div >= period - TRNG_DIV_W'(1));  // >=: also when rate drops
+  assign                 period  = TRNG_DIV_W'(TRNG_SAMPLE_CLKS) << cfg.rate;
+  logic                  tick;  // a sample of each bank (a flop)
+  logic [TRNG_DIV_W-1:0] div_nxt;
+  assign                 div_nxt = (~cfg.enable | tick) ? '0 : div + TRNG_DIV_W'(1);
 
+  // tick must be flopped: div_nxt against period, >= also when rate drops;
+  // the compare takes rate as it was a clock before
   always_ff @(negedge arst_n or posedge clk) begin
     if (arst_n == 1'b0) begin
-      div <= '0;
-    end
-    else if ((cfg.enable == 1'b0) || (tick == 1'b1)) begin
-      div <= '0;
+      div  <= '0;
+      tick <= 1'b0;
     end
     else begin
-      div <= div + TRNG_DIV_W'(1);
+      div  <= div_nxt;
+      tick <= (div_nxt >= period - TRNG_DIV_W'(1));
     end
   end
 

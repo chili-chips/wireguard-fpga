@@ -73,24 +73,24 @@ module cpu_fifo
       .ID_W   (DPE_ID_W),
       .user_t (dpe_tuser_t)
   ) csr_tx (
-      .clk (to_cpu.clk),
-      .rst (to_cpu.rst)
+      .clk   (to_cpu.clk),
+      .rst_n (to_cpu.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (cpu_rx_user_t)
   ) csr_rx (
-      .clk (to_cpu.clk),
-      .rst (to_cpu.rst)
+      .clk   (to_cpu.clk),
+      .rst_n (to_cpu.rst_n)
   );
   axis_if #(
       .DATA_W (DPE_DATA_W),
       .ID_W   (DPE_ID_W),
       .user_t (cpu_rx_user_t)
   ) rx_out (
-      .clk (to_cpu.clk),
-      .rst (to_cpu.rst)
+      .clk   (to_cpu.clk),
+      .rst_n (to_cpu.rst_n)
   );
 
   //------------------------------------------------------------------
