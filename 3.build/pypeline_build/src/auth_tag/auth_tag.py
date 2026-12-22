@@ -19,9 +19,9 @@ from pypeline import (
 from stream import stream_perf_probe as perf_taps
 from aead_types import (
     POLY1305_AUTH_TAG_SIZE, axis128_frag_t, axis128_if_t, axis128_stream_null,
-    axis128_keep_count, axis128_keep_count_t, axis128_count_to_keep,
+    axis128_keep_count_t, axis128_count_to_keep,
     poly1305_auth_tag_stream_if_t, poly1305_auth_tag_stream_null,
-    aead_axis_if_t, aead_stream_null, aead_keep_count, aead_count_to_keep,
+    aead_axis_if_t, aead_stream_null, aead_count_to_keep,
 )
 
 
@@ -98,16 +98,14 @@ def append_auth_tag(
             o.axis_out_if = axis_in_if
             o.axis_in_if.ready = axis_out_if.ready
             o.axis_out_if.stream.data.eod[0] = 0
-            keep_count: axis128_keep_count_t = axis128_keep_count(
-                axis_in_if.stream.data.frag
-            )
+            keep_count: axis128_keep_count_t = axis_in_if.stream.data.frag.keep_count()
             if axis_in_if.stream.data.eod[0] & (keep_count != POLY1305_AUTH_TAG_SIZE):
                 # Buffer a partial tail for merging, suppressing output even when
                 # stalled. Keep ready independent of valid to avoid a loop through
                 # the ciphertext fork. Waiting for the tag could deadlock that fork.
                 o.axis_out_if.stream.valid = 0
                 o.axis_in_if.ready = 1
-            if axis_in_if.stream.data.eod[0] & axis_in_if.stream.valid & o.axis_in_if.ready:
+            if axis_in_if.stream.data.eod[0] & axis_in_if.xfer(o.axis_in_if):
                 sim_assert(
                     keep_count != 0,
                     "append_auth_tag: zero-length payload (tlast beat with tkeep all zero)",
@@ -127,7 +125,7 @@ def append_auth_tag(
             o.axis_out_if.stream.data.eod[0] = 0
             o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
             # Leave the tag unconsumed until TAG_TAIL.
-            if o.axis_out_if.stream.valid & axis_out_if.ready:
+            if o.axis_out_if.xfer(axis_out_if):
                 state = append_auth_tag_state_t.TAG_TAIL
         case append_auth_tag_state_t.TAG_TAIL:
             # tag[16-r : 16], keep = r ones, eod = 1 -- the true final beat
@@ -137,7 +135,7 @@ def append_auth_tag(
             o.axis_out_if.stream.data.eod[0] = 1
             o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
             o.auth_tag_in_if.ready = axis_out_if.ready
-            if o.axis_out_if.stream.valid & axis_out_if.ready:
+            if o.axis_out_if.xfer(axis_out_if):
                 state = append_auth_tag_state_t.CIPHERTEXT
 
     # Sample handshakes after all output assignments.
@@ -183,7 +181,7 @@ def append_auth_tag_wide(
     o.axis_in_if.ready = 0
     o.auth_tag_in_if.ready = 0
     o.axis_out_if.stream = aead_stream_null()
-    n = aead_keep_count(axis_in_if.stream.data.frag)
+    n = axis_in_if.stream.data.frag.keep_count()
     tag: uint8_t[16] = uint_to_array_le(auth_tag_in_if.stream.data, 8)
     # The final ciphertext bytes and tag occupy at most two output beats.
     merged: uint8_t[64]
@@ -235,7 +233,7 @@ def append_auth_tag_wide(
             # that feeds authentication.
             o.axis_out_if.stream.valid = 0
             o.axis_in_if.ready = 1
-        if axis_in_if.stream.valid & o.axis_in_if.ready & axis_in_if.stream.data.eod[0]:
+        if axis_in_if.xfer(o.axis_in_if) & axis_in_if.stream.data.eod[0]:
             sim_assert(n > 0, "Empty plaintext frame")
             held = axis_in_if.stream.data.frag.data
             held_count = n
@@ -259,7 +257,7 @@ def append_auth_tag_wide(
         o.axis_out_if.stream.valid = auth_tag_in_if.stream.valid
         # Keep the tag stable across both beats; consume it with the last.
         o.auth_tag_in_if.ready = axis_out_if.ready & final
-        if auth_tag_in_if.stream.valid & axis_out_if.ready:
+        if auth_tag_in_if.xfer(axis_out_if.ready):
             if final:
                 waiting = 0
             else:
@@ -347,7 +345,7 @@ def strip_auth_tag_wide(
     # The tag and remaining ciphertext drain independently.
     o.auth_tag_out_if.stream.data = array_to_uint_le(tag)
     o.auth_tag_out_if.stream.valid = tag_valid
-    if tag_valid & auth_tag_out_if.ready:
+    if o.auth_tag_out_if.xfer(auth_tag_out_if):
         tag_valid = 0
 
     if finishing:
@@ -371,7 +369,7 @@ def strip_auth_tag_wide(
             finishing = 0
     else:
         # Retain the preceding beat in case the tag straddles the final two beats.
-        n = aead_keep_count(axis_in_if.stream.data.frag)
+        n = axis_in_if.stream.data.frag.keep_count()
         if axis_in_if.stream.data.eod[0]:
             o.axis_in_if.ready = 1
             if axis_in_if.stream.valid:
@@ -404,7 +402,7 @@ def strip_auth_tag_wide(
             for j in range(32):
                 o.axis_out_if.stream.data.frag.data[j] = held[j]
                 o.axis_out_if.stream.data.frag.keep[j] = 1
-            if axis_in_if.stream.valid & o.axis_in_if.ready:
+            if axis_in_if.xfer(o.axis_in_if):
                 sim_assert(n == 32, "Partial nonfinal ciphertext/tag beat")
                 held = axis_in_if.stream.data.frag.data
                 held_valid = 1
@@ -456,11 +454,11 @@ def axis128_early_tlast(
         )
 
     # A consumed beat frees the buffer for replacement in the same cycle.
-    if o.axis_out_if.stream.valid & axis_out_if.ready:
+    if o.axis_out_if.xfer(axis_out_if):
         buffer_valid = 0
 
     o.stream_in_if.ready = ~buffer_valid
-    if stream_in_if.stream.valid & o.stream_in_if.ready:
+    if stream_in_if.xfer(o.stream_in_if):
         buffer_reg = stream_in_if.stream.data
         buffer_valid = 1
 
@@ -501,7 +499,7 @@ def strip_auth_tag(
         # The final tag beat's valid-byte count equals the ciphertext bytes
         # in this buffered beat. Check its contiguous keep mask and reuse it.
         recomputed_keep = axis128_count_to_keep(
-            axis128_keep_count(axis_in_if.stream.data.frag)
+            axis_in_if.stream.data.frag.keep_count()
         )
         keep_is_prefix: uint1_t = 1
         for i in range(16):
@@ -512,13 +510,13 @@ def strip_auth_tag(
             "strip_auth_tag: tag-tail beat's keep is not a Xilinx-style prefix",
         )
         o.axis_out_if.stream.data.frag.keep = axis_in_if.stream.data.frag.keep
-        if o.axis_out_if.stream.valid & axis_out_if.ready:
+        if o.axis_out_if.xfer(axis_out_if):
             prev_data_reg = stream_in.data.frag.data
     o.auth_tag_out_if.stream = poly1305_auth_tag_stream_null()
 
     # Reassemble the tag from the saved prefix and the buffered final beat.
     if stream_in.valid & stream_in.data.eod[0]:
-        last_keep_count: axis128_keep_count_t = axis128_keep_count(stream_in.data.frag)
+        last_keep_count: axis128_keep_count_t = stream_in.data.frag.keep_count()
         window: uint8_t[2 * POLY1305_AUTH_TAG_SIZE]
         for i in range(POLY1305_AUTH_TAG_SIZE):
             window[i] = prev_data_reg[i]

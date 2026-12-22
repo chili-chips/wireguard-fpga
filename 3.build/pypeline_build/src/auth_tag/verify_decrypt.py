@@ -159,7 +159,7 @@ def make_wait_to_verify(depth=128, *, sizing=None, stream=False):
                 o.axis_out_if.stream.valid = verify_fifo_out.valid
                 o.is_verified_out = tags_match_reg
 
-                if o.axis_out_if.stream.valid & axis_out_if.ready:
+                if o.axis_out_if.xfer(axis_out_if):
                     if o.axis_out_if.stream.data.eod[0]:
                         state = wait_to_verify_state_t.WAIT_TO_VERIFY_BIT
 
@@ -313,13 +313,13 @@ def poly1305_verify_decrypt(
         case poly1305_verify_state_t.TAKE_AUTH_TAG:
             o.auth_tag_if.ready = 1
 
-            if auth_tag_if.stream.valid & o.auth_tag_if.ready:
+            if auth_tag_if.xfer(o.auth_tag_if):
                 auth_tag_reg = auth_tag_if.stream.data
                 state = poly1305_verify_state_t.TAKE_CALC_TAG
         case poly1305_verify_state_t.TAKE_CALC_TAG:
             o.calc_tag_if.ready = 1
 
-            if calc_tag_if.stream.valid & o.calc_tag_if.ready:
+            if calc_tag_if.xfer(o.calc_tag_if):
                 calc_tag_reg = calc_tag_if.stream.data
                 state = poly1305_verify_state_t.COMPARE_TAGS
         case poly1305_verify_state_t.COMPARE_TAGS:
@@ -330,7 +330,7 @@ def poly1305_verify_decrypt(
             o.tags_match_if.stream.data = tags_match_reg
             o.tags_match_if.stream.valid = 1
 
-            if tags_match_if.ready & o.tags_match_if.stream.valid:
+            if o.tags_match_if.xfer(tags_match_if):
                 state = poly1305_verify_state_t.TAKE_AUTH_TAG
 
     # Sample handshakes after all output assignments.

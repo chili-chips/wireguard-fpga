@@ -182,7 +182,7 @@ def chacha20_pipeline_shared():
         decrypt_pipeline_in_ready_s,
     )
 
-    if pipeline_in_s.valid & pipeline_in_ready:
+    if pipeline_in_s.xfer(pipeline_in_ready):
         priority_encrypt = ~is_encrypt
         grant_stalled = 0
     elif pipeline_in_s.valid:

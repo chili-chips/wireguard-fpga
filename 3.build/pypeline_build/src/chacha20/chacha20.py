@@ -428,15 +428,15 @@ def make_two_pass_pipeline(in_t, out_t, start_func, finish_func):
         accepted: uint1_t = stream_in_if.stream.valid & ready
 
         waited = delay_ram(
-            delay_ram.p0_in_t(
+            w=delay_ram.w.in_t(
                 addr=write_address, wr_data=stream_in_if.stream.data, wr_en=1, valid=1
             ),
-            delay_ram.p1_in_t(addr=read_address, valid=1),
+            r=delay_ram.r.in_t(addr=read_address, valid=1),
         )
         write_address += 1
         read_address += 1
         f = result_fifo(
-            stream_out_if.ready, finish_func(waited.p1.rd_data, last_state), second_pass[LAST]
+            stream_out_if.ready, finish_func(waited.r.rd_data, last_state), second_pass[LAST]
         )
         sim_assert(~second_pass[LAST] | f.data_in_ready, "ChaCha20 result FIFO overflow")
         o.stream_out_if.stream.data = f.data_out
@@ -595,7 +595,7 @@ def chacha20_fsm(
             o.to_pipeline_if.stream.data.axis_in = block_in_stream.data
             o.to_pipeline_if.stream.valid = block_in_stream.valid
             block_in_ready = to_pipeline_if.ready  # FEEDBACK
-            if o.to_pipeline_if.stream.valid & to_pipeline_if.ready:
+            if o.to_pipeline_if.xfer(to_pipeline_if):
                 block_count = block_count + 1
                 # if this was last block into pipeline then reset counter and poly key next
                 if o.to_pipeline_if.stream.data.axis_in.eod[0]:
@@ -628,13 +628,13 @@ def chacha20_fsm(
             o.key_if.stream.valid = from_pipeline_if.stream.valid
             o.from_pipeline_if.ready = key_if.ready
             # When output of key happens move on to plaintext
-            if o.key_if.stream.valid & key_if.ready:
+            if o.key_if.xfer(key_if):
                 output_side_state = chacha20_state_t.PLAINTEXT
         case chacha20_state_t.PLAINTEXT:
             # Wait for the last cycle of ciphertext data to come out of the pipeline
             block_to_out_axis_in.valid = from_pipeline_if.stream.valid
             o.from_pipeline_if.ready = block_to_out_axis_in_ready
-            if from_pipeline_if.stream.valid & o.from_pipeline_if.ready:
+            if from_pipeline_if.xfer(o.from_pipeline_if):
                 # If this was last block then reset state
                 if from_pipeline_if.stream.data.eod[0]:
                     output_side_state = chacha20_state_t.POLY_KEY

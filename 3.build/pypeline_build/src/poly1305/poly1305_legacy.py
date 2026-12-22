@@ -156,7 +156,7 @@ def poly1305_mac_fsm(
             s = u320_zero  # Initialize s to 0
             # Wait for poly1305_key
             o.key_if.ready = 1
-            if key_if.stream.valid & o.key_if.ready:
+            if key_if.xfer(o.key_if):
                 key_bytes: uint8_t[POLY1305_KEY_SIZE] = uint_to_array_le(key_if.stream.data, 8)
                 # Split key into r and s
                 r_bytes: u8_16_t  # r part of the key
@@ -190,7 +190,7 @@ def poly1305_mac_fsm(
             # First 16 bytes of 'a' are the output
             o.auth_tag_if.stream.data = concat(a.limbs[1], a.limbs[0])
             o.auth_tag_if.stream.valid = 1
-            if o.auth_tag_if.stream.valid & auth_tag_if.ready:
+            if o.auth_tag_if.xfer(auth_tag_if):
                 state = poly1305_state_t.IDLE
 
     # Keep this separate: same-cycle state readback lets FINISH_ITER launch
@@ -202,11 +202,11 @@ def poly1305_mac_fsm(
         o.to_compute_if.stream.data.block_bytes = data_in_if.stream.data.frag.data
         o.to_compute_if.stream.data.a = a
         o.to_compute_if.stream.data.r = r
-        o.to_compute_if.stream.valid = data_in_if.stream.valid & o.data_in_if.ready
+        o.to_compute_if.stream.valid = data_in_if.xfer(o.data_in_if)
         # Record if this is the last block
         is_last_block = data_in_if.stream.data.eod[0]
         # And then wait for the output once input into compute happens
-        if o.to_compute_if.stream.valid & o.data_in_if.ready:
+        if data_in_if.xfer(o.data_in_if):
             state = poly1305_state_t.FINISH_ITER
 
     # Sample handshakes after all output assignments. data_in measures block

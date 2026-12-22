@@ -221,10 +221,12 @@ def operation_stage(request: op_t, block: uint8_t[16], r: uint130_t[CONTEXTS]) -
     op: op_t = ops[0]
     c_op: op_t = ops[2]
     read = operands_ram(
-        operands_ram.p0_in_t(addr=done.op.dest, wr_data=output, wr_en=1, valid=done.op.valid),
-        operands_ram.p1_in_t(addr=op.a_addr, valid=1),
-        operands_ram.p2_in_t(addr=op.b_addr, valid=1),
-        operands_ram.p3_in_t(addr=c_op.c_addr, valid=1),
+        w=operands_ram.w.in_t(addr=done.op.dest, wr_data=output, wr_en=1, valid=done.op.valid),
+        r=[
+            operands_ram.r.in_t(addr=op.a_addr, valid=1),
+            operands_ram.r.in_t(addr=op.b_addr, valid=1),
+            operands_ram.r.in_t(addr=c_op.c_addr, valid=1),
+        ],
     )
     for k in range(1, DONE + 1):
         # A result still to come must not be an operand. Operand a may be in
@@ -250,18 +252,18 @@ def operation_stage(request: op_t, block: uint8_t[16], r: uint130_t[CONTEXTS]) -
     if c_op.c_source == c_source_t.C_BLOCK:
         c_reg = block_coefficient(blocks[2].bytes)
     elif c_op.c_source == c_source_t.C_MEMORY:
-        c_reg = read.p3.rd_data
+        c_reg = read.r[2].rd_data
         if done.op.valid & (done.op.dest == c_op.c_addr):
             c_reg = output
     op_r: uint130_t = r[op.dest >> 4]
-    b_reg = read.p2.rd_data
+    b_reg = read.r[1].rd_data
     if op.b_is_r:
         b_reg = op_r
     a_reg = 0
     if op.a_source == a_source_t.A_R:
         a_reg = op_r
     elif op.a_source == a_source_t.A_MEMORY:
-        a_reg = read.p1.rd_data
+        a_reg = read.r[0].rd_data
         if done.op.valid & (done.op.dest == op.a_addr):
             a_reg = output
     a_forward = ((op.a_source == a_source_t.A_MEMORY) & ops[DONE - 1].valid

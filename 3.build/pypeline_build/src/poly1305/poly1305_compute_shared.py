@@ -117,7 +117,7 @@ def make_compute_arbiter(func, input_t, output_t, phase):
             request.valid = dec_valid
 
         # Rotate priority only on acceptance, not while waiting for the compute unit.
-        if request.valid & result.stream_in_if.ready:
+        if request.xfer(result.stream_in_if.ready):
             priority_encrypt = ~is_encrypt
             grant_stalled = 0
         elif request.valid:
@@ -143,9 +143,9 @@ def make_compute_arbiter(func, input_t, output_t, phase):
         if result.stream_out_if.stream.valid:
             unit_state = 2
         perf_taps.state(unit_state_tap, unit_state, ("IDLE", "COMPUTE", "OUTPUT"))
-        if result.stream_out_if.stream.valid & response_ready:
+        if result.stream_out_if.xfer(response_ready):
             busy = 0
-        if request.valid & result.stream_in_if.ready:
+        if request.xfer(result.stream_in_if.ready):
             busy = 1
 
         result = unit(unit.in_fwd_t(stream=request), unit.out_fb_t(ready=response_ready))

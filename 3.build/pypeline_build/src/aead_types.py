@@ -13,7 +13,7 @@ from pypeline import NamedTuple, Reg, hw_func, struct, uint1_t, uint8_t, make_ui
 from kept_data_bus import make_kept_data_bus_t
 from ndarray import make_ndarray_fragment_t
 from stream import make_stream_interface
-from axi.axis import make_keep_count, make_count_to_keep, make_axis_broadcast_interlock
+from axi.axis import make_count_to_keep, make_axis_broadcast_interlock
 from stream.stream_perf_probe import make_probed_stream_fifo, make_probed_skid_buffer
 from stream import stream_perf_probe as perf_taps
 from ram import make_ram
@@ -54,7 +54,6 @@ poly1305_auth_tag_uint_t = make_uint_t(8 * POLY1305_AUTH_TAG_SIZE)
 axis128_bus_t = make_kept_data_bus_t(uint8_t, AXIS128_BEAT_BYTES)
 axis128_frag_t = make_ndarray_fragment_t(axis128_bus_t, 1)
 axis128_if_t = make_stream_interface(axis128_frag_t)
-axis128_keep_count = make_keep_count(axis128_bus_t, AXIS128_BEAT_BYTES)
 axis128_keep_count_t = make_uint_t(AXIS128_BEAT_BYTES.bit_length())
 axis128_count_to_keep = make_count_to_keep(AXIS128_BEAT_BYTES)
 
@@ -65,7 +64,6 @@ aead_keep_uint_t = make_uint_t(AEAD_BEAT_BYTES)
 aead_axis_bus_t = make_kept_data_bus_t(uint8_t, AEAD_BEAT_BYTES)
 aead_axis_frag_t = make_ndarray_fragment_t(aead_axis_bus_t, 1)
 aead_axis_if_t = make_stream_interface(aead_axis_frag_t)
-aead_keep_count = make_keep_count(aead_axis_bus_t, AEAD_BEAT_BYTES)
 aead_count_to_keep = make_count_to_keep(AEAD_BEAT_BYTES)
 aead_2broadcast = make_axis_broadcast_interlock(aead_axis_if_t, 2)
 
@@ -299,17 +297,17 @@ def make_aead_lutram_fifo(data_t, depth, tap_name, direction, *, sizing=None):
         push: uint1_t = in_stream_if.stream.valid & not_full
         pop: uint1_t = out_stream_if.ready & not_empty
         m = ram(
-            ram.p0_in_t(addr=wr_addr, wr_data=in_stream_if.stream.data, wr_en=push, valid=1),
-            ram.p1_in_t(addr=rd_addr, valid=1),
+            w=ram.w.in_t(addr=wr_addr, wr_data=in_stream_if.stream.data, wr_en=push, valid=1),
+            r=ram.r.in_t(addr=rd_addr, valid=1),
         )
         o.in_stream_if.ready = not_full
-        o.out_stream_if.stream.data = m.p1.rd_data
+        o.out_stream_if.stream.data = m.r.rd_data
         o.out_stream_if.stream.valid = not_empty
 
         # Simulation-only probes, as make_aead_fifo's.
         perf_taps.stream_hs(tap_name + ".in", in_stream_if.stream.valid, not_full,
                             in_stream_if.stream.data)
-        perf_taps.stream_hs(tap_name + ".out", not_empty, out_stream_if.ready, m.p1.rd_data)
+        perf_taps.stream_hs(tap_name + ".out", not_empty, out_stream_if.ready, m.r.rd_data)
         perf_taps.occupancy(tap_name + ".occupancy", in_stream_if.stream.valid, not_full,
                             not_empty, out_stream_if.ready, depth)
 

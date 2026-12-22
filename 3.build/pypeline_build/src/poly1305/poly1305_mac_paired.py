@@ -320,7 +320,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         o: body_stage_result_t
         o.data_in_if.ready = streaming
         o.completed_if.stream = completion
-        admitted: uint1_t = data_in_if.stream.valid & streaming
+        admitted: uint1_t = data_in_if.xfer(o.data_in_if)
         paired: uint1_t = data_in_if.stream.data.frag.keep[31]
         coefficient_request: coefficient_in_stream_t
         coefficient_request.data.r = banks[issuing_context].data.r
@@ -392,7 +392,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
                 banks[issuing_context].state = bank_state_t.DRAIN
                 issue_context = ~issuing_context
 
-        if completion.valid & completed_if.ready:
+        if completion.xfer(completed_if.ready):
             completion.valid = 0
         snapshot: uint1_t = can_snapshot & ~completion.valid
         if snapshot:
@@ -408,7 +408,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         # A released bank may accept the next descriptor on this same edge.
         # Issue eligibility above still came from the old bank state.
         o.prepared_if.ready = banks[prepared_if.stream.data.context].state == bank_state_t.EMPTY
-        if prepared_if.stream.valid & o.prepared_if.ready:
+        if prepared_if.xfer(o.prepared_if):
             context: uint1_t = prepared_if.stream.data.context
             sim_assert(banks[context].outstanding == 0,
                        "Poly1305 context reused before drain")
@@ -492,7 +492,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
 
         match state:
             case finish_state_t.IDLE:
-                if request.valid & result.stream_in_if.ready:
+                if request.xfer(result.stream_in_if.ready):
                     owner_context = completed_if.stream.data.context
                     state = finish_state_t.FINISH_WAIT
             case finish_state_t.FINISH_WAIT:
@@ -538,7 +538,7 @@ def make_poly1305_mac_paired(direction, share_compute=False, *, body_latency=Non
         perf_taps.hs("poly1305.data_in", data_in_if.stream.valid, o.data_in_if.ready,
                      data_in_if.stream.data.frag.keep)
         perf_taps.hs("poly1305.tag_out", o.auth_tag_if.stream.valid, auth_tag_if.ready)
-        issuing: uint1_t = data_in_if.stream.valid & o.data_in_if.ready
+        issuing: uint1_t = data_in_if.xfer(o.data_in_if)
         perf_taps.hs("poly1305.setup_body_overlap", prepared.computing & issuing, 1)
         perf_taps.hs("poly1305.epilogue_body_overlap", finish_result.computing & issuing, 1)
         return o

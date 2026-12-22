@@ -30,7 +30,6 @@ from pypeline import (
 
 from stream import stream_perf_probe as perf_taps
 
-import aead_types
 from aead_types import (
     AAD_MAX_LEN,
     aad_params_if_t,
@@ -38,7 +37,6 @@ from aead_types import (
     axis128_stream_null,
     aead_axis_if_t,
     aead_stream_null,
-    aead_keep_count,
 )
 
 
@@ -102,7 +100,7 @@ def prep_auth_data_fsm(
                 o.axis_if.stream.data.frag.keep[i] = 1
             o.axis_if.stream.valid = 1
 
-            if o.axis_if.stream.valid & axis_if.ready:
+            if o.axis_if.xfer(axis_if):
                 if counter > 16:
                     # Shift the next AAD bytes to the bottom of the array.
                     for i in range(AAD_MAX_LEN - 16):
@@ -123,8 +121,8 @@ def prep_auth_data_fsm(
                     o.axis_if.stream.data.frag.data[i] = 0
 
             # Count transferred ciphertext bytes, excluding padding.
-            if axis_in_if.stream.valid & o.axis_in_if.ready:
-                counter = counter + aead_types.axis128_keep_count(axis_in_if.stream.data.frag)
+            if axis_in_if.xfer(o.axis_in_if):
+                counter = counter + axis_in_if.stream.data.frag.keep_count()
                 if axis_in_if.stream.data.eod[0]:
                     state = prep_auth_data_state_t.LENGTHS
         case prep_auth_data_state_t.LENGTHS:
@@ -143,7 +141,7 @@ def prep_auth_data_fsm(
             o.axis_if.stream.data.eod[0] = 1
             o.axis_if.stream.valid = 1
 
-            if o.axis_if.stream.valid & axis_if.ready:
+            if o.axis_if.xfer(axis_if):
                 state = prep_auth_data_state_t.IDLE
 
     # Simulation-only handshake probes at the formatter boundaries.
@@ -236,7 +234,7 @@ def prep_auth_data_wide(
     remaining: count_t = count - pop
     incoming: block_t[2]
     push: count_t = 0
-    nbytes = aead_keep_count(axis_in_if.stream.data.frag)
+    nbytes = axis_in_if.stream.data.frag.keep_count()
     match state:
         case state_t.IDLE:
             # The packet's AAD is queued with its first beat: take it.
@@ -268,7 +266,7 @@ def prep_auth_data_wide(
         case state_t.CIPHERTEXT:
             # Reserve room for both halves without depending on source valid.
             o.axis_in_if.ready = remaining <= 2
-            if axis_in_if.stream.valid & o.axis_in_if.ready:
+            if axis_in_if.xfer(o.axis_in_if):
                 sim_assert(nbytes > 0, "Empty ciphertext frame")
                 sim_assert(
                     (nbytes == 32) | axis_in_if.stream.data.eod[0],
