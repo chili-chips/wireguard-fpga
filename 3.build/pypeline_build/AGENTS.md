@@ -485,7 +485,7 @@ too: pull before you edit `1.hw/` or `4.sim/`.
   now runs the conversion again with `memory -nomap` after pypelinec
   (`reexport_verilog_nomap`, about 14 min for the shared core); the tracked
   `soc/chacha20poly1305_encrypt_decrypt_shared.v.gz` is that export.
-- **`pipelinec.ref`** is `8a7be595` (2026-12-04, PipelineC master): the
+- **`pipelinec.ref`** was `8a7be595` on 2026-12-04 (PipelineC master), for the
   #392, #394, #395 and #417 fixes and `--module_prefix` (#400), which
   `build.py --enc` and `--dec` pass. No workaround is left in this tree: no
   waiver, no patch, and `pypelinec` runs on Python 3.14 as on CI's 3.12. The

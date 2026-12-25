@@ -11,6 +11,8 @@
 # --module_prefix (PipelineC#400), which build.py --enc and --dec pass;
 # match statements (PipelineC#76);
 # on Python 3.14 and later, lazy annotations (PipelineC#417);
-# make_ram ports named by role (ram.w.in_t, m.r.rd_data); and
-# struct handshake methods (.xfer(), kept_data_bus_t.keep_count()).
-3e42196a2cc28f9bbcd66c69a1026e7041a2cbea
+# make_ram ports named by role (ram.w.in_t, m.r.rd_data);
+# struct handshake methods (.xfer(), kept_data_bus_t.keep_count()); and
+# timing reports of a usable size: PipelineC 85dc5ad4 added one per synthesis,
+# up to 1.1 GB each on this design until 004679ec.
+617bfbdeea234d259ad964b5d45b4d362d7d1eb9
