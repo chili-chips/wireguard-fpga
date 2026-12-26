@@ -178,13 +178,9 @@ module trng_bank
   end
 
 `ifdef SIM_ONLY
-  always_comb begin
-    smp = use_rings ? smp_ro : smp_x;
-  end
+  assign smp = use_rings ? smp_ro : smp_x;
 `else
-  always_comb begin
-    smp = smp_ro;
-  end
+  assign smp = smp_ro;
 `endif
 
 endmodule : trng_bank
