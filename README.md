@@ -612,9 +612,9 @@ In the end, it is us, the human devs, who are fully responsible for any shortfal
 
 --------------------
 
-### How to cite
+### Star and cite
 
-If this repo helps your work, please cite it:
+If this project helps your work, give it a ⭐ and cite it 📚:
 
 > Chili.CHIPS (2026). *wireguard-fpga: open-source WireGuard networking in an FPGA*. https://github.com/chili-chips/wireguard-fpga
 
