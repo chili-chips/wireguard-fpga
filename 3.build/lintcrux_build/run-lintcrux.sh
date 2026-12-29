@@ -158,9 +158,10 @@ with open(dest, 'w') as o:
         o.write(text[f])
 EOF
 
-# ---- what LintCrux 1.2 cannot take from the project file yet ------------------
+# ---- engine options through wrappers, as LintCrux 1.2 needed them -----------
 # (https://github.com/Ferrite-Engineering/lintcrux/issues/55 and
-# https://github.com/Ferrite-Engineering/lintcrux/issues/56)
+# https://github.com/Ferrite-Engineering/lintcrux/issues/56, both fixed in 2.0;
+# the wrappers still work with it)
 # slang: block tops with interface ports, as read_slang in run-lint.sh, and
 # absolute paths in its findings: slang runs in the folder of the first
 # source, and a finding it reports as ../<file> would be dropped
