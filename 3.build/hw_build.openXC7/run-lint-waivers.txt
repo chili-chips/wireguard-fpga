@@ -76,6 +76,10 @@ verilator ^%Warning-CMPCONST: bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]
 #   shifted by 1 (to 0): the shift is meant, its width only one clock
 slang ^bld/csr_build/generated-files/csr\.sv:[0-9]+:[0-9]+: warning: shift count of '32'd1' overflows 1-bit operand \[-Wshift-count-overflow\]$
 
+# PicoRV32 (third party, CPU=picorv32): its slang warnings are not ours to fix;
+# its errors stay findings
+slang ^1\.hw/ip\.cpu/cpu\.PICORV32/[^ :]+:[0-9:]+ warning:
+
 # Simulation view (VIEW=sim): the PLL wrappers' SIM_ONLY models are free-running
 # behavioural clocks; the chip view uses clk and rst_n on PLLE2_BASE
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/fpgatech_lib/XILINX/fpga_pll_(80M|125M)\.sv:[0-9]+:[0-9]+: Signal is not used: '(clk|rst_n)'$
@@ -254,8 +258,8 @@ checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1
 # gated by a reset register that makes it known from the reset on. AXI-Stream
 # data registers (external_lib axis_register): the load is
 # "!m_axis_tvalid_reg || m_axis_tready" and tvalid resets to 0; the decryptor's
-# ready reads the IPv4 length in that data (ip_len_first), the encryptor's too
-checkrtl ^1\.hw/external_lib/axis/axis_register\.sv:[0-9]+: 'u_dpe\.u_dpe_switch\.(u_dec_out_reg|u_encryptor\.u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst)\.g_skid\.m_axis_tdata_reg \[[0-9:]+\]' xctrl/unreset_self:
+# ready reads the IPv4 length in that data (ip_len_first), the encryptor's too (also as a block top, u_blk)
+checkrtl ^1\.hw/external_lib/axis/axis_register\.sv:[0-9]+: '(u_dpe\.u_dpe_switch\.(u_dec_out_reg|u_encryptor\.u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst)|u_blk\.u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst)\.g_skid\.m_axis_tdata_reg \[[0-9:]+\]' xctrl/unreset_self:
 # eduBOS5's dmem_addr: loaded unless store_stall = dmem_vld &
 # (dmem_we != NOWR) & ~dmem_rdy, and dmem_rdy decodes the address; dmem_vld and
 # dmem_we reset to 0, so store_stall is 0 from the reset on
@@ -294,7 +298,7 @@ checkrtl ^checkrtl_models/STARTUPE2\.sv:[0-9.-]+: 'u_flash\.u_startup\.u_startup
 # in the mux's I0 clock (gtx_clk), as a late select only delays the switch.
 # The cut ends on the model's flop that samples S0 in I0's clock
 # (checkrtl_models/BUFGCTRL.sv), not on tx_sel (uhdm2rtlil#1990)
-checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s0_m' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \(1\.hw/constraints/top\.xdc:[0-9]+\) ends on 1 register of 1 that
+checkrtl ^checkrtl_models/BUFGCTRL\.sv:[0-9]+: 'u_eth_[1-4]\.eth\.eth_mac_1g_gmii_inst\.gmii_phy_if_inst\.gmii_bufgmux_inst\.s0_m' sdc/broad_cut: set_false_path -to u_eth_\*/eth/eth_mac_1g_gmii_inst/gmii_phy_if_inst/gmii_bufgmux_inst/S\* \((1\.hw/constraints/top\.xdc|checkrtl\.top\.sdc):[0-9]+\) ends on 1 register of 1 that
 
 # eduBOS5 core copy: mul_ce/div_ce marked TBD in eduBOS5 (master); remove when eduBOS5 flops them
 strobe ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: '(mul_ce|div_ce)' clock enable: driven by

@@ -166,9 +166,9 @@ $(EXTRACT_TIMESTAMP): $(CONV_TIMESTAMP)
 # it, and nextpnr places it as it is
 
 ifeq ($(FRONTEND),slang)
-$(BUILD_ARTIFACTS)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(IMEM_INIT) gen_xilinx_bb.py
+$(BUILD_ARTIFACTS)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(IMEM_INIT) ../../qa-kit/lint/gen_xilinx_bb.py
 	@mkdir -p $(BUILD_ARTIFACTS)
-	$(OPENXC7_PYTHON) gen_xilinx_bb.py "$$($(YOSYS_CONFIG) --datdir)/xilinx" \
+	$(OPENXC7_PYTHON) ../../qa-kit/lint/gen_xilinx_bb.py "$$($(YOSYS_CONFIG) --datdir)/xilinx" \
 	    $(BUILD_ARTIFACTS)/xilinx_bb.sv $(XILINX_PRIMS)
 	$(YOSYS) -q -l $(BUILD_ARTIFACTS)/yosys.log \
 	    -p "read_slang -D SYNTHESIS -D SYN_YOSYS_BUG --top $(TOP) -I $(BUILD_DIR_ROOT)/sw_build \
@@ -176,8 +176,8 @@ $(BUILD_ARTIFACTS)/top.json: $(SV_ORDERED) $(PURE_V_FILES) $(IMEM_INIT) gen_xili
 	        proc; opt; clean; delete t:\$$scopeinfo; \
 	        synth_xilinx -flatten -abc9 -arch xc7 -top $(TOP); \
 	        write_json $@"
-	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (check-lutram.py)
-	python3 check-lutram.py $@
+	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py, lutram-allow.txt)
+	LUTRAM_ALLOW=lutram-allow.txt python3 ../../qa-kit/lint/check-lutram.py $@
 else
 $(BUILD_ARTIFACTS)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(IMEM_INIT)
 	@mkdir -p $(BUILD_ARTIFACTS)
@@ -186,8 +186,8 @@ $(BUILD_ARTIFACTS)/top.json: $(EXTRACT_TIMESTAMP) $(PURE_V_FILES) $(IMEM_INIT)
 	        proc; opt; clean; delete t:\$$scopeinfo; \
 	        synth_xilinx -flatten $(if $(filter new,$(TOOLCHAIN)),-abc9) -arch xc7 -top $(TOP); \
 	        write_json $@"
-	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (check-lutram.py)
-	python3 check-lutram.py $@
+	@# a deep, big memory in LUTs belongs in block RAM; shallow ones stay (qa-kit check-lutram.py, lutram-allow.txt)
+	LUTRAM_ALLOW=lutram-allow.txt python3 ../../qa-kit/lint/check-lutram.py $@
 endif
 
 # =============================================================================

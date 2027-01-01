@@ -5,7 +5,7 @@
 #
 # The SARIF of run-lintcrux.sh, cut down to the findings the baseline does not
 # have, for GitHub code scanning. LintCrux writes every finding into the SARIF,
-# the 303 baselined ones too; uploaded as they are, they would all be open
+# the baselined ones too; uploaded as they are, they would all be open
 # alerts. Code scanning gets only the new ones, the findings the gate fails on,
 # and the full SARIF stays a build artifact.
 #
@@ -64,7 +64,7 @@ json.dump(sarif, open(sarif_out, 'w'), indent=2)
 print('sarif-new-only.py: %d of %d findings are new' % (kept, total))
 
 # -----------------------------------------------------------------------------
-# Project:     WireGuard-FPGA
-# Description: NLnet-funded open-source implementation
-# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

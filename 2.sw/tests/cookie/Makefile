@@ -12,7 +12,8 @@ APP    = ../../app
 OUT    = build
 CC     = gcc
 SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
-CFLAGS = -O1 -g -Wall -Wextra -DVPROC $(SANITIZE) -I$(APP)
+OPT    ?= -O1  # the -O level (run-fw-qa.sh olevels: -O0 to -O2)
+CFLAGS = $(OPT) -g -Wall -Wextra -DVPROC $(SANITIZE) -I$(APP)
 LIB    = $(addprefix $(APP)/,cookie.c xchacha20poly1305.c blake2s.c chacha20poly1305.c \
            chacha20.c poly1305.c string_bare.c)
 NOISE  = $(addprefix $(APP)/,noise.c hkdf.c curve25519.c x25519.c)

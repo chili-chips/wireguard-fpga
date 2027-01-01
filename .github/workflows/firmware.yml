@@ -9,10 +9,11 @@
 #     imem.INIT.vh) byte for byte: the build is reproducible, so a
 #     difference is a stale image
 #   - check-image-secrets.sh: no key in the shipped image (#4)
-#   - build at -O1 and -O2 too (scratch folder, IMEM 1 MB): code that works
-#     at one optimisation level only; sizes in the log, they need not fit
-#   - the host test suites (2.sw/tests/*), without sanitizers and with
-#     ASan + UBSan, every finding fatal
+#   - 3.build/sw_build/run-fw-qa.sh (qa-kit): the firmware at -O1 and -O2
+#     too (IMEM 1 MB: code that works at one optimisation level only; sizes
+#     in the log, they need not fit), the host suites (2.sw/tests/*)
+#     without sanitizers and with ASan + UBSan, every finding fatal. Its
+#     static checks (cppcheck, clang-tidy): fw-lite.yml, report only
 #   - the CLI picture (0.doc/Wireguard/wireguard_cli.png) shows the text of
 #     the sources (render-cli.py --check)
 
@@ -25,7 +26,6 @@ on:
 env:
   XPACK_VERSION: 15.2.0-1
   XPACK_SHA256: aaaa8060c914851a3e5ee1ba82cc3d6f80972f90638a05c6e823a37557a33758
-  HOST_TESTS: config console cookie flash network noise rng rtc wg_session
 
 jobs:
   firmware:
@@ -83,37 +83,9 @@ jobs:
       - name: check-image-secrets
         run: CROSS=riscv-none-elf- bash 3.build/check-image-secrets.sh
 
-      - name: Build at -O1 and -O2 (scratch, IMEM 1 MB)
-        if: ${{ !cancelled() }}
-        run: |
-          for o in -O1 -O2; do
-            d=$RUNNER_TEMP/sw$o
-            mkdir -p "$d"
-            make -s -C 3.build -f MakefileSW CROSS=riscv-none-elf- OPT=$o SW_BLD="$d" \
-              IMEM_BYTES=1048576 sw_elf
-            echo "$o:"
-            riscv-none-elf-size "$d/main.elf"
-          done
-
-      - name: Host tests
-        if: ${{ !cancelled() }}
-        run: |
-          fail=
-          for t in $HOST_TESTS; do
-            make -s -C "2.sw/tests/$t" clean
-            make -C "2.sw/tests/$t" SANITIZE= test || fail="$fail $t"
-          done
-          [ -z "$fail" ] || { echo "::error::host tests failed:$fail"; exit 1; }
-
-      - name: Host tests (ASan + UBSan)
+      - name: -O1 and -O2 builds, host suites plain and with ASan + UBSan (run-fw-qa.sh)
         if: ${{ !cancelled() }}
         run: |
           # ASan on Ubuntu 24.04 runners: less mmap randomisation, or it can crash at start
           sudo sysctl -w vm.mmap_rnd_bits=28
-          fail=
-          for t in $HOST_TESTS; do
-            make -s -C "2.sw/tests/$t" clean
-            make -C "2.sw/tests/$t" \
-              SANITIZE="-fsanitize=address,undefined -fno-sanitize-recover=all" test || fail="$fail $t"
-          done
-          [ -z "$fail" ] || { echo "::error::host tests failed:$fail"; exit 1; }
+          FW_LITE_OLEVELS="O1 O2" OUT="$RUNNER_TEMP/qa" bash 3.build/sw_build/run-fw-qa.sh build host host-san

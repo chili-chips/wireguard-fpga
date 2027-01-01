@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-# SPDX-FileCopyrightText: 2026 Chili.CHIPS*ba
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
 #
 # The strobe phase of run-lint.sh. Our rule: a tick, strobe or clock enable
 # must be flopped, never logic; tick_1us is the model. A compare in its
 # place (tick = cnt == N-1) puts the compare and its fan-out in one path;
-# Elreg's UART tick did that and became the worst path. A flop is also
+# one of our UART ticks did that and became the worst path. A flop is also
 # glitch-free and safe to cross.
 #
 # usage:  python3 run-lint-strobe.py <netlist.json>
@@ -14,10 +14,10 @@
 #   opt_dff (the reset phase's)
 #
 # Which signals: by name, the last part of the hierarchical name, split at
-# '_'. One part is tick, strobe(s), stb, ce, cen, clken, or two are clk en:
-# tick, tick_1us, btn_tick, strobe_54, dmem_strobe, mul_ce, clk_en. Counters
-# and counts of ticks are not ticks: a name with cnt, count, counter or
-# ticks in it is skipped (tick_cnt, last_ticks).
+# '_'. One part is tick, strobe(s), stb, pulse(s), ce, cen, clken, or two are
+# clk en: tick, tick_1us, btn_tick, strobe_54, dmem_strobe, clear_pulse,
+# mul_ce, clk_en. Counters and counts of ticks are not ticks: a name with
+# cnt, count, counter or ticks in it is skipped (tick_cnt, last_ticks).
 # Pass: each bit of the net is the Q of a flop, a constant, a top input, or
 # a vendor primitive's output (a black box: its pins are its own). Wires,
 # ports and hierarchy are no logic: flatten merges them. Fail: any logic cell
@@ -33,10 +33,13 @@
 #   "<file>:<line>: '<signal>' <what>: driven by <cell type>, not a flop"
 
 import json
+import os
 import re
 import sys
 
-TOKENS = {'tick', 'strobe', 'strobes', 'stb', 'ce', 'cen', 'clken'}
+# the union of every repo's set; STROBE_TOKENS (space-separated) replaces it
+TOKENS = set(os.environ.get('STROBE_TOKENS', '').split()) or \
+    {'tick', 'strobe', 'strobes', 'stb', 'pulse', 'pulses', 'ce', 'cen', 'clken'}
 COUNTS = {'cnt', 'count', 'counter', 'ticks'}
 WIRE = {'$pos', '$buf'}                    # no logic: looked through
 
@@ -110,8 +113,7 @@ if __name__ == '__main__':
   sys.exit(main(sys.argv[1]))
 
 # -----------------------------------------------------------------------------
-# Project:     WireGuard-FPGA
-# Description: NLnet-funded open-source implementation
-# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
-# Ported from: eduBOS5 (6.build/hw_build.lint)
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

@@ -401,8 +401,7 @@ for f in sys.argv[1 + check:]:
             open(f, 'w').write(n)
 
 # -----------------------------------------------------------------------------
-# Project:     WireGuard-FPGA
-# Description: NLnet-funded open-source implementation
-# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
-# Ported from: openPCIE / openCologne-PCIE (4.build)
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

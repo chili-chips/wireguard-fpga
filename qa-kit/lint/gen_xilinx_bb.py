@@ -1,19 +1,19 @@
-# SPDX-FileCopyrightText: 2026 Chili.CHIPS*ba
+# SPDX-FileCopyrightText: 2026 Chili.CHIPS
 #
 # SPDX-License-Identifier: BSD-3-Clause
 
 """Write parameterised (* blackbox *) SystemVerilog stubs of Xilinx primitives,
-for Yosys's SystemVerilog front end (read_slang: run-lint.sh, run-leq.sh).
+for Yosys's SystemVerilog front end (read_slang, FRONTEND=slang in the Makefile).
 
 read_slang elaborates the whole hierarchy up front, so every primitive must be
 declared -- with its parameters, or every parameter the RTL sets is rejected.
 Blackboxes loaded into Yosys with read_verilog -lib carry no parameters into
-slang (povik/sv-elab#367 was closed unmerged). Since yosys#6512 (Yosys main
-f960e972) slang parses cells_sim.v / cells_xtra.v, and read with -v and
---blackboxed-module they give the same netlist as these stubs, but one thing
-still fails (#84): a real-valued parameter default (PLLE2_BASE: 15 of them,
-STARTUPE2: SIM_CCLK_FREQ). So the declarations are taken from Yosys's own
-cells_xtra.v / cells_sim.v and reduced to header, ports and parameters.
+slang (`read_slang --target xilinx`, Yosys after 0.70, changes that), and Yosys's cells_sim.v does not
+pass slang's checks (parameters in specify blocks). So the declarations are
+taken from Yosys's own cells_xtra.v / cells_sim.v and reduced to header, ports
+and parameters.
+
+A module the library marks (* keep *) (BSCANE2) keeps that mark.
 
 One adjustment, for an upstream problem: real-valued parameter defaults become
 strings -- sv-elab cannot pass a real to a primitive, not even an untouched
@@ -23,23 +23,25 @@ under `define SYN_YOSYS_BUG.
 usage: python3 gen_xilinx_bb.py <yosys datdir>/xilinx <out.sv> PRIMITIVE [...]
 """
 
-# FIXME: this whole script is a tool workaround (openPCIE #7, #84); drop it once
-# read_slang takes a real-valued parameter default of a blackbox
-# (povik/sv-elab#282): then read the library with -v and --blackboxed-module.
+# FIXME: this whole script is a tool workaround (openPCIE #7); drop it once
+# read_slang --target xilinx (Yosys after 0.70) takes cells_sim.v.
 
 import re
 import sys
 
 
 def module_text(lib, name):
-    m = re.search(rf"^module\s+{name}\b.*?^endmodule\b", lib, re.S | re.M)
+    """The module, and whether the library marks it (* keep *): a primitive
+    whose outputs reach no port, such as BSCANE2 (the JTAG tap of a logic
+    analyzer), is otherwise removed before synth_xilinx loads the library"""
+    m = re.search(rf"^(\(\*[^\n]*\*\)\s*\n)?module\s+{name}\b.*?^endmodule\b", lib, re.S | re.M)
     if not m:
         raise SystemExit(f"gen_xilinx_bb: {name} not found in the Yosys library")
-    return m.group(0)
+    return m.group(0)[len(m.group(1) or ""):], bool(m.group(1) and "keep" in m.group(1))
 
 
 def stub(lib, name):
-    t = module_text(lib, name)
+    t, lib_keep = module_text(lib, name)
     t = re.sub(r"\bspecify\b.*?\bendspecify\b", "", t, flags=re.S)
     t = re.sub(r"//[^\n]*", "", t)
     t = re.sub(r"/\*.*?\*/", "", t, flags=re.S)
@@ -64,7 +66,8 @@ def stub(lib, name):
         if re.match(r"(parameter|input|output|inout)\b", s):
             keep.append("  " + s)
 
-    return "(* blackbox *)\n" + header.strip() + "\n" + "\n".join(keep) + "\nendmodule\n"
+    attr = "(* blackbox, keep *)" if lib_keep else "(* blackbox *)"
+    return attr + "\n" + header.strip() + "\n" + "\n".join(keep) + "\nendmodule\n"
 
 
 def main():
@@ -85,8 +88,7 @@ if __name__ == "__main__":
     main()
 
 # -----------------------------------------------------------------------------
-# Project:     WireGuard-FPGA
-# Description: NLnet-funded open-source implementation
-# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
-# Ported from: openPCIE (4.build/hw_build.openXC7)
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------

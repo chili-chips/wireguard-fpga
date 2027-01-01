@@ -104,7 +104,7 @@ mkdir -p "$GEN/bin"
 cp "$REPO/3.build/hw_build.openXC7/run-lint.verible" "$REPO/1.hw/.rules.verible_lint"
 
 # ---- black boxes: the Xilinx primitives and the generated cores -------------
-"$PYTHON" "$REPO/3.build/hw_build.openXC7/gen_xilinx_bb.py" \
+"$PYTHON" "$REPO/qa-kit/lint/gen_xilinx_bb.py" \
   "$("$YOSYS_CONFIG" --datdir)/xilinx" "$GEN/bb.tmp" $PRIMS >/dev/null
 for c in $CORES; do
   "$PYTHON" "$REPO/3.build/hw_build.openXC7/gen_core_bb.py" \

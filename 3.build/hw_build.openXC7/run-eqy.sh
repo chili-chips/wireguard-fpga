@@ -91,7 +91,7 @@ W=$(mktemp -d); cd "$W"
 trap eqy_leave EXIT
 trap 'echo; echo "run-eqy: stopped"; exit 130' INT TERM
 
-"$PYTHON" "$HERE/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv $PRIMS >/dev/null
+"$PYTHON" "$HERE/../../qa-kit/lint/gen_xilinx_bb.py" "$("$YOSYS_CONFIG" --datdir)/xilinx" bb.sv $PRIMS >/dev/null
 for c in $CORES; do "$PYTHON" "$HERE/gen_core_bb.py" "$GEN/$c.v.gz" $c >> bb.sv; done
 
 files() {  # $1 = 1.hw dir, $2 = gold|gate; the design, and what $TOP adds to it (as run-leq.sh)

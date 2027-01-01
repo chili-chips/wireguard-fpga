@@ -26,7 +26,9 @@ permissions:
 env:
   LINTCRUX_VERSION: '2.0.0'
   LINTCRUX_SHA256: e5080ebf3b6c7ae06e1e75ef11705eb572ec1927fc9adfa7794016f205d26e56
-  OSS_CAD_SUITE_VERSION: '2026-12-17'  # Verilator, slang, GHDL, yosys-config
+  OSS_CAD_SUITE_VERSION: '2026-12-17'  # slang, GHDL, yosys-config
+  VERILATOR_REV: v5.054-659-g929d7281   # qa-kit pins.env
+  VERILATOR_SHA: 929d7281
   VERIBLE_VERSION: v0.0-4302-gc6b29d62
   SVLINT_VERSION: v0.9.5
 
@@ -42,6 +44,31 @@ jobs:
         with:
           version: ${{ env.OSS_CAD_SUITE_VERSION }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Verilator
+        id: verilator-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/verilator
+          key: verilator-${{ runner.os }}-${{ env.VERILATOR_REV }}
+
+      - name: Build Verilator ${{ env.VERILATOR_REV }}
+        if: steps.verilator-cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q autoconf flex bison help2man libfl-dev zlib1g-dev
+          git clone -q --filter=blob:none https://github.com/verilator/verilator.git "$RUNNER_TEMP/verilator-src"
+          cd "$RUNNER_TEMP/verilator-src"
+          git checkout -q "$VERILATOR_SHA"
+          autoconf
+          ./configure --prefix="$HOME/verilator"
+          make -j"$(nproc)"
+          make install
+
+      - name: The pinned Verilator first on PATH (not the suite's)
+        run: |
+          echo "$HOME/verilator/bin" >> "$GITHUB_PATH"
+          "$HOME/verilator/bin/verilator" --version | grep -q -- "$VERILATOR_REV"
 
       - uses: actions/setup-python@v6
         id: py
@@ -110,12 +137,12 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
       # Code scanning gets only the new findings, the ones the gate fails on
-      # (sarif-new-only.py matches them against the baseline as the gate does);
+      # (qa-kit/lintcrux/sarif-new-only.py matches them against the baseline as the gate does);
       # uploaded whole, every baselined finding would be an open alert
       - name: New findings only, for code scanning
         if: always() && hashFiles('lintcrux.sarif') != ''
         run: |
-          python3 3.build/lintcrux_build/sarif-new-only.py lintcrux.sarif \
+          python3 qa-kit/lintcrux/sarif-new-only.py lintcrux.sarif \
             .lintcrux-baseline.json lintcrux-new.sarif
 
       # A pull request from a fork gets a read-only token: no upload there, the

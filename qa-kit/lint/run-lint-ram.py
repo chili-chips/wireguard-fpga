@@ -30,8 +30,6 @@
 # deep one in LUT RAM. GateMate has no LUT RAM: block RAM is fine there. Fix
 # it in the RTL: an asynchronous read for LUT RAM, a registered read for
 # block RAM.
-# The same file in eduBOS5, openPCIE, wireguard-fpga, Elreg-Phase2 and
-# openCologne (7.SerDes/3.iclink-sv); openCologne-PCIE's has its own header.
 #
 # usage: run-lint-ram.py <memory_libmap debug log> <netlist.json> [<memories>]
 #   the log of "debug memory_libmap" (or of a synth script under debug), the
@@ -151,7 +149,8 @@ if mem_path:
                 if w[1] != "$mem_v2":
                     msrc = None
             elif w[0] == "parameter" and w[1] == "\\MEMID":
-                memid = w[2].strip('"').lstrip("\\")
+                # an RTLIL string: a backslash in it is written twice
+                memid = w[2].strip('"').replace("\\\\", "\\").lstrip("\\")
             elif w[0] == "parameter" and w[1] == "\\SIZE":
                 depth = num(w[2])
             elif w[0] == "parameter" and w[1] == "\\WIDTH":
@@ -180,3 +179,9 @@ if mem_path:
         what = ("shallow memory in block RAM: use LUT RAM" if shallow
                 else "deep memory in LUT RAM: use block RAM")
         print(f"{s}: memory {name} ({depth}x{width}) mapped to {c}: {what}")
+
+# -----------------------------------------------------------------------------
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
+# -----------------------------------------------------------------------------

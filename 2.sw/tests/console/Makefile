@@ -15,7 +15,8 @@ APP    = ../../app
 OUT    = build
 CC     = gcc
 SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
-CFLAGS = -O1 -g -Wall -Wextra $(SANITIZE) -I. -I$(APP)
+OPT    ?= -O1  # the -O level (run-fw-qa.sh olevels: -O0 to -O2)
+CFLAGS = $(OPT) -g -Wall -Wextra $(SANITIZE) -I. -I$(APP)
 LIB    = $(APP)/string_bare.c
 
 .PHONY: all test clean

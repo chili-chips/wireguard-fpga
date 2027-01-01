@@ -10,7 +10,8 @@ APP    = ../../app
 OUT    = build
 CC     = gcc
 SANITIZE ?= -fsanitize=address,undefined  # SANITIZE= builds without
-CFLAGS = -O1 -g -Wall -Wextra -DVPROC -DRANDOM_HW_EXTERNAL -DRANDOM_RESEED_INTERVAL=4 \
+OPT    ?= -O1  # the -O level (run-fw-qa.sh olevels: -O0 to -O2)
+CFLAGS = $(OPT) -g -Wall -Wextra -DVPROC -DRANDOM_HW_EXTERNAL -DRANDOM_RESEED_INTERVAL=4 \
          $(SANITIZE) -I$(APP)
 LIB    = $(addprefix $(APP)/,random.c blake2s.c chacha20.c string_bare.c)
 

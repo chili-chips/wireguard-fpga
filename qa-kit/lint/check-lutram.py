@@ -12,7 +12,8 @@
 #   - deep (depth > LUTRAM_MAX_DEPTH) and big (> LUTRAM_MAX_LUTS LUTs, default
 #     64): belongs in block RAM. When Yosys cannot put it there (its read is not
 #     registered), the build fails here instead of quietly spending LUTs,
-#     unless lutram-allow.txt (next to this script) lists it with its reason
+#     unless the allow file lists it with its reason (LUTRAM_ALLOW, default
+#     lutram-allow.txt in the current directory; none: nothing allowed)
 #
 # usage:  python3 check-lutram.py <top.json> [max LUTs] [max depth]
 #   or LUTRAM_MAX_LUTS=<n> LUTRAM_MAX_DEPTH=<n> in the environment
@@ -45,7 +46,7 @@ PRIM = {
 arg = lambda i, env, d: int(sys.argv[i] if len(sys.argv) > i else os.environ.get(env, d))
 max_luts = arg(2, 'LUTRAM_MAX_LUTS', 64)
 max_depth = arg(3, 'LUTRAM_MAX_DEPTH', 256)
-allow_file = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lutram-allow.txt')
+allow_file = os.environ.get('LUTRAM_ALLOW', 'lutram-allow.txt')
 allow = [re.compile(l.strip()) for l in open(allow_file)
          if l.strip() and not l.lstrip().startswith('#')] if os.path.exists(allow_file) else []
 
@@ -92,8 +93,7 @@ print(f'lutram: OK, {sum(luts.values())} LUTs as distributed RAM; none deeper th
       f' and over {max_luts} LUTs but those in lutram-allow.txt')
 
 # -----------------------------------------------------------------------------
-# Project:     WireGuard-FPGA
-# Description: NLnet-funded open-source implementation
-# Funding:     https://nlnet.nl/project/KlusterLab-Wireguard (2023-12 to 2025-12)
-# Ported from: openPCIE (4.build)
+# qa-kit: shared QA scripts of the Chili.CHIPS repos (see qa-kit/VERSION).
+# Edit it in github.com/chili-chips/chili-qa-kit, never in a vendored copy;
+# its sync/qa-kit-sync.sh deploys it.
 # -----------------------------------------------------------------------------
