@@ -116,3 +116,6 @@ tb.stems
 
 # Python byte code
 __pycache__/
+
+# qa-kit outputs (run-fw-qa.sh, its default OUT)
+/build/qa/
