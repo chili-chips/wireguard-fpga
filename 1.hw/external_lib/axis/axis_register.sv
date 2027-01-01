@@ -42,10 +42,11 @@ module axis_register #(
   localparam int ID_WIDTH   = $bits(s_axis.tid);
   localparam int USER_WIDTH = $bits(s_axis.tuser);
 
+  // Chili.CHIPS: the reset is asynchronous, active low (rst_n); tdata has none
   logic  clk;
-  assign clk = s_axis.clk;
-  logic  rst;
-  assign rst = s_axis.rst;
+  assign clk   = s_axis.clk;
+  logic  rst_n;
+  assign rst_n = s_axis.rst_n;
 
   logic [DATA_WIDTH-1:0] s_axis_tdata;
   assign                 s_axis_tdata  = s_axis.tdata;
@@ -149,36 +150,8 @@ module axis_register #(
         end
       end
 
-      always_ff @(posedge clk) begin
-        s_axis_tready_reg      <= s_axis_tready_early;
-        m_axis_tvalid_reg      <= m_axis_tvalid_next;
-        temp_m_axis_tvalid_reg <= temp_m_axis_tvalid_next;
-
-        // datapath
-        if (store_axis_input_to_output) begin
-          m_axis_tdata_reg <= s_axis_tdata;
-          m_axis_tkeep_reg <= s_axis_tkeep;
-          m_axis_tlast_reg <= s_axis_tlast;
-          m_axis_tid_reg   <= s_axis_tid;
-          m_axis_tuser_reg <= s_axis_tuser;
-        end
-        else if (store_axis_temp_to_output) begin
-          m_axis_tdata_reg <= temp_m_axis_tdata_reg;
-          m_axis_tkeep_reg <= temp_m_axis_tkeep_reg;
-          m_axis_tlast_reg <= temp_m_axis_tlast_reg;
-          m_axis_tid_reg   <= temp_m_axis_tid_reg;
-          m_axis_tuser_reg <= temp_m_axis_tuser_reg;
-        end
-
-        if (store_axis_input_to_temp) begin
-          temp_m_axis_tdata_reg <= s_axis_tdata;
-          temp_m_axis_tkeep_reg <= s_axis_tkeep;
-          temp_m_axis_tlast_reg <= s_axis_tlast;
-          temp_m_axis_tid_reg   <= s_axis_tid;
-          temp_m_axis_tuser_reg <= s_axis_tuser;
-        end
-
-        if (rst) begin
+      always_ff @(negedge rst_n or posedge clk) begin
+        if (rst_n == 1'b0) begin
           s_axis_tready_reg      <= 1'b0;
           m_axis_tvalid_reg      <= 1'b0;
           temp_m_axis_tvalid_reg <= 1'b0;
@@ -190,6 +163,46 @@ module axis_register #(
           temp_m_axis_tkeep_reg  <= '0;
           temp_m_axis_tlast_reg  <= '0;
           temp_m_axis_tuser_reg  <= '0;
+        end
+        else begin
+          s_axis_tready_reg      <= s_axis_tready_early;
+          m_axis_tvalid_reg      <= m_axis_tvalid_next;
+          temp_m_axis_tvalid_reg <= temp_m_axis_tvalid_next;
+
+          // datapath
+          if (store_axis_input_to_output) begin
+            m_axis_tkeep_reg <= s_axis_tkeep;
+            m_axis_tlast_reg <= s_axis_tlast;
+            m_axis_tid_reg   <= s_axis_tid;
+            m_axis_tuser_reg <= s_axis_tuser;
+          end
+          else if (store_axis_temp_to_output) begin
+            m_axis_tkeep_reg <= temp_m_axis_tkeep_reg;
+            m_axis_tlast_reg <= temp_m_axis_tlast_reg;
+            m_axis_tid_reg   <= temp_m_axis_tid_reg;
+            m_axis_tuser_reg <= temp_m_axis_tuser_reg;
+          end
+
+          if (store_axis_input_to_temp) begin
+            temp_m_axis_tkeep_reg <= s_axis_tkeep;
+            temp_m_axis_tlast_reg <= s_axis_tlast;
+            temp_m_axis_tid_reg   <= s_axis_tid;
+            temp_m_axis_tuser_reg <= s_axis_tuser;
+          end
+        end
+      end
+
+      // tdata: no reset
+      always_ff @(posedge clk) begin
+        if (store_axis_input_to_output) begin
+          m_axis_tdata_reg <= s_axis_tdata;
+        end
+        else if (store_axis_temp_to_output) begin
+          m_axis_tdata_reg <= temp_m_axis_tdata_reg;
+        end
+
+        if (store_axis_input_to_temp) begin
+          temp_m_axis_tdata_reg <= s_axis_tdata;
         end
       end
 
@@ -238,26 +251,33 @@ module axis_register #(
         end
       end
 
-      always_ff @(posedge clk) begin
-        s_axis_tready_reg <= s_axis_tready_early;
-        m_axis_tvalid_reg <= m_axis_tvalid_next;
-
-        // datapath
-        if (store_axis_input_to_output) begin
-          m_axis_tdata_reg <= s_axis_tdata;
-          m_axis_tkeep_reg <= s_axis_tkeep;
-          m_axis_tlast_reg <= s_axis_tlast;
-          m_axis_tid_reg   <= s_axis_tid;
-          m_axis_tuser_reg <= s_axis_tuser;
-        end
-
-        if (rst) begin
+      always_ff @(negedge rst_n or posedge clk) begin
+        if (rst_n == 1'b0) begin
           s_axis_tready_reg <= 1'b0;
           m_axis_tvalid_reg <= 1'b0;
           m_axis_tid_reg    <= '0;
           m_axis_tkeep_reg  <= '0;
           m_axis_tlast_reg  <= '0;
           m_axis_tuser_reg  <= '0;
+        end
+        else begin
+          s_axis_tready_reg <= s_axis_tready_early;
+          m_axis_tvalid_reg <= m_axis_tvalid_next;
+
+          // datapath
+          if (store_axis_input_to_output) begin
+            m_axis_tkeep_reg <= s_axis_tkeep;
+            m_axis_tlast_reg <= s_axis_tlast;
+            m_axis_tid_reg   <= s_axis_tid;
+            m_axis_tuser_reg <= s_axis_tuser;
+          end
+        end
+      end
+
+      // tdata: no reset
+      always_ff @(posedge clk) begin
+        if (store_axis_input_to_output) begin
+          m_axis_tdata_reg <= s_axis_tdata;
         end
       end
 

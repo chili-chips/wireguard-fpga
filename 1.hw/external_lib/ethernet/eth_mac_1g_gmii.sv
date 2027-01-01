@@ -70,10 +70,12 @@ module eth_mac_1g_gmii #(
   logic [1:0] speed_reg;
   logic       mii_select_reg;
 
+  // Chili.CHIPS: tx_rst and rx_rst reset asynchronously here, as they do
+  // the MAC and its FIFOs (axis_if rst_n)
   (* ASYNC_REG = "TRUE", srl_style = "register" *)
   logic [1:0] tx_mii_select_sync;
 
-  always_ff @(posedge tx_clk) begin
+  always_ff @(posedge tx_rst or posedge tx_clk) begin
     if (tx_rst) begin
       tx_mii_select_sync <= '0;
     end
@@ -85,7 +87,7 @@ module eth_mac_1g_gmii #(
   (* ASYNC_REG = "TRUE", srl_style = "register" *)
   logic [1:0] rx_mii_select_sync;
 
-  always_ff @(posedge rx_clk) begin
+  always_ff @(posedge rx_rst or posedge rx_clk) begin
     if (rx_rst) begin
       rx_mii_select_sync <= '0;
     end
@@ -97,7 +99,7 @@ module eth_mac_1g_gmii #(
   // PHY speed detection
   logic [2:0] rx_prescale;
 
-  always_ff @(posedge rx_clk) begin
+  always_ff @(posedge rx_rst or posedge rx_clk) begin
     if (rx_rst) begin
       rx_prescale <= '0;
     end

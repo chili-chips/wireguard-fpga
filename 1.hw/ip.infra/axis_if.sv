@@ -10,8 +10,10 @@
 //  FIFOs and the AXIS library (external_lib). The instance sets the widths;
 //  a module with an axis_if port takes them from its port ($bits(x.tdata)),
 //  never as parameters of its own. tkeep has a bit per byte of tdata.
-//  Reset: rst_n, asynchronous and active low, for our RTL. rst is its
-//  inverse, the synchronous active-high reset of the AXIS library
+//  Reset: rst_n, asynchronous and active low, for our RTL and the AXIS
+//  library (external_lib). rst is its inverse, the synchronous active-high
+//  reset of the generated ChaCha20-Poly1305 core (dpe_switch) and of bench
+//  models (4.sim)
 //==========================================================================
 
 interface axis_if #(
@@ -32,7 +34,7 @@ interface axis_if #(
   user_t              tuser;
   logic  [  ID_W-1:0] tid;
 
-  logic  rst;  // the AXIS library's reset (external_lib)
+  logic  rst;  // the crypto core's reset, and bench models'
   assign rst = ~rst_n;
   // verilator lint_on UNUSED
 

@@ -36,10 +36,11 @@ module axis_adapter (
   localparam int M_KEEP_WIDTH = $bits(m_axis.tkeep);
   localparam int USER_WIDTH   = $bits(s_axis.tuser);
 
+  // Chili.CHIPS: the reset is asynchronous, active low (rst_n); tdata has none
   logic  clk;
-  assign clk = s_axis.clk;
-  logic  rst;
-  assign rst = s_axis.rst;
+  assign clk   = s_axis.clk;
+  logic  rst_n;
+  assign rst_n = s_axis.rst_n;
 
   logic [S_DATA_WIDTH-1:0] s_axis_tdata;
   assign                   s_axis_tdata  = s_axis.tdata;
@@ -114,56 +115,8 @@ module axis_adapter (
       assign m_axis_tlast  = m_axis_tlast_reg;
       assign m_axis_tuser  = m_axis_tuser_reg;
 
-      always_ff @(posedge clk) begin
-        m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
-
-        if (!m_axis_tvalid_reg || m_axis_tready) begin
-          // output register empty
-
-          if (seg_reg == 0) begin
-            m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH +: SEG_DATA_WIDTH] <=
-                s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata;
-            m_axis_tkeep_reg <= M_KEEP_WIDTH'(1'b1);
-          end
-          else begin
-            m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH+:SEG_DATA_WIDTH] <= s_axis_tdata;
-            m_axis_tkeep_reg[seg_reg]                                <= 1'b1;
-          end
-          m_axis_tlast_reg <= s_axis_tvalid_reg ? s_axis_tlast_reg : s_axis_tlast;
-          m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
-
-          if (s_axis_tvalid_reg) begin
-            // consume data from buffer
-            s_axis_tvalid_reg <= 1'b0;
-
-            if (s_axis_tlast_reg || seg_reg == ($clog2(SEG_COUNT))'(SEG_COUNT - 1)) begin
-              seg_reg           <= 0;
-              m_axis_tvalid_reg <= 1'b1;
-            end
-            else begin
-              seg_reg <= seg_reg + 1;
-            end
-          end
-          else if (s_axis_tvalid) begin
-            // data direct from input
-            if (s_axis_tlast || seg_reg == ($clog2(SEG_COUNT))'(SEG_COUNT - 1)) begin
-              seg_reg           <= 0;
-              m_axis_tvalid_reg <= 1'b1;
-            end
-            else begin
-              seg_reg <= seg_reg + 1;
-            end
-          end
-        end
-        else if (s_axis_tvalid && s_axis_tready) begin
-          // store input data in skid buffer
-          s_axis_tdata_reg  <= s_axis_tdata;
-          s_axis_tvalid_reg <= 1'b1;
-          s_axis_tlast_reg  <= s_axis_tlast;
-          s_axis_tuser_reg  <= s_axis_tuser;
-        end
-
-        if (rst) begin
+      always_ff @(negedge rst_n or posedge clk) begin
+        if (rst_n == 1'b0) begin
           seg_reg           <= 0;
           s_axis_tvalid_reg <= 1'b0;
           m_axis_tvalid_reg <= 1'b0;
@@ -172,6 +125,67 @@ module axis_adapter (
           m_axis_tuser_reg  <= '0;
           s_axis_tlast_reg  <= '0;
           s_axis_tuser_reg  <= '0;
+        end
+        else begin
+          m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
+
+          if (!m_axis_tvalid_reg || m_axis_tready) begin
+            // output register empty
+
+            if (seg_reg == 0) begin
+              m_axis_tkeep_reg <= M_KEEP_WIDTH'(1'b1);
+            end
+            else begin
+              m_axis_tkeep_reg[seg_reg] <= 1'b1;
+            end
+            m_axis_tlast_reg <= s_axis_tvalid_reg ? s_axis_tlast_reg : s_axis_tlast;
+            m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
+
+            if (s_axis_tvalid_reg) begin
+              // consume data from buffer
+              s_axis_tvalid_reg <= 1'b0;
+
+              if (s_axis_tlast_reg || seg_reg == ($clog2(SEG_COUNT))'(SEG_COUNT - 1)) begin
+                seg_reg           <= 0;
+                m_axis_tvalid_reg <= 1'b1;
+              end
+              else begin
+                seg_reg <= seg_reg + 1;
+              end
+            end
+            else if (s_axis_tvalid) begin
+              // data direct from input
+              if (s_axis_tlast || seg_reg == ($clog2(SEG_COUNT))'(SEG_COUNT - 1)) begin
+                seg_reg           <= 0;
+                m_axis_tvalid_reg <= 1'b1;
+              end
+              else begin
+                seg_reg <= seg_reg + 1;
+              end
+            end
+          end
+          else if (s_axis_tvalid && s_axis_tready) begin
+            // store input data in skid buffer
+            s_axis_tvalid_reg <= 1'b1;
+            s_axis_tlast_reg  <= s_axis_tlast;
+            s_axis_tuser_reg  <= s_axis_tuser;
+          end
+        end
+      end
+
+      // tdata: no reset
+      always_ff @(posedge clk) begin
+        if (!m_axis_tvalid_reg || m_axis_tready) begin
+          if (seg_reg == 0) begin
+            m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH +: SEG_DATA_WIDTH] <=
+                s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata;
+          end
+          else begin
+            m_axis_tdata_reg[seg_reg*SEG_DATA_WIDTH+:SEG_DATA_WIDTH] <= s_axis_tdata;
+          end
+        end
+        else if (s_axis_tvalid && s_axis_tready) begin
+          s_axis_tdata_reg <= s_axis_tdata;
         end
       end
 
@@ -204,57 +218,8 @@ module axis_adapter (
       assign m_axis_tlast  = m_axis_tlast_reg;
       assign m_axis_tuser  = m_axis_tuser_reg;
 
-      always_ff @(posedge clk) begin
-        m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
-
-        if (!m_axis_tvalid_reg || m_axis_tready) begin
-          // output register empty
-
-          // the lowest output segment of the input word
-          m_axis_tdata_reg <= M_DATA_WIDTH'(s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata);
-          m_axis_tlast_reg <= 1'b0;
-          m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
-
-          if (s_axis_tvalid_reg) begin
-            // buffer has data; shift out from buffer
-            s_axis_tdata_reg  <= s_axis_tdata_reg >> SEG_DATA_WIDTH;
-            s_axis_tkeep_reg  <= s_axis_tkeep_reg >> 1;
-
-            m_axis_tvalid_reg <= 1'b1;
-
-            if ((s_axis_tkeep_reg >> 1) == 0) begin
-              s_axis_tvalid_reg <= 1'b0;
-              m_axis_tlast_reg  <= s_axis_tlast_reg;
-            end
-          end
-          else if (s_axis_tvalid && s_axis_tready) begin
-            // buffer is empty; store from input
-            s_axis_tdata_reg  <= s_axis_tdata >> SEG_DATA_WIDTH;
-            s_axis_tkeep_reg  <= s_axis_tkeep >> 1;
-            s_axis_tlast_reg  <= s_axis_tlast;
-            s_axis_tuser_reg  <= s_axis_tuser;
-
-            m_axis_tvalid_reg <= 1'b1;
-
-            if ((s_axis_tkeep >> 1) == 0) begin
-              s_axis_tvalid_reg <= 1'b0;
-              m_axis_tlast_reg  <= s_axis_tlast;
-            end
-            else begin
-              s_axis_tvalid_reg <= 1'b1;
-            end
-          end
-        end
-        else if (s_axis_tvalid && s_axis_tready) begin
-          // store input data
-          s_axis_tdata_reg  <= s_axis_tdata;
-          s_axis_tkeep_reg  <= s_axis_tkeep;
-          s_axis_tvalid_reg <= 1'b1;
-          s_axis_tlast_reg  <= s_axis_tlast;
-          s_axis_tuser_reg  <= s_axis_tuser;
-        end
-
-        if (rst) begin
+      always_ff @(negedge rst_n or posedge clk) begin
+        if (rst_n == 1'b0) begin
           s_axis_tvalid_reg <= 1'b0;
           m_axis_tvalid_reg <= 1'b0;
           m_axis_tlast_reg  <= '0;
@@ -262,6 +227,69 @@ module axis_adapter (
           s_axis_tkeep_reg  <= '0;
           s_axis_tlast_reg  <= '0;
           s_axis_tuser_reg  <= '0;
+        end
+        else begin
+          m_axis_tvalid_reg <= m_axis_tvalid_reg & ~m_axis_tready;
+
+          if (!m_axis_tvalid_reg || m_axis_tready) begin
+            // output register empty
+
+            m_axis_tlast_reg <= 1'b0;
+            m_axis_tuser_reg <= s_axis_tvalid_reg ? s_axis_tuser_reg : s_axis_tuser;
+
+            if (s_axis_tvalid_reg) begin
+              // buffer has data; shift out from buffer
+              s_axis_tkeep_reg  <= s_axis_tkeep_reg >> 1;
+
+              m_axis_tvalid_reg <= 1'b1;
+
+              if ((s_axis_tkeep_reg >> 1) == 0) begin
+                s_axis_tvalid_reg <= 1'b0;
+                m_axis_tlast_reg  <= s_axis_tlast_reg;
+              end
+            end
+            else if (s_axis_tvalid && s_axis_tready) begin
+              // buffer is empty; store from input
+              s_axis_tkeep_reg  <= s_axis_tkeep >> 1;
+              s_axis_tlast_reg  <= s_axis_tlast;
+              s_axis_tuser_reg  <= s_axis_tuser;
+
+              m_axis_tvalid_reg <= 1'b1;
+
+              if ((s_axis_tkeep >> 1) == 0) begin
+                s_axis_tvalid_reg <= 1'b0;
+                m_axis_tlast_reg  <= s_axis_tlast;
+              end
+              else begin
+                s_axis_tvalid_reg <= 1'b1;
+              end
+            end
+          end
+          else if (s_axis_tvalid && s_axis_tready) begin
+            // store input data
+            s_axis_tkeep_reg  <= s_axis_tkeep;
+            s_axis_tvalid_reg <= 1'b1;
+            s_axis_tlast_reg  <= s_axis_tlast;
+            s_axis_tuser_reg  <= s_axis_tuser;
+          end
+        end
+      end
+
+      // tdata: no reset
+      always_ff @(posedge clk) begin
+        if (!m_axis_tvalid_reg || m_axis_tready) begin
+          // the lowest output segment of the input word
+          m_axis_tdata_reg <= M_DATA_WIDTH'(s_axis_tvalid_reg ? s_axis_tdata_reg : s_axis_tdata);
+
+          if (s_axis_tvalid_reg) begin
+            s_axis_tdata_reg <= s_axis_tdata_reg >> SEG_DATA_WIDTH;
+          end
+          else if (s_axis_tvalid && s_axis_tready) begin
+            s_axis_tdata_reg <= s_axis_tdata >> SEG_DATA_WIDTH;
+          end
+        end
+        else if (s_axis_tvalid && s_axis_tready) begin
+          s_axis_tdata_reg <= s_axis_tdata;
         end
       end
 

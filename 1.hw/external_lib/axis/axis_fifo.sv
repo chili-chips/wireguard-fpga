@@ -80,10 +80,11 @@ module axis_fifo #(
   localparam int ID_WIDTH   = $bits(s_axis.tid);
   localparam int USER_WIDTH = $bits(s_axis.tuser);
 
+  // Chili.CHIPS: the reset is asynchronous, active low (rst_n); the RAM has none
   logic  clk;
-  assign clk = s_axis.clk;
-  logic  rst;
-  assign rst = s_axis.rst;
+  assign clk   = s_axis.clk;
+  logic  rst_n;
+  assign rst_n = s_axis.rst_n;
 
   logic [DATA_WIDTH-1:0] s_axis_tdata;
   assign                 s_axis_tdata  = s_axis.tdata;
@@ -331,9 +332,15 @@ module axis_fifo #(
   end
 
   // Write logic
-  always_ff @(posedge clk) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
+      wr_ptr_reg        <= {ADDR_WIDTH + 1{1'b0}};
+      wr_ptr_commit_reg <= {ADDR_WIDTH + 1{1'b0}};
 
-    if (FRAME_FIFO) begin
+      drop_frame_reg    <= 1'b0;
+      send_frame_reg    <= 1'b0;
+    end
+    else if (FRAME_FIFO) begin
       // frame FIFO mode
       if (s_axis_tready && s_axis_tvalid) begin
         // transfer in
@@ -378,48 +385,41 @@ module axis_fifo #(
         wr_ptr_commit_reg <= wr_ptr_reg + 1;
       end
     end
-
-    if (rst) begin
-      wr_ptr_reg        <= {ADDR_WIDTH + 1{1'b0}};
-      wr_ptr_commit_reg <= {ADDR_WIDTH + 1{1'b0}};
-
-      drop_frame_reg    <= 1'b0;
-      send_frame_reg    <= 1'b0;
-    end
   end
 
   // Read logic
-  always_ff @(posedge clk) begin
-    if (m_axis_tready_pipe) begin
-      // output ready; invalidate stage
-      m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1] <= 1'b0;
-    end
-
-    for (int j = RAM_PIPELINE + 1 - 1; j > 0; j = j - 1) begin
-      if (m_axis_tready_pipe || |((~m_axis_tvalid_pipe_reg) >> j)) begin
-        // output ready or bubble in pipeline; transfer down pipeline
-        m_axis_tvalid_pipe_reg[j]   <= m_axis_tvalid_pipe_reg[j-1];
-        m_axis_pipe_reg[j]          <= m_axis_pipe_reg[j-1];
-        m_axis_tvalid_pipe_reg[j-1] <= 1'b0;
-      end
-    end
-
-    if (m_axis_tready_pipe || |(~m_axis_tvalid_pipe_reg)) begin
-      // output ready or bubble in pipeline; read new data from FIFO
-      m_axis_tvalid_pipe_reg[0] <= 1'b0;
-      if (!empty) begin
-        // not empty: read a word, increment pointer (a stage loads
-        // only a word that is there, so its tlast and tuser are never X)
-        m_axis_pipe_reg[0]        <= mem_rdata;
-        m_axis_tvalid_pipe_reg[0] <= 1'b1;
-        rd_ptr_reg                <= rd_ptr_reg + 1;
-      end
-    end
-
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       rd_ptr_reg             <= {ADDR_WIDTH + 1{1'b0}};
       m_axis_tvalid_pipe_reg <= 0;
       m_axis_pipe_reg        <= '{default: '0};  // no X out, also before the first word
+    end
+    else begin
+      if (m_axis_tready_pipe) begin
+        // output ready; invalidate stage
+        m_axis_tvalid_pipe_reg[RAM_PIPELINE+1-1] <= 1'b0;
+      end
+
+      for (int j = RAM_PIPELINE + 1 - 1; j > 0; j = j - 1) begin
+        if (m_axis_tready_pipe || |((~m_axis_tvalid_pipe_reg) >> j)) begin
+          // output ready or bubble in pipeline; transfer down pipeline
+          m_axis_tvalid_pipe_reg[j]   <= m_axis_tvalid_pipe_reg[j-1];
+          m_axis_pipe_reg[j]          <= m_axis_pipe_reg[j-1];
+          m_axis_tvalid_pipe_reg[j-1] <= 1'b0;
+        end
+      end
+
+      if (m_axis_tready_pipe || |(~m_axis_tvalid_pipe_reg)) begin
+        // output ready or bubble in pipeline; read new data from FIFO
+        m_axis_tvalid_pipe_reg[0] <= 1'b0;
+        if (!empty) begin
+          // not empty: read a word, increment pointer (a stage loads
+          // only a word that is there, so its tlast and tuser are never X)
+          m_axis_pipe_reg[0]        <= mem_rdata;
+          m_axis_tvalid_pipe_reg[0] <= 1'b1;
+          rd_ptr_reg                <= rd_ptr_reg + 1;
+        end
+      end
     end
   end
 
@@ -436,7 +436,7 @@ module axis_fifo #(
   // 0, and not empty (a count of 0 reads back as a full beat)
   // verilog_format: off
   a_keep_contiguous :
-  assert property (@(posedge clk) disable iff (rst)
+  assert property (@(posedge clk) disable iff (!rst_n)
       ((KEEP_AS_COUNT != 0) & (KEEP_ENABLE != 0) & s_axis_tvalid & s_axis_tready)
       |-> (((s_axis_tkeep & (s_axis_tkeep + 1'b1)) == '0) & (s_axis_tkeep != '0)))
   else begin $error("tkeep %b empty or not contiguous from byte 0 (%m)", s_axis_tkeep); end

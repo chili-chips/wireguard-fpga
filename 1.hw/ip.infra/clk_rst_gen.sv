@@ -88,7 +88,7 @@ module clk_rst_gen (
 
   // The system reset on a global buffer: it has thousands of loads all over
   // the chip, and on ordinary wires it was the worst 80 MHz path (#112).
-  // Active low, as our flops take it; the AXIS library inverts it (axis_if)
+  // Active low, as our flops and the AXIS library take it (axis_if rst_n)
   logic  sys_reset_n;
   assign sys_reset_n = ~sys_reset;
 

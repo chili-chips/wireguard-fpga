@@ -26,7 +26,7 @@ module axis_gmii_rx #(
     input  logic                  gmii_rx_er,
 
     /*
-     * AXI output (Chili.CHIPS: axis_if, its clk and rst the receiver's;
+     * AXI output (Chili.CHIPS: axis_if, its clk and rst_n the receiver's;
      * tuser is 1 bit, a bad frame; no tready, the receiver cannot wait)
      */
     axis_if.m_axis                m_axis,
@@ -43,11 +43,12 @@ module axis_gmii_rx #(
 );
 
   // Chili.CHIPS: the body below keeps its original port names, bound here
-  // to the interface port
+  // to the interface port. The reset is asynchronous, active low (rst_n);
+  // data has none
   logic  clk;
-  assign clk = m_axis.clk;
-  logic  rst;
-  assign rst = m_axis.rst;
+  assign clk   = m_axis.clk;
+  logic  rst_n;
+  assign rst_n = m_axis.rst_n;
 
   logic [DATA_WIDTH-1:0] m_axis_tdata;
   logic                  m_axis_tvalid;
@@ -204,85 +205,8 @@ module axis_gmii_rx #(
     end
   end
 
-  always_ff @(posedge clk) begin
-    state_reg         <= state_next;
-
-    m_axis_tdata_reg  <= m_axis_tdata_next;
-    m_axis_tvalid_reg <= m_axis_tvalid_next;
-    m_axis_tlast_reg  <= m_axis_tlast_next;
-    m_axis_tuser_reg  <= m_axis_tuser_next;
-
-    if (mii_select) begin
-      mii_odd <= ~mii_odd;
-
-      if (in_frame) begin
-        in_frame <= gmii_rx_dv;
-      end
-      else if (gmii_rx_dv && {gmii_rxd[3:0], gmii_rxd_d0[7:4]} == ETH_SFD) begin
-        in_frame <= 1'b1;
-        mii_odd  <= 1'b1;
-      end
-
-      gmii_rxd_d0 <= {gmii_rxd[3:0], gmii_rxd_d0[7:4]};
-
-      if (mii_odd) begin
-        gmii_rxd_d1   <= gmii_rxd_d0;
-        gmii_rxd_d2   <= gmii_rxd_d1;
-        gmii_rxd_d3   <= gmii_rxd_d2;
-        gmii_rxd_d4   <= gmii_rxd_d3;
-
-        gmii_rx_dv_d0 <= gmii_rx_dv & gmii_rx_dv_d0;
-        gmii_rx_dv_d1 <= gmii_rx_dv_d0 & gmii_rx_dv;
-        gmii_rx_dv_d2 <= gmii_rx_dv_d1 & gmii_rx_dv;
-        gmii_rx_dv_d3 <= gmii_rx_dv_d2 & gmii_rx_dv;
-        gmii_rx_dv_d4 <= gmii_rx_dv_d3 & gmii_rx_dv;
-
-        gmii_rx_er_d0 <= gmii_rx_er | gmii_rx_er_d0;
-        gmii_rx_er_d1 <= gmii_rx_er_d0;
-        gmii_rx_er_d2 <= gmii_rx_er_d1;
-        gmii_rx_er_d3 <= gmii_rx_er_d2;
-        gmii_rx_er_d4 <= gmii_rx_er_d3;
-      end
-      else begin
-        gmii_rx_dv_d0 <= gmii_rx_dv;
-        gmii_rx_er_d0 <= gmii_rx_er;
-      end
-    end
-    else begin
-      if (in_frame) begin
-        in_frame <= gmii_rx_dv;
-      end
-      else if (gmii_rx_dv && gmii_rxd == ETH_SFD) begin
-        in_frame <= 1'b1;
-      end
-
-      gmii_rxd_d0   <= gmii_rxd;
-      gmii_rxd_d1   <= gmii_rxd_d0;
-      gmii_rxd_d2   <= gmii_rxd_d1;
-      gmii_rxd_d3   <= gmii_rxd_d2;
-      gmii_rxd_d4   <= gmii_rxd_d3;
-
-      gmii_rx_dv_d0 <= gmii_rx_dv;
-      gmii_rx_dv_d1 <= gmii_rx_dv_d0 & gmii_rx_dv;
-      gmii_rx_dv_d2 <= gmii_rx_dv_d1 & gmii_rx_dv;
-      gmii_rx_dv_d3 <= gmii_rx_dv_d2 & gmii_rx_dv;
-      gmii_rx_dv_d4 <= gmii_rx_dv_d3 & gmii_rx_dv;
-
-      gmii_rx_er_d0 <= gmii_rx_er;
-      gmii_rx_er_d1 <= gmii_rx_er_d0;
-      gmii_rx_er_d2 <= gmii_rx_er_d1;
-      gmii_rx_er_d3 <= gmii_rx_er_d2;
-      gmii_rx_er_d4 <= gmii_rx_er_d3;
-    end
-
-    if (reset_crc) begin
-      crc_state <= 32'hFFFFFFFF;
-    end
-    else if (update_crc) begin
-      crc_state <= crc_next;
-    end
-
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       state_reg         <= STATE_IDLE;
 
       m_axis_tvalid_reg <= 1'b0;
@@ -303,6 +227,93 @@ module axis_gmii_rx #(
       gmii_rx_er_d2     <= '0;
       gmii_rx_er_d3     <= '0;
       gmii_rx_er_d4     <= '0;
+    end
+    else begin
+      state_reg         <= state_next;
+
+      m_axis_tvalid_reg <= m_axis_tvalid_next;
+      m_axis_tlast_reg  <= m_axis_tlast_next;
+      m_axis_tuser_reg  <= m_axis_tuser_next;
+
+      if (mii_select) begin
+        mii_odd <= ~mii_odd;
+
+        if (in_frame) begin
+          in_frame <= gmii_rx_dv;
+        end
+        else if (gmii_rx_dv && {gmii_rxd[3:0], gmii_rxd_d0[7:4]} == ETH_SFD) begin
+          in_frame <= 1'b1;
+          mii_odd  <= 1'b1;
+        end
+
+        if (mii_odd) begin
+          gmii_rx_dv_d0 <= gmii_rx_dv & gmii_rx_dv_d0;
+          gmii_rx_dv_d1 <= gmii_rx_dv_d0 & gmii_rx_dv;
+          gmii_rx_dv_d2 <= gmii_rx_dv_d1 & gmii_rx_dv;
+          gmii_rx_dv_d3 <= gmii_rx_dv_d2 & gmii_rx_dv;
+          gmii_rx_dv_d4 <= gmii_rx_dv_d3 & gmii_rx_dv;
+
+          gmii_rx_er_d0 <= gmii_rx_er | gmii_rx_er_d0;
+          gmii_rx_er_d1 <= gmii_rx_er_d0;
+          gmii_rx_er_d2 <= gmii_rx_er_d1;
+          gmii_rx_er_d3 <= gmii_rx_er_d2;
+          gmii_rx_er_d4 <= gmii_rx_er_d3;
+        end
+        else begin
+          gmii_rx_dv_d0 <= gmii_rx_dv;
+          gmii_rx_er_d0 <= gmii_rx_er;
+        end
+      end
+      else begin
+        if (in_frame) begin
+          in_frame <= gmii_rx_dv;
+        end
+        else if (gmii_rx_dv && gmii_rxd == ETH_SFD) begin
+          in_frame <= 1'b1;
+        end
+
+        gmii_rx_dv_d0 <= gmii_rx_dv;
+        gmii_rx_dv_d1 <= gmii_rx_dv_d0 & gmii_rx_dv;
+        gmii_rx_dv_d2 <= gmii_rx_dv_d1 & gmii_rx_dv;
+        gmii_rx_dv_d3 <= gmii_rx_dv_d2 & gmii_rx_dv;
+        gmii_rx_dv_d4 <= gmii_rx_dv_d3 & gmii_rx_dv;
+
+        gmii_rx_er_d0 <= gmii_rx_er;
+        gmii_rx_er_d1 <= gmii_rx_er_d0;
+        gmii_rx_er_d2 <= gmii_rx_er_d1;
+        gmii_rx_er_d3 <= gmii_rx_er_d2;
+        gmii_rx_er_d4 <= gmii_rx_er_d3;
+      end
+
+      if (reset_crc) begin
+        crc_state <= 32'hFFFFFFFF;
+      end
+      else if (update_crc) begin
+        crc_state <= crc_next;
+      end
+    end
+  end
+
+  // the data bytes: no reset
+  always_ff @(posedge clk) begin
+    m_axis_tdata_reg <= m_axis_tdata_next;
+
+    if (mii_select) begin
+      gmii_rxd_d0 <= {gmii_rxd[3:0], gmii_rxd_d0[7:4]};
+
+      if (mii_odd) begin
+        gmii_rxd_d1 <= gmii_rxd_d0;
+        gmii_rxd_d2 <= gmii_rxd_d1;
+        gmii_rxd_d3 <= gmii_rxd_d2;
+        gmii_rxd_d4 <= gmii_rxd_d3;
+      end
+    end
+    else begin
+      gmii_rxd_d0 <= gmii_rxd;
+      gmii_rxd_d1 <= gmii_rxd_d0;
+      gmii_rxd_d2 <= gmii_rxd_d1;
+      gmii_rxd_d3 <= gmii_rxd_d2;
+      gmii_rxd_d4 <= gmii_rxd_d3;
     end
   end
 

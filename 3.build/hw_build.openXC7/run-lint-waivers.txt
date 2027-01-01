@@ -150,10 +150,10 @@ reset '[^']*\.poly1305_mac_pipelined_body_pipeline_[^']*\.uint133_mod_prime_[^']
 #   the library FIFO's read data register (its pointers and valid bits have resets)
 reset '[^']*\.fifo_fwft_inst\.data_out_pipe_reg'
 
-# external_lib: a reset synchronizer's output resets the async FIFO reset
-# synchronizers (async) and the logic of its clock domain (sync), by design;
-# axis_if's rst (the AXIS library's) is that reset inverted from rst_n
-verilator ^%Warning-SYNCASYNCNET: 1\.hw/(external_lib/(axis/sync_reset|ethernet/gmii_phy_if)|ip\.infra/axis_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg|rst)'$
+# external_lib: a reset synchronizer shifts its flops as data, and its output
+# is an asynchronous reset (the Ethernet gtx_rst also a synchronous one), by
+# design
+verilator ^%Warning-SYNCASYNCNET: 1\.hw/external_lib/(axis/sync_reset|ethernet/gmii_phy_if)\.sv:[0-9]+:[0-9]+: Signal flopped as both synchronous and async: '[^']*\.(sync_reg|tx_rst_reg|rx_rst_reg)'$
 # CPU=picorv32: read data (PicoRV32's mem_rdata_q, the data bus, the
 # routing, neighbor and cryptokey table RAMs) reaches the instruction decode,
 # a select. The tables: dpe_switch.DUMMY's u_(cryptokey|routing|neighbor)_table

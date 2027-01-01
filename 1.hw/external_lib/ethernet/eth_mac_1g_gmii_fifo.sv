@@ -71,9 +71,9 @@ module eth_mac_1g_gmii_fifo #(
   localparam int AXIS_KEEP_WIDTH = $bits(tx_axis.tkeep);
 
   logic  logic_clk;
-  assign logic_clk = tx_axis.clk;
-  logic  logic_rst;
-  assign logic_rst = tx_axis.rst;
+  assign logic_clk   = tx_axis.clk;
+  logic  logic_rst_n;  // Chili.CHIPS: asynchronous, active low
+  assign logic_rst_n = tx_axis.rst_n;
 
   // the FIFOs' logic side (tx_logic_axis, rx_logic_axis): tuser a bad-frame flag (1 bit), no tid
   axis_if #(
@@ -148,8 +148,8 @@ module eth_mac_1g_gmii_fifo #(
   assign speed = speed_reg;
 
   // the link speed, synchronized: a select, reset to gigabit (as the MAC)
-  always_ff @(posedge logic_clk) begin
-    if (logic_rst) begin
+  always_ff @(negedge logic_rst_n or posedge logic_clk) begin
+    if (logic_rst_n == 1'b0) begin
       speed_sync_reg_1 <= 2'b10;
       speed_sync_reg_2 <= 2'b10;
       speed_sync_reg_3 <= 2'b10;
@@ -204,8 +204,8 @@ module eth_mac_1g_gmii_fifo #(
 
   logic [2:0] tx_prescale;
 
-  always_ff @(posedge tx_clk) begin
-    if (tx_rst) begin
+  always_ff @(negedge tx_rst_n or posedge tx_clk) begin
+    if (tx_rst_n == 1'b0) begin
       tx_prescale <= '0;
     end
     else begin
@@ -217,8 +217,8 @@ module eth_mac_1g_gmii_fifo #(
   logic [           2:0] tx_prescale_sync;
   logic [TX_QUIET_W-1:0] tx_quiet;  // logic clocks since its last edge, held at all ones
 
-  always_ff @(posedge logic_clk) begin
-    if (logic_rst) begin
+  always_ff @(negedge logic_rst_n or posedge logic_clk) begin
+    if (logic_rst_n == 1'b0) begin
       tx_prescale_sync <= '0;
       tx_quiet         <= '1;
     end

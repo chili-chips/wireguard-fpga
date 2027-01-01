@@ -21,7 +21,7 @@ module axis_gmii_tx #(
     parameter int MIN_FRAME_LENGTH = 64
 ) (
     /*
-     * AXI input (Chili.CHIPS: axis_if, its clk and rst the transmitter's;
+     * AXI input (Chili.CHIPS: axis_if, its clk and rst_n the transmitter's;
      * tuser is 1 bit, a bad frame; a byte a beat, tkeep and tid unused)
      */
     axis_if.s_axis                s_axis,
@@ -51,11 +51,12 @@ module axis_gmii_tx #(
 );
 
   // Chili.CHIPS: the body below keeps its original port names, bound here
-  // to the interface port
+  // to the interface port. The reset is asynchronous, active low (rst_n);
+  // data has none
   logic  clk;
-  assign clk = s_axis.clk;
-  logic  rst;
-  assign rst = s_axis.rst;
+  assign clk   = s_axis.clk;
+  logic  rst_n;
+  assign rst_n = s_axis.rst_n;
 
   logic [DATA_WIDTH-1:0] s_axis_tdata;
   assign                 s_axis_tdata  = s_axis.tdata;
@@ -124,17 +125,16 @@ module axis_gmii_tx #(
   // reset ends the frame on the pins at once, also the byte it would put out
   // on that clock (gmii_tx_en low), so a frame is whole on the pins when
   // tx_frame_done counts it. axis_async_fifo counts the others as lost (a TX
-  // reset: gmii_phy_if's clock switch). Both are gated by rst itself, which
-  // asserts asynchronously: the count must hold from the reset on, before
-  // the FIFO's flush reads it, also with a slow or stopped clock, and the
-  // MAC's own flops may take that reset an edge apart, so a later gate (a
-  // synchronized copy of rst) would let a cut frame count as whole. The cost:
-  // rst reaches the pin flop and the count by untimed paths (its assertion
-  // is false-pathed), a few ns apart, so a reset that rises within that
-  // difference of the very edge that ends a frame may count one frame wrong
-  // at most (a TX reset comes only at a link up or speed change)
-  assign gmii_tx_en    = gmii_tx_en_reg & ~rst;
-  assign tx_frame_done = gmii_tx_en_reg & ~gmii_tx_en_next & ~rst;
+  // reset: gmii_phy_if's clock switch). The count must hold from the reset
+  // on, before the FIFO's flush reads it, also with a slow or stopped clock.
+  // Neither needs a gate of its own: gmii_tx_en_reg resets asynchronously
+  // (rst_n), which clears both at once. The cost: the reset reaches the pin
+  // flop and the count by untimed paths (its assertion is false-pathed), a
+  // few ns apart, so a reset that rises within that difference of the very
+  // edge that ends a frame may count one frame wrong at most (a TX reset
+  // comes only at a link up or speed change)
+  assign gmii_tx_en    = gmii_tx_en_reg;
+  assign tx_frame_done = gmii_tx_en_reg & ~gmii_tx_en_next;
 
   lfsr #(
       .LFSR_WIDTH        (32),
@@ -354,33 +354,8 @@ module axis_gmii_tx #(
     end
   end
 
-  always_ff @(posedge clk) begin
-    state_reg           <= state_next;
-
-    frame_reg           <= frame_next;
-    frame_error_reg     <= frame_error_next;
-    frame_ptr_reg       <= frame_ptr_next;
-    frame_min_count_reg <= frame_min_count_next;
-
-    mii_odd_reg         <= mii_odd_next;
-    mii_msn_reg         <= mii_msn_next;
-
-    s_tdata_reg         <= s_tdata_next;
-
-    s_axis_tready_reg   <= s_axis_tready_next;
-
-    gmii_txd_reg        <= gmii_txd_next;
-    gmii_tx_en_reg      <= gmii_tx_en_next;
-    gmii_tx_er_reg      <= gmii_tx_er_next;
-
-    if (reset_crc) begin
-      crc_state <= 32'hFFFFFFFF;
-    end
-    else if (update_crc) begin
-      crc_state <= crc_next;
-    end
-
-    if (rst) begin
+  always_ff @(negedge rst_n or posedge clk) begin
+    if (rst_n == 1'b0) begin
       state_reg           <= STATE_IDLE;
 
       frame_reg           <= 1'b0;
@@ -397,6 +372,36 @@ module axis_gmii_tx #(
       s_tdata_reg         <= '0;
       crc_state           <= 32'hFFFFFFFF;
     end
+    else begin
+      state_reg           <= state_next;
+
+      frame_reg           <= frame_next;
+      frame_ptr_reg       <= frame_ptr_next;
+      frame_min_count_reg <= frame_min_count_next;
+
+      mii_odd_reg         <= mii_odd_next;
+      mii_msn_reg         <= mii_msn_next;
+
+      s_tdata_reg         <= s_tdata_next;
+
+      s_axis_tready_reg   <= s_axis_tready_next;
+
+      gmii_tx_en_reg      <= gmii_tx_en_next;
+      gmii_tx_er_reg      <= gmii_tx_er_next;
+
+      if (reset_crc) begin
+        crc_state <= 32'hFFFFFFFF;
+      end
+      else if (update_crc) begin
+        crc_state <= crc_next;
+      end
+    end
+  end
+
+  // no reset: the error flag (cleared in idle) and the data byte
+  always_ff @(posedge clk) begin
+    frame_error_reg <= frame_error_next;
+    gmii_txd_reg    <= gmii_txd_next;
   end
 
 endmodule
