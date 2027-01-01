@@ -15,6 +15,9 @@ lint_off -rule PROCASSINIT -file "*/ip.lkup/lkup_peer_table.sv" -match "*'mem'*"
 // the CSR structs are packed: a block takes a whole one and reads only its
 // own fields (dpe's from_csr), as run-lint-waivers.txt
 lint_off -rule UNUSEDSIGNAL -file "*/ip.dpe/dpe.sv" -match "*Bits of signal are not used: 'from_csr'*"
+// eduBOS5: PLUS_RVC's immediate functions take the whole 16-bit format and
+// read only its immediate, as lintcrux.vlt
+lint_off -rule UNUSEDSIGNAL -file "*/cpu.EDUBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: *"
 // external_lib is linted in full; the same waivers as run-lint-waivers.txt:
 // a reset synchronizer's output resets async and sync logic by design;
 // the MAC FIFO's receive tuser (bad frame) is not used; an axis_async_fifo
