@@ -72,6 +72,7 @@ module lkup_peer_table
 );
 
   typedef logic [CK_ENTRY_W-1:0] entry_t;
+
   typedef logic [31:0] word_t;
 
   // the CPU's request: {entry, word, 2'b00}

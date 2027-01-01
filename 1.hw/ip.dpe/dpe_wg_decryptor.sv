@@ -165,7 +165,8 @@ module dpe_wg_decryptor
     // (about 210 bits of LUTRAM) each; 3 reach it at 1420 B, 8 at 20 B. At
     // most 8: the core holds their plaintext until their tags are checked
     // (see VERIFY_BEATS)
-    parameter int OVERLAP      = DPE_OVERLAP,
+    parameter int OVERLAP = DPE_OVERLAP,
+
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
@@ -181,16 +182,18 @@ module dpe_wg_decryptor
     //    IPv4 allows. The system bench checks it (sys_check.py flow_order).
     // 0: every frame leaves in the order it came, and mixed traffic goes one
     //    packet at a time through each block.
-    parameter bit PASS_AHEAD   = DPE_PASS_AHEAD,
+    parameter bit PASS_AHEAD = DPE_PASS_AHEAD,
+
     // the core's verify FIFO, in beats (DPE_VERIFY_BEATS in dpe_pkg: the
     // netlist's verify_fifo_depth)
     parameter int VERIFY_BEATS = DPE_VERIFY_BEATS,
+
     // streaming decrypt (top_pkg STREAM_DECRYPT has the pros and cons). 1:
     // the plaintext leaves before its tag is checked, a bad tag marks the
     // frame (tuser.bad on its last beat); needs the core built with
     // build.py --decrypt-stream. 0 (default): the core holds the plaintext
     // until its tag is checked, a bad packet never leaves
-    parameter bit STREAM       = 1'b0
+    parameter bit STREAM = 1'b0
 ) (
     axis_if.s_axis       inp,
     axis_if.m_axis       outp,
@@ -278,6 +281,7 @@ module dpe_wg_decryptor
   // the queue: an entry per packet in the core
   localparam int QA_W = (OVERLAP > 1) ? $clog2(OVERLAP) : 1;
   typedef logic [QA_W-1:0] q_addr_t;
+
   typedef logic [$clog2(OVERLAP+1)-1:0] q_cnt_t;  // 0 to OVERLAP
 
   // what emit needs of a packet

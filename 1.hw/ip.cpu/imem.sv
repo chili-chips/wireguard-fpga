@@ -45,7 +45,8 @@
 //==========================================================================
 
 module imem #(
-    parameter int    NUM_WORDS = 8192,  // in 32-bit: 8KWords = 32KBytes
+    parameter int NUM_WORDS = 8192,  // in 32-bit: 8KWords = 32KBytes
+
     // the program at time 0: "" includes imem.INIT.vh (synthesis, lint);
     // a file name reads that $readmemh image instead (the co-simulation:
     // the program is then no part of the compiled model)

@@ -19,43 +19,55 @@ module axis_fifo #(
     // FIFO depth in words
     // KEEP_WIDTH words per cycle if KEEP_ENABLE set
     // Rounded up to nearest power of 2 cycles
-    parameter int          DEPTH                = 4096,
+    parameter int DEPTH = 4096,
+
     // Propagate tkeep signal
     // If disabled, tkeep assumed to be 1'b1
-    parameter bit          KEEP_ENABLE          = 1,
+    parameter bit KEEP_ENABLE = 1,
+
     // Chili.CHIPS: store tkeep as a byte count, $clog2(KEEP_WIDTH) bits
     // instead of KEEP_WIDTH (4, not 16; see KEEP_CNT_W). tkeep must be
     // contiguous from byte 0 and not empty (only a last beat partial), as on
     // our Ethernet and DPE streams; SIM_ONLY asserts it
-    parameter bit          KEEP_AS_COUNT        = 0,
+    parameter bit KEEP_AS_COUNT = 0,
+
     // Propagate tlast signal
-    parameter bit          LAST_ENABLE          = 1,
+    parameter bit LAST_ENABLE = 1,
+
     // Propagate tid signal
     // (Chili.CHIPS: on by default, the DPE carries the peer index in tid)
-    parameter bit          ID_ENABLE            = 1,
+    parameter bit ID_ENABLE = 1,
+
     // Propagate tuser signal
-    parameter bit          USER_ENABLE          = 1,
+    parameter bit USER_ENABLE = 1,
+
     // number of RAM pipeline registers
-    parameter int          RAM_PIPELINE         = 1,
+    parameter int RAM_PIPELINE = 1,
+
     // Frame FIFO mode - operate on frames instead of cycles
     // When set, m_axis_tvalid will not be deasserted within a frame
     // Requires LAST_ENABLE set
-    parameter bit          FRAME_FIFO           = 0,
+    parameter bit FRAME_FIFO = 0,
+
     // tuser value for bad frame marker
     // (Chili.CHIPS: 32 bits, cut to the width of tuser)
     parameter logic [31:0] USER_BAD_FRAME_VALUE = 32'd1,
+
     // tuser mask for bad frame marker
-    parameter logic [31:0] USER_BAD_FRAME_MASK  = 32'd1,
+    parameter logic [31:0] USER_BAD_FRAME_MASK = 32'd1,
+
     // Drop frames larger than FIFO
     // Requires FRAME_FIFO set
-    parameter bit          DROP_OVERSIZE_FRAME  = FRAME_FIFO,
+    parameter bit DROP_OVERSIZE_FRAME = FRAME_FIFO,
+
     // Drop frames marked bad
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit          DROP_BAD_FRAME       = 0,
+    parameter bit DROP_BAD_FRAME = 0,
+
     // Drop incoming frames when full
     // When set, s_axis_tready is always asserted
     // Requires FRAME_FIFO and DROP_OVERSIZE_FRAME set
-    parameter bit          DROP_WHEN_FULL       = 0
+    parameter bit DROP_WHEN_FULL = 0
 ) (
     axis_if.s_axis s_axis,
     axis_if.m_axis m_axis

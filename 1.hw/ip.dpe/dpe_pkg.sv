@@ -85,8 +85,11 @@ package dpe_pkg;
   localparam int DPE_PORT_FIFO_BYTES = 8192;
 
   typedef logic [7:0] byte_t;
+
   typedef logic [DPE_DATA_W-1:0] dpe_data_t;  // a beat
+
   typedef logic [DPE_KEEP_W-1:0] dpe_keep_t;
+
   typedef logic [DPE_ID_W-1:0] dpe_peer_idx_t;  // a WireGuard peer (tid)
 
   // A DPE port, or a group of them: where a packet comes from or goes

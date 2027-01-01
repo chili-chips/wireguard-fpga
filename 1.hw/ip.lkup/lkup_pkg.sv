@@ -58,6 +58,7 @@ package lkup_pkg;
   localparam route_act_t ROUTE_DEFAULT = '{peer_idx: '0, encrypt: 1'b0, dst: DPE_ADDR_CPU};
 
   typedef csr__routing_table__external__out_t rt_cfg_t;
+
   typedef csr__routing_table__external__in_t rt_sta_t;
 
   // the neighbor table (csr.rdl neighbor_table, lkup_egress): the MAC of a
@@ -66,6 +67,7 @@ package lkup_pkg;
   // neighbors whose addresses share bits 4:0 are both in it. Entry e of the
   // CSR block is set e[5:1], way e[0]
   typedef csr__neighbor_table__external__out_t nb_cfg_t;
+
   typedef csr__neighbor_table__external__in_t nb_sta_t;
   // the routing table (csr.rdl routing_table.entry[0..63]): first match wins
   // (lkup_route_mem); the firmware keeps it in longest-prefix order (#118)
@@ -82,6 +84,7 @@ package lkup_pkg;
   // of a packet the egress lookup sends to a neighbor
   localparam int ETH_PORTS  = DPE_PORTS - 1;
   typedef mac_addr_t [ETH_PORTS-1:0] port_mac_t;  // [k]: port k + 1
+
   // and their IPv4 addresses (csr.eth_ip; 0: none): IPv4 to any of them goes
   // to the CPU
   typedef ipv4_addr_t [ETH_PORTS-1:0] port_ip_t;  // [k]: port k + 1
@@ -125,6 +128,7 @@ package lkup_pkg;
   localparam int ECHO_RATE_BURST = 16;
 
   typedef csr__cryptokey_table__external__out_t ck_cfg_t;
+
   typedef csr__cryptokey_table__external__in_t ck_sta_t;
 
   // the cryptokey table: 64 entries of 32 words (csr.rdl, stride 0x80), so

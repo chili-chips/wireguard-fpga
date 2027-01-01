@@ -61,15 +61,17 @@ module uart
 #(
     // the bus-master timeout: 2**TIMEOUT_LOG2 ticks of tick_1us without a
     // byte ends the session (about 2.1 s in hardware); a bench sets it lower
-    parameter int TIMEOUT_LOG2 = 21,            // at most 21: the timeout counter is 22 bits
+    parameter int TIMEOUT_LOG2 = 21,  // at most 21: the timeout counter is 22 bits
+
     // the time base, in clocks (-1): the 1us tick in hardware; a bench sets
     // it lower, and the UART runs (NUM_1US_CLKS+1)/(TICK_CLKS+1) times faster;
     // 0: a tick every clock, a bit in 8.68 clocks
-    parameter int TICK_CLKS    = NUM_1US_CLKS,
+    parameter int TICK_CLKS = NUM_1US_CLKS,
+
     // the RX FIFO: 2**RX_AWIDTH bytes, an SRL per bit (sync_fifo_srl: 4 to
     // 8); 64 hold 5.6 ms of input at 115200 baud, while the firmware is
     // busy (#102; the firmware reads it: csr.hw_cfg.uart_rx_awidth, top)
-    parameter int RX_AWIDTH    = 6
+    parameter int RX_AWIDTH = 6
 ) (
     input  logic           arst_n,
     input  logic           clk,

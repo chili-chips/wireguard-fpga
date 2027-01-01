@@ -63,11 +63,17 @@ package net_pkg;
   //------------------------------------------------------------------
   // Field types
   typedef logic [47:0] mac_addr_t;
+
   typedef logic [31:0] ipv4_addr_t;
+
   typedef logic [15:0] udp_port_t;
+
   typedef logic [15:0] len16_t;  // an IPv4 or UDP length
+
   typedef logic [31:0] wg_receiver_t;  // WireGuard receiver (and sender) index
+
   typedef logic [63:0] wg_counter_t;  // WireGuard nonce counter
+
   typedef logic [255:0] wg_key_t;  // ChaCha20-Poly1305 key
 
   //------------------------------------------------------------------

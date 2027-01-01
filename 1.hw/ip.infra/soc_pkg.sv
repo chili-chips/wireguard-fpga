@@ -90,8 +90,10 @@ package soc_pkg;
   localparam int SOC_ADDRL = $clog2(SOC_BYTES);  // 2 for 32-bit data bus
 
   typedef logic [SOC_ADDRW-1:SOC_ADDRL] soc_addr_t;  // address is in the full data words
+
   // per-byte Write Enables. They serve as decoded addr LSBs
   typedef logic [SOC_BYTES-1:0] soc_we_t;
+
   typedef logic [SOC_DATAW-1:0] soc_data_t;  // Write Data
 
   // a write into the CPU's program memory (IMEM): the UART loader's, while

@@ -68,12 +68,13 @@ module soc_cpu
     parameter logic  [31:0] ADDR_RESET     = 32'h0000_0000,
     parameter int           NUM_WORDS_IMEM = IMEM_WORDS,
     parameter string        IMEM_INIT_FILE = "",             // imem.sv INIT_FILE
+
     // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
     // RV32M, the Zicntr counters; eduBOS5's 3-state core (PLUS_3STG):
     // PicoRV32 has its own pipeline, 1 is an error
-    parameter bit           PLUS_HW_MUL    = 1'b1,
-    parameter bit           PLUS_COUNTERS  = 1'b0,
-    parameter bit           PLUS_3STG      = 1'b0
+    parameter bit PLUS_HW_MUL   = 1'b1,
+    parameter bit PLUS_COUNTERS = 1'b0,
+    parameter bit PLUS_3STG     = 1'b0
 ) (
     soc_if.MST       bus,
 

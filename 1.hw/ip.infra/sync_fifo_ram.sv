@@ -87,6 +87,7 @@ module sync_fifo_ram #(
   logic we_protected, re_protected;
 
   typedef logic [AWIDTH-1:0] addr_t;
+
   typedef logic [AWIDTH : 0] dcount_t;
 
   addr_t wr_addr, rd_addr;

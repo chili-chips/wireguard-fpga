@@ -29,16 +29,18 @@
  */
 module axis_async_fifo #(
     // FIFO depth in bytes, KEEP_WIDTH a word: a power of 2 words, 4 or more
-    parameter int DEPTH          = 4096,
+    parameter int DEPTH = 4096,
+
     // Drop incoming frames when full
     // When clear, s_axis_tready goes low when full and in a reset; when set,
     // it stays high: a frame that finds the FIFO full or its write side in a
     // reset (the read side's, too: a stopped read clock holds it) is dropped
     parameter bit DROP_WHEN_FULL = 0,
+
     // Chili.CHIPS: count the frames a reset of the read side wipes
     // (s_status_flush, from m_frame_done). Clear: s_status_flush stays low,
     // m_frame_done is not read, and the count's flops are not built
-    parameter bit COUNT_FLUSH    = 0
+    parameter bit COUNT_FLUSH = 0
 ) (
     // Chili.CHIPS: the widths (data, keep, user) and each side's clock and
     // reset are the interfaces' (axis_if). tdata is 8 bits a tkeep bit, at

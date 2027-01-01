@@ -18,19 +18,25 @@
  */
 module lfsr #(
     // width of LFSR
-    parameter int                     LFSR_WIDTH        = 31,
+    parameter int LFSR_WIDTH = 31,
+
     // LFSR polynomial
-    parameter logic  [LFSR_WIDTH-1:0] LFSR_POLY         = 31'h10000001,
+    parameter logic [LFSR_WIDTH-1:0] LFSR_POLY = 31'h10000001,
+
     // LFSR configuration: "GALOIS", "FIBONACCI"
-    parameter string                  LFSR_CONFIG       = "FIBONACCI",
+    parameter string LFSR_CONFIG = "FIBONACCI",
+
     // LFSR feed forward enable
-    parameter bit                     LFSR_FEED_FORWARD = 0,
+    parameter bit LFSR_FEED_FORWARD = 0,
+
     // bit-reverse input and output
-    parameter bit                     REVERSE           = 0,
+    parameter bit REVERSE = 0,
+
     // width of data input
-    parameter int                     DATA_WIDTH        = 8,
+    parameter int DATA_WIDTH = 8,
+
     // implementation style: "AUTO", "LOOP", "REDUCTION"
-    parameter string                  STYLE             = "AUTO"
+    parameter string STYLE = "AUTO"
 ) (
     input  logic [DATA_WIDTH-1:0] data_in,
     input  logic [LFSR_WIDTH-1:0] state_in,

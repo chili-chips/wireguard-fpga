@@ -16,18 +16,23 @@
 module axis_pipeline_register #(
     // Propagate tkeep signal
     parameter bit KEEP_ENABLE = 1,
+
     // Propagate tlast signal
     parameter bit LAST_ENABLE = 1,
+
     // Propagate tid signal
     // (Chili.CHIPS: on by default, the DPE carries the peer index in tid)
-    parameter bit ID_ENABLE   = 1,
+    parameter bit ID_ENABLE = 1,
+
     // Propagate tuser signal
     parameter bit USER_ENABLE = 1,
+
     // Register type
     // 0 to bypass, 1 for simple buffer, 2 for skid buffer
-    parameter int REG_TYPE    = 2,
+    parameter int REG_TYPE = 2,
+
     // Number of registers in pipeline
-    parameter int LENGTH      = 2
+    parameter int LENGTH = 2
 ) (
     axis_if.s_axis s_axis,
     axis_if.m_axis m_axis

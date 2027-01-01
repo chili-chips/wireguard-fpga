@@ -83,6 +83,7 @@ module sync_fifo_srl #(
   localparam int DEPTH = 2 ** AWIDTH;
 
   typedef logic [AWIDTH-1:0] addr_t;
+
   typedef logic [AWIDTH : 0] dcount_t;
 
   logic we_protected, re_protected;

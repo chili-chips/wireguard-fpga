@@ -136,7 +136,8 @@ module dpe_wg_encryptor
     // waits for the tag): the least area, about 2x slower for full-size
     // packets. More: up to the core's own rate, one queue entry (about 320
     // bits of LUTRAM) each
-    parameter int OVERLAP    = DPE_OVERLAP,
+    parameter int OVERLAP = DPE_OVERLAP,
+
     // A frame that passes (bypass) may leave before packets that came
     // before it and are still in the core (1), or waits for them (0).
     // 1 (default, DPE_PASS_AHEAD in dpe_pkg): mixed traffic (encrypt and
@@ -154,10 +155,11 @@ module dpe_wg_encryptor
     // 0: every frame leaves in the order it came, and mixed traffic goes one
     //    packet at a time through each block.
     parameter bit PASS_AHEAD = DPE_PASS_AHEAD,
+
     // streaming decrypt (top_pkg STREAM_DECRYPT): 1, a frame marked bad at
     // its tlast (tuser.bad) leaves encrypted with the mark (see the header).
     // 0 (default): no frame in is marked, nothing to carry
-    parameter bit STREAM     = 1'b0
+    parameter bit STREAM = 1'b0
 ) (
     axis_if.s_axis       inp,
     axis_if.m_axis       outp,
@@ -218,6 +220,7 @@ module dpe_wg_encryptor
   // in the frame buffer: OVERLAP entries (twice as many measured the same)
   localparam int QA_W           = (OVERLAP > 1) ? $clog2(OVERLAP) : 1;
   typedef logic [QA_W-1:0] q_addr_t;
+
   typedef logic [$clog2(OVERLAP+1)-1:0] q_cnt_t;  // 0 to OVERLAP
 
   // what emit needs of a packet: its frame's headers and its length
@@ -753,6 +756,7 @@ module dpe_wg_encryptor
     localparam int VQ   = OVERLAP + 1;
     localparam int VA_W = $clog2(VQ);
     typedef logic [VA_W-1:0] v_addr_t;
+
     typedef logic [$clog2(VQ+1)-1:0] v_cnt_t;  // 0 to VQ
 
     function automatic v_addr_t v_next(v_addr_t a);

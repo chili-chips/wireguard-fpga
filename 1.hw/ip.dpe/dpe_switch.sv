@@ -87,7 +87,8 @@ module dpe_switch
     // packets still in the core (frames of one flow keep their order); 0, it
     // waits. Default: DPE_PASS_AHEAD in dpe_pkg (dpe_wg_encryptor has the pros
     // and cons)
-    parameter bit PASS_AHEAD     = DPE_PASS_AHEAD,
+    parameter bit PASS_AHEAD = DPE_PASS_AHEAD,
+
     // streaming decrypt (top_pkg STREAM_DECRYPT, its pros and cons): the
     // decryptor sends plaintext before the tag check, a bad tag marks the
     // frame (tuser.bad), the encryptor carries the mark. Needs the core
