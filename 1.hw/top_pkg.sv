@@ -17,9 +17,9 @@ package top_pkg;
   // 1. Hardware version: csr.hw_version (MAJOR, MIDDLE, MINOR). The firmware
   //    prints it at boot and with the `version` command
   //--------------------------------------------------------------------------
-  localparam int REV_MAJOR               = 2;
-  localparam int REV_MIDDLE              = 0;
-  localparam int REV_MINOR               = 0;
+  localparam int REV_MAJOR             = 2;
+  localparam int REV_MIDDLE            = 0;
+  localparam int REV_MINOR             = 0;
 
   //--------------------------------------------------------------------------
   // 2. Feature switches: the safe setting is the default
@@ -64,7 +64,7 @@ package top_pkg;
   //      a bench's -GSTREAM_DECRYPT only in simulation). A mismatch fails
   //      safe: a holding core with STREAM marks every packet bad, a
   //      streaming core without it drops every packet.
-  localparam bit TOP_STREAM_DECRYPT      = 1'b0;
+  localparam bit TOP_STREAM_DECRYPT    = 1'b0;
 
   // fCAPZ (fpgacapZero) on-chip debug: no switch. Nothing selects it
   // today: the ELA is not in the repository, nor in top.sv
@@ -76,37 +76,34 @@ package top_pkg;
   // RV32M (mul, div, rem), each in a fixed count of clocks; one DSP48E1. The
   // firmware is built for it (-march=rv32im, 3.build/MakefileSW): 0 needs
   // the firmware built for rv32i (and X25519, BLAKE2s get much slower)
-  localparam bit TOP_CPU_USE_HW_MUL      = 1'b1;
-  // A store holds its request until ready: the UART's bus master can hold
-  // the bus (#61). 0 is a one-cycle store, which loses a store then: keep 1
-  localparam bit TOP_CPU_STORE_WAITS_RDY = 1'b1;
+  localparam bit TOP_CPU_PLUS_HW_MUL   = 1'b1;
   // Zicntr (rdcycle, rdtime, rdinstret). The firmware reads csr.cycle
   // instead: 0 saves the counters' flops; 1 only for code that uses them
-  localparam bit TOP_CPU_EN_COUNTERS     = 1'b0;
-  // eduBOS5's pipeline (its EN_WAIT4REGS; PicoRV32 has its own: 1 is an error there).
-  // 0: 2 stages, fetch and execute: the register file is read in the
+  localparam bit TOP_CPU_PLUS_COUNTERS = 1'b0;
+  // eduBOS5's core (its PLUS_3STG; PicoRV32 has its own: 1 is an error there).
+  // 0: 2-state, fetch and execute: the register file is read in the
   //    execute clock. About 2 clocks an instruction (4.sim's ISS timing
   //    table, measured on this SoC); closes timing at 80 MHz.
-  // 1: 3 stages: the register file is read in a clock of its own (WAIT4REGS).
-  //    Pros: shorter paths through the core, for a faster clock (with the
-  //    eduBOS5 repository's multicycle constraints, edubos5.3STG-ONLY.mcp.tcl,
-  //    not in this build); eduBOS5's RF_SYNC_READ (a register file in block
-  //    RAM, for an FPGA without LUT RAM; not used here) needs it.
+  // 1: 3-state: the register file and the instruction are read in a clock
+  //    of their own (WAIT4REGS).
+  //    Pros: shorter paths through the core, for a faster clock, with no
+  //    multicycle constraints; eduBOS5's USE_BRAMRF (a register file in
+  //    block RAM, for an FPGA without LUT RAM; not used here) needs it.
   //    Cons: a clock more for most instructions: the firmware runs slower
   //    (RTL simulation, CPU=rtl, the firmware's boot: 2.24 -> 3.60 ms),
   //    with no gain at the 80 MHz the SoC runs at.
-  localparam bit TOP_CPU_WAIT4REGS       = 1'b0;
+  localparam bit TOP_CPU_PLUS_3STG     = 1'b0;
 
   //--------------------------------------------------------------------------
   // 5. Peripherals (top's UART_*, FLASH_*; the co-simulation sets them lower)
   //--------------------------------------------------------------------------
   // uart.sv's bus-master timeout: 2**21 ticks of 1 us, about 2 s. At most 21
-  localparam int TOP_UART_TIMEOUT_LOG2   = 21;
+  localparam int TOP_UART_TIMEOUT_LOG2 = 21;
   // uart.sv's RX FIFO: 2**6 = 64 bytes (sync_fifo_srl: 4 to 8, #102); the
   // firmware's console drains that many a call (csr.hw_cfg)
-  localparam int TOP_UART_RX_AWIDTH      = 6;
+  localparam int TOP_UART_RX_AWIDTH    = 6;
   // flash_spi's SCK: 4 clocks per half period, 10 MHz at 80 MHz
-  localparam int TOP_FLASH_HALF_CLKS     = 4;
+  localparam int TOP_FLASH_HALF_CLKS   = 4;
 
   //--------------------------------------------------------------------------
   // 4. Crypto core profile: what 3.build/pypeline_build built the netlist in
@@ -129,9 +126,9 @@ package top_pkg;
   //    The verify FIFO's depth is dpe_pkg's DPE_VERIFY_BEATS (the decryptor
   //    bounds DPE_OVERLAP by it), checked against the netlist too.
   //--------------------------------------------------------------------------
-  localparam int CORE_DATA_W             = 128;   // build.py --soc: the DPE beat (DPE_DATA_W)
-  localparam int CORE_MHZ                = 80;    // --soc: the system clock (soc_pkg PERIOD_PS)
-  localparam int CORE_TAG_QUEUE          = 8;     // received tags queued (tag_fifo_depth)
+  localparam int CORE_DATA_W           = 128;   // build.py --soc: the DPE beat (DPE_DATA_W)
+  localparam int CORE_MHZ              = 80;    // --soc: the system clock (soc_pkg PERIOD_PS)
+  localparam int CORE_TAG_QUEUE        = 8;     // received tags queued (tag_fifo_depth)
 endpackage : top_pkg
 
 // -----------------------------------------------------------------------------

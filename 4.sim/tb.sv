@@ -81,9 +81,9 @@ module tb #(
    parameter bit WG_E2E            = 1'b0,
    // bfm_uart's console pacing (CLI_PACE); -GUART_CLI_PACE=0: full speed
    parameter bit UART_CLI_PACE     = 1'b1,
-   // the RTL eduBOS5's pipeline (top CPU_WAIT4REGS, top_pkg TOP_CPU_WAIT4REGS):
-   // 0 2 stages, 1 3 stages; e.g. USRSIMOPTS="-GCPU_WAIT4REGS=1"
-   parameter bit CPU_WAIT4REGS     = top_pkg::TOP_CPU_WAIT4REGS,
+   // the RTL eduBOS5's core (top CPU_PLUS_3STG, top_pkg TOP_CPU_PLUS_3STG):
+   // 0 2-state, 1 3-state; e.g. USRSIMOPTS="-GCPU_PLUS_3STG=1"
+   parameter bit CPU_PLUS_3STG     = top_pkg::TOP_CPU_PLUS_3STG,
    // the RTL CPU's program (top, imem.sv), read at time 0 from this
    // $readmemh file (MakefileVProc.mk makes it from the main.bin it builds
    // from 2.sw, and passes its absolute path), not compiled in: a new firmware leaves
@@ -244,7 +244,7 @@ module tb #(
       .FLASH_HALF_CLKS   (FLASH_HALF_CLKS),
       .SIM_BENCH         (SIM_BENCH),
       .IMEM_INIT_FILE    (IMEM_INIT_FILE),
-      .CPU_WAIT4REGS     (CPU_WAIT4REGS)
+      .CPU_PLUS_3STG     (CPU_PLUS_3STG)
    ) dut (
       .clk_p   (clk_p),
       .clk_n   (clk_n),

@@ -37,6 +37,13 @@ verilator ^%Warning-UNUSEDSIGNAL: .*'NC_[A-Za-z0-9_]+'
 # IMEM takes the full CPU word address and decodes only its own depth, so it
 # is mirrored across the instruction space (soc_cpu.PICORV32.sv: _decode)
 verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/ip\.cpu/imem\.sv:[0-9]+:[0-9]+: Bits of signal are not used: '(raddr|waddr)'\[31:[0-9]+\]$
+# eduBOS5's RAM styles are read in an attribute, which Verilator does not
+# count as a use
+verilator ^%Warning-UNUSEDPARAM: 1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5_rf\.sv:[0-9:]+ .*'(RAM_STYLE|GW_STYLE)'$
+# eduBOS5 PLUS_RVC's immediate functions take their whole 16-bit format, as
+# the ISA draws it, and read only the immediate's fields; rvc_rs2 (c) takes
+# the whole instruction and reads only the rs2 fields
+verilator ^%Warning-UNUSEDSIGNAL: 1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5_pkg\.sv:[0-9:]+ Bits of function variable are not used: '(ci|cb|ciw|cl|cs|css|cj|c)'
 
 # axis_async_fifo reads m_frame_done only with COUNT_FLUSH (the TX FIFOs); the
 # RX FIFO ties it low and leaves it unread
@@ -92,7 +99,7 @@ slang ^1\.hw/[^ ]+\.sv:[0-9]+:[0-9]+: warning: .case[zx]?. marked .(unique|prior
 #   signs, the RV32M divider's data path; IMEM: the instruction word
 reset 'u_cpu\.u_cpu\.(rs1_reg|rs2_reg|ls_offset_reg|dmem_addr|g_md\.(div_res|dvs|r_sh)|u_alu\.(alu_minus_reg|aluin_[12]_31_reg))'
 reset 'u_cpu\.u_imem\.rdat'
-# eduBOS5 checked alone (USE_HW_MUL=1, EN_COUNTERS=1), as on openPCIE
+# eduBOS5 checked alone (PLUS_HW_MUL=1, PLUS_COUNTERS=1), as on openPCIE
 reset '(rs1_reg|rs2_reg|ls_offset_reg|dmem_addr|g_md\.(div_res|dvs|r_sh))'
 reset 'u_alu\.(alu_minus_reg|aluin_[12]_31_reg)'
 #   MAC: the GMII receive byte pipeline (preamble, SFD compares)
@@ -205,7 +212,7 @@ methodology ^TIMING-23 Warning: .* between u_trng/u_core/g_bank\[[0-9]+\]\.u_ban
 # paths cannot be timed. Every crossing is synchronized (report_cdc: 0)
 methodology ^TIMING-47 Warning: A False Path timing constraint is set between synchronous clocks (sys_pll_out and (eth_pll_out|e[1-4]_tx_gtx)|(eth_pll_out|e[1-4]_tx_gtx) and sys_pll_out) 
 
-# IMEM and DMEM read in one clock by design (eduBOS5 fetch ignores imem_rdy,
+# IMEM and DMEM read in one clock by design (2-state eduBOS5 ignores imem_rdy,
 # soc_ram answers the next cycle): no output register in the block RAM
 # (user, 2026-11-26). With ram_decomp "power" (imem.sv, soc_ram.sv: 96 and
 # 48 KiB in 24 and 12 RAMB36) Vivado names the blocks mem_reg_bram_<n>, and
@@ -249,7 +256,7 @@ checkrtl ^1\.hw/external_lib/ethernet/eth_mac_1g_gmii_fifo\.sv:[0-9]+: 'u_eth_[1
 # "!m_axis_tvalid_reg || m_axis_tready" and tvalid resets to 0; the decryptor's
 # ready reads the IPv4 length in that data (ip_len_first), the encryptor's too
 checkrtl ^1\.hw/external_lib/axis/axis_register\.sv:[0-9]+: 'u_dpe\.u_dpe_switch\.(u_dec_out_reg|u_encryptor\.u_dpe_if_pipeline_input\.pipeline\.g_pipe_reg\[0\]\.reg_inst)\.g_skid\.m_axis_tdata_reg \[[0-9:]+\]' xctrl/unreset_self:
-# eduBOS5's dmem_addr: loaded unless store_stall = STORE_WAITS_RDY & dmem_vld &
+# eduBOS5's dmem_addr: loaded unless store_stall = dmem_vld &
 # (dmem_we != NOWR) & ~dmem_rdy, and dmem_rdy decodes the address; dmem_vld and
 # dmem_we reset to 0, so store_stall is 0 from the reset on
 checkrtl ^1\.hw/ip\.cpu/cpu\.EDUBOS5/edubos5\.sv:[0-9]+: 'u_cpu\.u_cpu\.dmem_addr \[[0-9:]+\]' xctrl/unreset_self:

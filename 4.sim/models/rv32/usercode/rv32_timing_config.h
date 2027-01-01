@@ -28,12 +28,12 @@ public:
 
 private:
 
-    // Core Timing models. eduBOS5 2-stage: measured on the RTL in this SOC
+    // Core Timing models. eduBOS5 2-state: measured on the RTL in this SOC
     // (2.sw/tests/iss_timing, fetch included, no wait states; use with
     // ISS_BUS_CREDIT=1): linear 2, jump and taken branch 2, load 5, store 2,
     // as openPCIE measured. With them the ISS ends the default test within
     // 0.02% of the RTL core. The others are wireguard's original tables, not
-    // measured here (openPCIE: PicoRV32 {4,4,8,7}, eduBOS5 3-stage {3,4,6,3}).
+    // measured here (openPCIE: PicoRV32 {4,4,8,7}, eduBOS5 3-state {3,4,6,3}).
     const rv32_iss_timing_t riscV        = {1, 4, 3, 3, 4, 34, 4};
     const rv32_iss_timing_t picorv32      = {4, 4, 5, 5, 4,  4, 4};
     const rv32_iss_timing_t edubos5_2stg  = {2, 2, 5, 2, 2,  2, 2};

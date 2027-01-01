@@ -460,7 +460,7 @@ run_reset() {
   # eduBOS5 alone with the options no SoC build sets: the counters (RV32M is
   # on in the SoC too)
   local E=1.hw/ip.cpu/cpu.EDUBOS5
-  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+  "$YOSYS" $YOSYS_ARGS -q -l reset.cpu.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
       $E/edubos5_pkg.sv $E/edubos5_rf.sv $E/edubos5_alu.sv $E/edubos5.sv; hierarchy -check -top edubos5; \
       proc; write_json init.cpu.json; flatten; opt_expr; opt_clean; opt_dff; opt_clean; write_json reset.cpu.json" \
       >/dev/null 2>&1
@@ -499,7 +499,7 @@ run_init() {
   for t in $TOPS cpu; do
     if [[ " $PHASES " != *" reset "* ]] || [ ! -s init.$t.json ]; then
       if [ $t = cpu ]; then
-        "$YOSYS" $YOSYS_ARGS -q -l init.$t.log -p "read_slang --top edubos5 -G USE_HW_MUL=1 -G EN_COUNTERS=1 \
+        "$YOSYS" $YOSYS_ARGS -q -l init.$t.log -p "read_slang --top edubos5 -G PLUS_HW_MUL=1 -G PLUS_COUNTERS=1 \
             $E/edubos5_pkg.sv $E/edubos5_rf.sv $E/edubos5_alu.sv $E/edubos5.sv; hierarchy -check -top edubos5; \
             proc; write_json init.$t.json" >/dev/null 2>&1
       else

@@ -167,7 +167,7 @@ The details of software architecture can be found in the [README.md](./2.sw/READ
 
 **The problem** (fixed: X25519 timing, hardware multiply). RV32I has no multiply instruction, so the firmware multiplied in libgcc's `__mulsi3`, a loop whose time depends on the operand values. In X25519 and Poly1305 those values come from the keys. So the response time varied with the key: an attacker who measures it over many handshakes or packets could reverse-engineer the key (a timing side-channel attack).
 
-**How it is addressed.** eduBOS5 now multiplies in hardware (RV32M, `USE_HW_MUL=1`) in a fixed number of cycles, and the firmware is built for `rv32im`. On the RTL core, `poly1305_mac` on a 64-byte message takes 5222 cycles for every key tried; built for `rv32i`, it took 36790 to 73334 cycles, depending on the key. Details: [Multiply timing](./2.sw/README.md#multiply-timing).
+**How it is addressed.** eduBOS5 now multiplies in hardware (RV32M, `PLUS_HW_MUL=1`) in a fixed number of cycles, and the firmware is built for `rv32im`. On the RTL core, `poly1305_mac` on a 64-byte message takes 5222 cycles for every key tried; built for `rv32i`, it took 36790 to 73334 cycles, depending on the key. Details: [Multiply timing](./2.sw/README.md#multiply-timing).
 
 ## HW/SW Working Together as a Coherent System
 To illustrate the operation of the system as a whole, we have prepared a step-by-step analysis of packets processing based on the capture of real WireGuard traffic. The experimental topology consists of four nodes:

@@ -419,7 +419,7 @@ Note that the disassembled output is a mixture of 32-bit and compressed 16-bit i
 
 All `MakefileVProc.mk` variables apply, e.g. `make sim TIMEOUTUS=7000`.
 
-The RTL eduBOS5 runs the pipeline `top_pkg` sets (`TOP_CPU_WAIT4REGS`, 0: 2 stages); `make sim USRSIMOPTS="-GCPU_WAIT4REGS=1"` runs the 3-stage one (a `tb.sv` parameter; like any `-G`, after `make clean`; with `SIM=janushdl`: `-gCPU_WAIT4REGS=1`).
+The RTL eduBOS5 runs the core `top_pkg` sets (`TOP_CPU_PLUS_3STG`, 0: 2-state); `make sim USRSIMOPTS="-GCPU_PLUS_3STG=1"` runs the 3-state one (a `tb.sv` parameter; like any `-G`, after `make clean`; with `SIM=janushdl`: `-gCPU_PLUS_3STG=1`).
 
 #### UART bus master test (`UART_BUS_STRESS`)
 
@@ -812,7 +812,7 @@ Linux/WSL only. [`tools/vip-upgrade.sh`](tools/vip-upgrade.sh) refreshes VProc, 
 | the same library (`models/udpIpPg/udpIpPg-short-frame.patch`) | a received frame too short for its headers and CRC, or with an IPv4 length that does not fit it, is ignored with a warning | with random start values ([#110](https://github.com/chili-chips/wireguard-fpga/issues/110)) `txen` can be high for a clock at power-up, and the CRC check of that one-byte frame read far past the buffer: a crash. `vip-upgrade.sh` applies it |
 | `models/udpIpPg/gmii_rgmii_conv.v` | removed, with the RGMII option of `bfm_ethernet.sv` | the design uses GMII |
 | `models/soc_cpu.VPROC.sv` | CPU reset (`bus.arst_n & imem_cpu_rst_n`, as the RTL cores) on VProc interrupt bit 3 | for the ISS reset handling |
-| `models/rv32/usercode/rv32_timing_config.h` | eduBOS5 2-stage measured in this SOC ([`2.sw/tests/iss_timing`](../2.sw/tests/iss_timing)): linear 2, jump and taken branch 2, load 5, store 2 | the ISS ends the default test 0.02% after the RTL core (3.7796 vs 3.7789 ms); the old table was 1.5% slow (with the new table, `ISS_BUS_CREDIT=0` is 1.3% slow). The other cores keep the original tables |
+| `models/rv32/usercode/rv32_timing_config.h` | eduBOS5 2-state measured in this SOC ([`2.sw/tests/iss_timing`](../2.sw/tests/iss_timing)): linear 2, jump and taken branch 2, load 5, store 2 | the ISS ends the default test 0.02% after the RTL core (3.7796 vs 3.7789 ms); the old table was 1.5% slow (with the new table, `ISS_BUS_CREDIT=0` is 1.3% slow). The other cores keep the original tables |
 
 The patch and the `VUserMain0.cpp` changes come from [openPCIE](https://github.com/chili-chips/openpcie). Bus credit: a load or store to the simulation takes real clocks on the VProc bus. In `soc_cpu.VPROC.sv` VProc samples the ack at a rising edge, and the ack is `bus.rdy` sampled on the falling edge before it. Measured in `wave.fst`: a write takes 1 clock (DMEM and CSR), a CSR read 1, a DMEM read 2. With credit on, the ISS takes them off its next synchronisation.
 

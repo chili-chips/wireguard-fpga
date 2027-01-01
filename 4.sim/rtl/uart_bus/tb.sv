@@ -144,8 +144,8 @@ module tb;
   end
 
   //---------------------------------------------------------------
-  // the CPU: one request at a time, held until rdy (eduBOS5 with
-  // STORE_WAITS_RDY); cpu_mode 0 idle, 1 random traffic, 2 a request to
+  // the CPU: one request at a time, held until rdy (as eduBOS5's stores
+  // wait); cpu_mode 0 idle, 1 random traffic, 2 a request to
   // NOWHERE held until cpu_release
   //---------------------------------------------------------------
   int cpu_mode = 0;

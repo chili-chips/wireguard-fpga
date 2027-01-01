@@ -3,84 +3,110 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 //==========================================================================
-// LOAD and STORE instructions
+// eduBOS5: a small RV32I / RV32IM RISC-V core, Harvard, 2- or 3-state
+// (PLUS_3STG). Parameters and options: README.md in this folder
 //==========================================================================
 
 module edubos5
   import edubos5_pkg::*;
 #(
-    parameter int EN_WAIT4REGS    = 0,     // 0 for 2-stage CPU pipeline
-    parameter bit TARGET_IS_ASIC  = 1'b0,  // 1: x0 forced to 0 by a read mux, not RAM init
-    // 1: a STORE holds its request until dmem_rdy, stalling the core; for a
-    // bus that can make a store wait. 0: a STORE is a one-cycle request
-    parameter bit STORE_WAITS_RDY = 1'b0,
+    parameter int PLUS_3STG = 0,  // 1: 3-state core (WAIT4REGS), 0: 2-state
+
+    parameter bit TARGET_IS_ASIC = 1'b0,  // 1: x0 forced to 0 by a read mux, not RAM init
+
     // 1: the Zicntr counters, read with csrrs/csrrc rd, csr, x0 (rdcycle,
     // rdtime, rdinstret and the h halves; time is cycle, at the fixed clock).
     // Any other SYSTEM instruction halts the core, as with 0
-    parameter bit EN_COUNTERS     = 1'b0,
+    parameter bit PLUS_COUNTERS = 1'b0,
+
     // 1: RV32M (mul, mulh, mulhsu, mulhu, div, divu, rem, remu), each in a
     // fixed count of clocks whatever its operands; firmware -march=rv32im.
     // 0: RV32I only, no logic
-    parameter bit USE_HW_MUL      = 1'b0,
-    // USE_HW_MUL: 1 multiplies in a DSP48E1 primitive (Xilinx 7-series), 0 in
-    // plain RTL with the same registers and timing
-    parameter bit USE_DSP48E1     = 1'b0,
-    // USE_HW_MUL: 1 forms the product in one 33x33 multiply in plain RTL,
-    // with operand, product and output registers, for a DSP that takes it in
-    // one primitive (Gowin MULT36X36): 4 EXECUTE clocks, not 7. Overrides
-    // USE_DSP48E1. 0: four 17-bit partial products, as above
-    parameter bit MUL_33X33       = 1'b0,
-    // 1: the register file reads on a clock (edubos5_rf SYNC_READ), in
-    // WAIT4REGS, so it maps to block RAM: for an FPGA with no LUT RAM
-    // (GateMate). Needs EN_WAIT4REGS = 1. Reset enters WAIT4REGS, 1 clock
-    // later than EXECUTE, so the first instruction reads its registers too
-    parameter bit RF_SYNC_READ    = 1'b0
+    parameter bit PLUS_HW_MUL = 1'b0,
+
+    // How PLUS_HW_MUL multiplies; without PLUS_HW_MUL it does nothing.
+    // 0: one 33x33 multiply, 4 EXECUTE clocks: one Gowin MULT36X36, or 4
+    // Xilinx DSP48E1 at about 210 MHz. 1: four 17-bit partial products
+    // through one DSP (25x18), 7 EXECUTE clocks: Xilinx at 250 MHz
+    parameter bit USE_MUL17 = 1'b0,
+
+    // 1: the register file in block RAM (edubos5_rf USE_BRAM), for an FPGA
+    // with no LUT RAM (GateMate). 0: LUT RAM. Needs PLUS_3STG = 1, whose
+    // register file reads are registered (WAIT4REGS)
+    parameter bit USE_BRAMRF = 1'b0,
+
+    // 1: what FreeRTOS needs, and no more: Zicsr on mstatus, mie, mip, mtvec,
+    // mepc and mcause (any other CSR reads 0), ecall, mret, and the timer and
+    // external interrupts. wfi is a NOP; ebreak still halts. 0: no logic.
+    // The default is edubos5_pkg's PLUS_RTOS, the project's setting
+    parameter bit PLUS_IRQ = PLUS_RTOS,
+
+    // 1: custom-0 instructions (R-type) go to a Custom Function Unit outside
+    // the core (cfu_req, cfu_rsp); the core waits in EXECUTE for its answer,
+    // which goes to rd. 0: custom-0 halts the core, as any unknown opcode
+    parameter bit PLUS_CFU = 1'b0,
+
+    // 1: RV32C, the 16-bit compressed instructions, each expanded to its
+    // 32-bit twin beside the decoder; firmware -march=rv32imc. Jumps
+    // to any 2-byte address. The IMEM reads at a halfword (imem.sv with
+    // PLUS_RVC). With PLUS_IRQ, misa reads I, C (and M).
+    // Needs PLUS_3STG = 1. 0: no logic
+    parameter bit PLUS_RVC = 1'b0
 ) (
-    input  logic             clk,
-    input  logic             arst_n,          // reset button
+    input logic clk,
+    input logic arst_n, // reset button
+
+    // PLUS_RTOS: interrupt requests, levels, synchronous to clk: high until
+    // the handler clears their source. Unused without it
+    input logic irq_timer = 1'b0,  // mtime >= mtimecmp
+    input logic irq_ext = 1'b0,
 
 `ifdef RISCV_FORMAL
     // RVFI (riscv-formal): one retired instruction per rvfi_valid
-    output logic             rvfi_valid,
-    output logic      [63:0] rvfi_order,
-    output logic      [31:0] rvfi_insn,
-    output logic             rvfi_trap,
-    output logic             rvfi_halt,
-    output logic             rvfi_intr,
-    output logic      [ 1:0] rvfi_mode,
-    output logic      [ 1:0] rvfi_ixl,
-    output logic      [ 4:0] rvfi_rs1_addr,
-    output logic      [ 4:0] rvfi_rs2_addr,
-    output logic      [31:0] rvfi_rs1_rdata,
-    output logic      [31:0] rvfi_rs2_rdata,
-    output logic      [ 4:0] rvfi_rd_addr,
-    output logic      [31:0] rvfi_rd_wdata,
-    output logic      [31:0] rvfi_pc_rdata,
-    output logic      [31:0] rvfi_pc_wdata,
-    output logic      [31:0] rvfi_mem_addr,
-    output logic      [ 3:0] rvfi_mem_rmask,
-    output logic      [ 3:0] rvfi_mem_wmask,
-    output logic      [31:0] rvfi_mem_rdata,
-    output logic      [31:0] rvfi_mem_wdata,
+    output logic        rvfi_valid,
+    output logic [63:0] rvfi_order,
+    output logic [31:0] rvfi_insn,
+    output logic        rvfi_trap,
+    output logic        rvfi_halt,
+    output logic        rvfi_intr,
+    output logic [ 1:0] rvfi_mode,
+    output logic [ 1:0] rvfi_ixl,
+    output logic [ 4:0] rvfi_rs1_addr,
+    output logic [ 4:0] rvfi_rs2_addr,
+    output logic [31:0] rvfi_rs1_rdata,
+    output logic [31:0] rvfi_rs2_rdata,
+    output logic [ 4:0] rvfi_rd_addr,
+    output logic [31:0] rvfi_rd_wdata,
+    output logic [31:0] rvfi_pc_rdata,
+    output logic [31:0] rvfi_pc_wdata,
+    output logic [31:0] rvfi_mem_addr,
+    output logic [ 3:0] rvfi_mem_rmask,
+    output logic [ 3:0] rvfi_mem_wmask,
+    output logic [31:0] rvfi_mem_rdata,
+    output logic [31:0] rvfi_mem_wdata,
 `endif
 
-    //Intruction Memory access
-    output cpu_pc_t          imem_addr,
-    input  cpu_data_t        imem_rdat,
-    input  logic             imem_rdy,        // IMEM answers in one cycle: not used
-    output logic             imem_vld,
+    // Instruction memory: the word of an address comes a clock later.
+    // 3-state: imem_rdy low says it is not there yet (a cache miss), and
+    // WAIT4REGS holds, with the same address, until it is. 2-state: the
+    // word always comes in one clock, imem_rdy is not used
+    output cpu_pc_t   imem_addr,
+    output logic      imem_half,  // PLUS_RVC: the fetch starts at imem_addr's upper half
+    input  cpu_data_t imem_rdat,  // PLUS_RVC: the 32 bits from there on
+    input  logic      imem_rdy,   // 3-state: imem_rdat holds the word
+    output logic      imem_vld,   // this clock takes imem_rdat (WAIT4REGS; 2-state EXECUTE)
 
 
     //Data Memory access
     (* checkrtl_data *)
-    output cpu_addr_t        dmem_addr,
-    output we_bs_t           dmem_we,
-    output logic             dmem_strobe,
-    output cpu_data_t        dmem_wdat,
-    input  cpu_data_t        dmem_rdat,
+    output cpu_addr_t dmem_addr,
+    output we_bs_t    dmem_we,
+    output logic      dmem_strobe,
+    output cpu_data_t dmem_wdat,
+    input  cpu_data_t dmem_rdat,
 
-    input  logic             dmem_rdy,
-    output logic             dmem_vld,
+    input  logic dmem_rdy,
+    output logic dmem_vld,
 
     // halt: a level request from an agent that needs the CPU's memories for
     // itself. The core finishes its instruction, a waiting store included, and
@@ -94,8 +120,13 @@ module edubos5
     // halted for its own.
     // halted is also high, until reset, after a SYSTEM instruction (other than
     // a counter read). The cycle counter runs on in both cases
-    input  logic             halt,
-    output logic             halted
+    input  logic halt,
+    output logic halted,
+
+    // PLUS_CFU: a custom-0 instruction to the unit, and its answer. Unused
+    // without it
+    output cfu_req_t cfu_req,
+    input  cfu_rsp_t cfu_rsp = '0
 
 );
 
@@ -104,27 +135,33 @@ module edubos5
   logic      rf_we;  // write enable for the register file
 
   cpu_pc_t   pc;
-  cpu_pc_t inc_pc, next_pc, pc_imm, pc_auipc;
-  cpu_pc_t pc4ret;  // pc + 1 (pc + 4), registered: the JAL/JALR return address
-  logic    pc_jump;  // next_pc is not inc_pc: JAL, JALR, a taken branch
+  cpu_pc_t inc_pc, next_pc, pc_imm;
+  logic pc_jump;  // next_pc is not inc_pc: JAL, JALR, a taken branch
+  logic trap_jump;  // PLUS_RTOS: a trap or mret retires, next_pc is mtvec or mepc
 
-  // STOREs wait on dmem_rdy only with STORE_WAITS_RDY (store_stall below)
+  // PLUS_RVC: bit 1 of each address above, its halfword ("Compressed
+  // instructions" below). Without it they are 0, and inc_pc is pc + 1
+  logic pc_h, inc_h, next_h, pc_imm_h;
+  logic jump_h, pc_imm_h_reg;  // jump_target's, and the flop it loads
+  logic is_c;  // instr is a 16-bit one: the next is 2 bytes on, not 4
+
+  // STOREs wait on dmem_rdy (store_stall below)
   typedef enum logic [2:0] {
     FETCH_INSTR  = 3'd0,
     WAIT4REGS    = 3'd1,
     LOAD_DATA    = 3'd2,
     WAIT_DATA    = 3'd3,
     EXECUTE      = 3'd4,
-    FETCH_TARGET = 3'd5   // fetch from pc: a jump target (3-stage); waits while halt
+    FETCH_TARGET = 3'd5   // fetch from pc: a jump target (3-state); waits while halt
   } state_t;
 
   state_t       state;
 
-  logic         go2exec;  // pipeline register load enable
-  logic         rf_re;  // RF_SYNC_READ: the register file reads (WAIT4REGS)
+  logic         go2exec;  // execute register load enable
+  logic         rf_re;  // 3-state: the register file reads (WAIT4REGS)
 
   // A STORE is on the bus in the cycle after its FETCH_INSTR, the next
-  // instruction's EXECUTE (2-stage) or WAIT4REGS (3-stage). Without ready, the
+  // instruction's EXECUTE (2-state) or WAIT4REGS (3-state). Without ready, the
   // request and that state are held.
   logic         store_stall;
 
@@ -134,60 +171,257 @@ module edubos5
 
   logic eq, lt, ltu;
 
-  // RV32M (USE_HW_MUL): an M instruction stays in EXECUTE while md_hold
+  // RV32M (PLUS_HW_MUL): an M instruction stays in EXECUTE while md_hold
   logic                md_hold;
   cpu_data_t           alu_md_out;  // to the register file: alu_out, or the M result
+
+  // PLUS_CFU: a custom-0 instruction stays in EXECUTE while cfu_hold; cfu_done:
+  // the unit's answer, in the clock it comes
+  logic                cfu_hold;
+  logic                cfu_done;
 
   cpu_data_t           dmem_rdat_reg;
   logic                dmem_rdy_reg;
 
-  // no-connects: IMEM ready, the low bits of the word-aligned immediates and
-  // the decode bits nothing reads after the decode cycle
-  logic                NC_imem_rdy;
-  logic          [5:0] NC_imm_low;
+  // 3-state: the fetched word is there (imem_rdy); 2-state: always 1
+  logic                fetch_rdy;
+
+  // no-connects: the low bits of the word-aligned immediates and the decode
+  // bits nothing reads after the decode cycle
+  logic          [3:0] NC_imm_low;
   logic                NC_decode_reg;
 
   //-------------------------------------------------
   // instruction decoder
   //-------------------------------------------------
+  // instr_f: the fetched word, in WAIT4REGS (3-state) or EXECUTE (2-state).
+  // instr: the instruction from EXECUTE on. 3-state: instr_f and its opcode
+  // decode load into registers at the end of WAIT4REGS, so EXECUTE starts
+  // from flops. 2-state: instr is instr_f, decoded in EXECUTE
+  instr_t              instr_f;
   instr_t              instr;
-  instr_decode_t       instr_decode;
+  logic          [4:0] rs1_addr;  // the registers instr_f reads
+  logic          [4:0] rs2_addr;
+  logic                rs1_x0;  // instr_f's rs1 is x0, whatever rs1_addr (PLUS_RVC)
+  logic                rs2_x0;  // its rs2 is
+  opcode_t             op32_f;  // the opcode fetched, of a 32-bit instruction
+  instr_decode_t       dec32_f;  // its decode
+  instr_decode_t       instr_dec_f;  // the opcode decode of instr_f
+  instr_decode_t       instr_dec;  // the opcode decode of instr
+  instr_decode_t       instr_decode;  // the whole decode of instr
   logic                cnt_rd;  // a SYSTEM instruction that reads a counter
+
+  // PLUS_RTOS, the SYSTEM instructions it runs (section "Machine mode" below);
+  // all 0 without it, so these are no logic then
+  logic                is_csr;  // a Zicsr access to a machine CSR (not a counter read)
+  logic is_ecall, is_mret, is_wfi;
+  logic irq_take;  // an interrupt takes the place of the instruction in EXECUTE
+  logic rvc_ill;  // PLUS_RVC: instr is a reserved 16-bit one (expanded to 0)
 
   always_comb begin : _instr_decode
 
-    instr_decode = '0;
+    dec32_f = '0;
 
-    unique case (instr.opcode)
-      ALUREG:  instr_decode.ALUREG = HI;
-      ALUIMM:  instr_decode.ALUIMM = HI;
-      BRNCH:   instr_decode.BRNCH = HI;
-      JALR:    instr_decode.JALR = HI;
-      JAL:     instr_decode.JAL = HI;
-      AUIPC:   instr_decode.AUIPC = HI;
-      LUI:     instr_decode.LUI = HI;
-      LOAD:    instr_decode.LOAD = HI;
-      STORE:   instr_decode.STORE = HI;
-      FENCE:   instr_decode.FENCE = HI;
-      SYSTEM: begin
-        instr_decode.SYSTEM = ~cnt_rd;  // a halt
-        instr_decode.CNT    = cnt_rd;
+    unique case (op32_f)
+      ALUREG:  dec32_f.ALUREG = HI;
+      ALUIMM:  dec32_f.ALUIMM = HI;
+      BRNCH:   dec32_f.BRNCH = HI;
+      JALR:    dec32_f.JALR = HI;
+      JAL:     dec32_f.JAL = HI;
+      AUIPC:   dec32_f.AUIPC = HI;
+      LUI:     dec32_f.LUI = HI;
+      LOAD:    dec32_f.LOAD = HI;
+      STORE:   dec32_f.STORE = HI;
+      FENCE:   dec32_f.FENCE = HI;
+      CUSTOM0: begin  // PLUS_CFU: the unit runs it; else a halt
+        dec32_f.CFU    = PLUS_CFU;
+        dec32_f.SYSTEM = ~PLUS_CFU;
       end
-      default: instr_decode.SYSTEM = HI;
+      default: dec32_f.SYSTEM = HI;  // a halt; SYSTEM: see _exec_decode
     endcase
   end : _instr_decode
 
+  // The SYSTEM instructions the core runs, told apart from instr in EXECUTE:
+  // off the fetch path. Any other halts the core
+  always_comb begin : _exec_decode
+    instr_decode = instr_dec;
+    if (instr.opcode == SYSTEM) begin
+      instr_decode.SYSTEM = ~(cnt_rd | is_csr | is_ecall | is_mret | is_wfi);  // a halt
+      instr_decode.CNT    = cnt_rd | is_csr;  // both written back the same way
+      instr_decode.TRAP   = is_ecall;
+      instr_decode.MRET   = is_mret;
+      instr_decode.FENCE  = is_wfi;  // wfi: a NOP, as FENCE
+    end
+
+    // PLUS_RVC: rvc_decode gave a reserved 16-bit instruction its group's
+    // decode; it halts here, from a flop
+    if (rvc_ill) begin
+      instr_decode = '{SYSTEM: HI, default: LO};
+    end
+
+    // PLUS_RTOS: an interrupt replaces the instruction in EXECUTE, which then
+    // does nothing; it comes back to it after mret. irq_take is from flops:
+    // one gate after the decode, none on the ALU's paths
+    if (irq_take) begin
+      instr_decode = '{TRAP: HI, default: LO};
+    end
+  end : _exec_decode
+
+  generate
+    if (PLUS_3STG == 1) begin : g_instr_reg
+      // Loaded with the register file reads, in each clock of WAIT4REGS (rf_re);
+      // the last one counts: a 1-cycle path from the instruction port. They hold
+      // until the next instruction's WAIT4REGS. Reset: instr selects, as the decode does
+      always_ff @(negedge arst_n or posedge clk) begin : _instr_reg
+        if (arst_n == LO) begin
+          instr     <= '0;
+          instr_dec <= '0;
+        end
+        else if (rf_re) begin
+          instr     <= instr_f;
+          instr_dec <= instr_dec_f;
+        end
+      end : _instr_reg
+    end : g_instr_reg
+    else begin : g_instr_comb
+      assign instr     = instr_f;
+      assign instr_dec = instr_dec_f;
+    end : g_instr_comb
+  endgenerate
+
+  //-------------------------------------------------
+  // Compressed instructions (PLUS_RVC, 3-state only)
+  //-------------------------------------------------
+  // The fetch reads at a halfword: imem_addr and imem_half. The IMEM gives
+  // the 32 bits from there on in one read (imem.sv, PLUS_RVC), so a 32-bit
+  // instruction across two words takes no clock more, in sequence or after
+  // a jump. A 16-bit one is its low half, through rvc_expand
+`ifdef RISCV_FORMAL
+  logic [31:0] insn_raw;  // the instruction as fetched, for RVFI
+`endif
+
+  generate
+    if (PLUS_RVC == 1'b1) begin : g_rvc
+      instr_t word;  // the 32 bits fetched
+      rvc_t   lo;  // their low half, as a 16-bit instruction
+      logic   is32;  // lo is the low half of a 32-bit instruction
+
+      assign word        = imem_rdat;
+      assign lo          = word[15:0];
+      assign is32        = (lo.quadrant == NOT_RVC);
+      assign instr_f     = is32 ? word : rvc_expand(lo);
+      assign op32_f      = word.opcode;
+
+      // The register numbers straight from the fetched bits: the expander
+      // and the decode run beside the register file read, and end at the
+      // instruction registers (g_instr_reg)
+      assign rs1_addr    = is32 ? word.grp.reg2reg.rs1 : rvc_rs1(lo);
+      assign rs2_addr    = is32 ? word.grp.reg2reg.rs2 : rvc_rs2(lo);
+
+      // x0, beside the address: the register file clears the read
+      assign rs1_x0      = rvc_rs1_x0(lo);
+      assign rs2_x0      = rvc_rs2_x0(lo);
+
+      // The decode too: a 16-bit one's from its group, beside the expander
+      assign instr_dec_f = is32 ? dec32_f : rvc_decode(lo);
+
+      // pc_h moves with pc, pc_imm_h_reg with pc_imm_reg
+      always_ff @(negedge arst_n or posedge clk) begin : _halfwords
+        if (arst_n == LO) begin
+          pc_h         <= 1'b0;
+          is_c         <= 1'b0;
+          rvc_ill      <= 1'b0;
+          pc_imm_h_reg <= 1'b0;
+        end
+        else begin
+          if ((state == FETCH_INSTR) & ~store_stall) begin
+            pc_h <= next_h;
+          end
+          if (rf_re) begin
+            is_c    <= ~is32;
+            rvc_ill <= (instr_f.opcode == opcode_t'(0));  // a reserved one
+          end
+          if (go2exec) begin
+            pc_imm_h_reg <= jump_h;
+          end
+        end
+      end : _halfwords
+
+`ifdef RISCV_FORMAL
+      always_ff @(posedge clk) begin : _insn_raw
+        if (rf_re) begin
+          insn_raw <= is32 ? imem_rdat : {16'd0, lo};
+        end
+      end : _insn_raw
+`endif
+
+      if (PLUS_3STG != 1) begin : g_rvc_needs_3stg
+        $error("edubos5: PLUS_RVC needs PLUS_3STG = 1 (the 3-state core)");
+      end
+    end : g_rvc
+    else begin : g_no_rvc
+      logic  NC_rvc;  // jump_h: no halfword addresses
+      assign instr_f      = imem_rdat;
+      assign rs1_addr     = instr_f.grp.reg2reg.rs1;
+      assign rs2_addr     = instr_f.grp.reg2reg.rs2;
+      assign rs1_x0       = 1'b0;
+      assign rs2_x0       = 1'b0;
+      assign op32_f       = instr_f.opcode;
+      assign instr_dec_f  = dec32_f;
+      assign rvc_ill      = 1'b0;
+      assign pc_h         = 1'b0;
+      assign is_c         = 1'b0;
+      assign pc_imm_h_reg = 1'b0;
+      assign NC_rvc       = jump_h;
+`ifdef RISCV_FORMAL
+      // 3-state: loaded with the instruction, as imem_rdat may change after
+      if (PLUS_3STG == 1) begin : g_insn_raw_reg
+        always_ff @(posedge clk) begin : _insn_raw
+          if (rf_re) begin
+            insn_raw <= imem_rdat;
+          end
+        end : _insn_raw
+      end : g_insn_raw_reg
+      else begin : g_insn_raw_comb
+        assign insn_raw = imem_rdat;
+      end : g_insn_raw_comb
+`endif
+    end : g_no_rvc
+  endgenerate
+
+  //-------------------------------------------------
+  // The fetch waits (3-state)
+  //-------------------------------------------------
+  // WAIT4REGS takes the fetched word, and holds while imem_rdy is low. Its
+  // address is the one the clock before gave, pc: it stays as it waits. The
+  // 2-state core takes the word in EXECUTE, straight from the RAM: no wait
+  // A wait (a cache miss) loads its flops each clock all the same: the word
+  // of its last clock is the one taken. So imem_rdy steers only the state,
+  // not the load enable of every instruction and register flop
+  generate
+    if (PLUS_3STG == 1) begin : g_fetch_wait
+      assign fetch_rdy = imem_rdy;
+      assign imem_vld  = (state == WAIT4REGS);
+    end : g_fetch_wait
+    else begin : g_fetch_now
+      logic  NC_imem_rdy;
+      assign NC_imem_rdy = imem_rdy;
+      assign fetch_rdy   = 1'b1;
+      assign imem_vld    = (state == EXECUTE);
+    end : g_fetch_now
+  endgenerate
+
   instr_decode_t instr_decode_reg;
-  assign NC_imem_rdy   = imem_rdy;
   assign NC_decode_reg = instr_decode_reg.FENCE;
 
   //-------------------------------------------------
-  // Zicntr counters (EN_COUNTERS)
+  // Zicntr counters (PLUS_COUNTERS)
   //-------------------------------------------------
   cpu_data_t cnt_rdat;  // the counter the instruction reads
+  cpu_data_t csr_rdat;  // the CSR it reads: that counter, or (PLUS_RTOS) a machine CSR
 
   generate
-    if (EN_COUNTERS == 1'b1) begin : g_cnt
+    if (PLUS_COUNTERS == 1'b1) begin : g_cnt
       // 64-bit cycle and instret as 32-bit halves: the high half takes the
       // carry flagged a clock ahead (*_max: the low half is all ones), so no
       // 64-bit carry chain, and the halves are never out of step
@@ -284,15 +518,15 @@ module edubos5
     };  //[0]
   end : _immediates
 
-  // flopping the immediates, solving timing by being inputs to combo strucutres
+  // flopping the immediates, solving timing by being inputs to combo structures
   funct3_brnch_t funct3_brnch;
   funct3_load_t  funct3_imm;
   logic          funct7_alu;
 
-  cpu_data_t     imm_uload_reg;
   cpu_pc_t       pc_imm_reg;
+  cpu_pc_t       jump_target;  // what pc_imm_reg loads: pc_imm, or (PLUS_RTOS) mtvec, mepc
 
-  assign NC_imm_low = {imm_brnch[1:0], imm_jump[1:0], imm_uload_reg[1:0]};
+  assign NC_imm_low = {imm_brnch[1:0], imm_jump[1:0]};
 
   // the functs select: reset; the immediates are data
   always_ff @(negedge arst_n or posedge clk) begin
@@ -304,14 +538,15 @@ module edubos5
     else if (go2exec) begin
       funct3_brnch <= instr.grp.brnch.func3;
       funct7_alu   <= instr.grp.reg2reg.func7[5];
-      funct3_imm   <= instr.grp.imm.func3;
+      // PLUS_RTOS: a CSR read is written back as a LW, else csrrw (funct3
+      // 001) would be an LH. PLUS_CFU: the unit's answer, too
+      funct3_imm   <= ((PLUS_IRQ & instr_decode.CNT) | instr_decode.CFU) ? LW : instr.grp.imm.func3;
     end
   end
 
   always_ff @(posedge clk) begin
     if (go2exec) begin
-      pc_imm_reg    <= pc_imm;
-      imm_uload_reg <= imm_uload;
+      pc_imm_reg <= jump_target;  // pc_imm, or (PLUS_RTOS) mtvec or mepc
     end
   end
 
@@ -319,17 +554,18 @@ module edubos5
   // 2 RF read ports for reg fetch, address out, data and instr fetch
   //-----------------------------------------------------------------
   //drive instr address
-  // 3-stage: FETCH_INSTR fetches pc + 1, from pc alone. next_pc, from the ALU,
+  // 3-state: FETCH_INSTR fetches pc + 1, from pc alone. next_pc, from the ALU,
   // goes only to pc; after a jump FETCH_TARGET fetches from it. So the RAM
   // address never waits for the ALU (1 more cycle per jump or taken branch).
+  // PLUS_RVC: in halfwords, imem_half the bit after the word address; else
+  // it is 0
   always_comb begin : _fetch_regs_instr
     if (state == FETCH_INSTR) begin
-      imem_addr = (EN_WAIT4REGS == 1) ? inc_pc : next_pc[31:2];
+      {imem_addr, imem_half} = (PLUS_3STG == 1) ? {inc_pc, inc_h} : {next_pc, next_h};
     end
     else begin
-      imem_addr = pc;
+      {imem_addr, imem_half} = {pc, pc_h};
     end
-    instr = imem_rdat;
   end : _fetch_regs_instr
 
   //------------------------------------------
@@ -337,14 +573,17 @@ module edubos5
   //------------------------------------------
   edubos5_rf #(
       .TARGET_IS_ASIC (TARGET_IS_ASIC),
-      .SYNC_READ      (RF_SYNC_READ)
+      .PLUS_RD_REG    (PLUS_3STG == 1),
+      .USE_BRAM       (USE_BRAMRF)
   ) u_rf (
-      .clk      (clk),                    //i
-      .rs1_addr (instr.grp.reg2reg.rs1),  //i
-      .rs2_addr (instr.grp.reg2reg.rs2),  //i
-      .rf_re    (rf_re),                  //i
-      .rd_addr  (instr.grp.reg2reg.rd),   //i
-      .rf_we    (rf_we),                  //i
+      .clk      (clk),                   //i
+      .rs1_addr (rs1_addr),              //i
+      .rs2_addr (rs2_addr),              //i
+      .rs1_x0   (rs1_x0),                //i
+      .rs2_x0   (rs2_x0),                //i
+      .rf_re    (rf_re),                 //i
+      .rd_addr  (instr.grp.reg2reg.rd),  //i
+      .rf_we    (rf_we),                 //i
 
       .rf_wdat (rf_wdat),  //o
       .rs1     (rs1),      //o
@@ -377,7 +616,8 @@ module edubos5
     //setting up the address to read/write
     ls_offset      = instr_decode.LOAD ? cpu_addr_t'(imm_iload) : cpu_addr_t'(imm_store);
 
-    //strobe the memory
+    // strobe the memory. A decode, not a flop: timing is met, and the
+    // strobe lint waives it (run-lint-waivers.txt)
     dmem_strobe    = instr_decode_reg.LOAD | instr_decode_reg.STORE;
 
     //drive the write-enable signal
@@ -484,53 +724,83 @@ module edubos5
   //-----------------------------------------------------
 
   always_comb begin : _next_pc
-    inc_pc   = pc + cpu_pc_t'(1);
+    // pc + 4 bytes; PLUS_RVC: + 2 after a 16-bit instruction, in halfwords
+    {inc_pc, inc_h} = {pc, pc_h} + (is_c ? 31'd1 : 31'd2);
 
-    pc_auipc = pc + imm_uload_reg[31:2];
-    pc_imm   = pc + (instr[3] ? imm_jump[31:2] : imm_brnch[31:2]);
+    // in halfwords; pc_imm_h, bit 1 of the target, counts only with PLUS_RVC
+    {pc_imm, pc_imm_h} = {pc, pc_h} + (instr[3] ? imm_jump[31:1] : imm_brnch[31:1]);
 
-    pc_jump  = |{instr_decode_reg.JAL, instr_decode_reg.BRNCH & take_brnch, instr_decode_reg.JALR};
+    // PLUS_RTOS: a trap or mret jumps as JAL does, to pc_imm_reg, which holds
+    // mtvec or mepc: no new input on the next_pc mux, the imem address path.
+    // PLUS_IRQ = 0: no logic, provably (run-leq.sh), even though the
+    // decode flops of TRAP and MRET are only 0 from reset on
+    trap_jump = PLUS_IRQ & (instr_decode_reg.TRAP | instr_decode_reg.MRET);
+    pc_jump  = |{instr_decode_reg.JAL, instr_decode_reg.BRNCH & take_brnch, instr_decode_reg.JALR,
+                 trap_jump};
 
-    unique if (instr_decode_reg.JAL | (instr_decode_reg.BRNCH & take_brnch)) begin
+    unique if (instr_decode_reg.JAL | (instr_decode_reg.BRNCH & take_brnch) | trap_jump) begin
       next_pc = pc_imm_reg;
+      next_h  = pc_imm_h_reg;
     end
     else if (instr_decode_reg.JALR) begin
       next_pc = cpu_pc_t'(alu_out[31:2]);
+      next_h  = PLUS_RVC & alu_out[1];
     end
     else begin
       next_pc = inc_pc;
+      next_h  = inc_h;
     end
   end : _next_pc
 
-  // The JAL/JALR return address from a flop, so no adder before the register
-  // file write. It loads every clock; pc changes only at the edge that ends
-  // FETCH_INSTR, and FETCH_INSTR never follows FETCH_INSTR (store_stall holds
-  // pc and the state alike), so in FETCH_INSTR, the write, pc4ret is pc + 1
-  // of this instruction. No extra clock
-  always_ff @(posedge clk) begin : _pc4ret
-    pc4ret <= inc_pc;
-  end : _pc4ret
+  //-----------------------------------------------------
+  // The link address is ready before EXECUTE ends
+  //-----------------------------------------------------
+  // JAL and JALR link: rd gets the return address, the instruction after
+  // them (pc + 4, or with PLUS_RVC pc + 2 after a 16-bit one). AUIPC writes
+  // pc + its immediate, LUI the immediate. None of the three waits for the
+  // ALU: rd_early, one flop loaded with the execute registers (go2exec),
+  // holds what the instruction writes. So the register file write picks only
+  // the ALU result, rd_early or a load, and no adder is in front of it
+  cpu_data_t link_addr;  // JAL, JALR: the return address
+  cpu_data_t auipc_val;  // AUIPC: pc + the upper immediate
+  cpu_data_t rd_early;  // the flop: link_addr, auipc_val or LUI's immediate
+
+  always_comb begin : _rd_early_next
+    link_addr = {inc_pc, inc_h, 1'b0};
+    auipc_val = {pc + imm_uload[31:2], pc_h, 1'b0};
+  end : _rd_early_next
+
+  // instr_dec, the opcode decode: an interrupt (irq_take) writes no rd
+  always_ff @(posedge clk) begin : _rd_early
+    if (go2exec) begin
+      unique if (instr_dec.JAL | instr_dec.JALR) begin
+        rd_early <= link_addr;
+      end
+      else if (instr_dec.AUIPC) begin
+        rd_early <= auipc_val;
+      end
+      else begin
+        rd_early <= imm_uload;  // LUI, and the rest: not written
+      end
+    end
+  end : _rd_early
 
   always_comb begin : _rf_writeback
     rf_we = (state == FETCH_INSTR) & (instr.grp.reg2reg.rd != '0)  //RF[0] is not writable!
     & |{instr_decode_reg.ALUIMM, instr_decode_reg.ALUREG,
               instr_decode_reg.JALR, instr_decode_reg.JAL,
               instr_decode_reg.AUIPC, instr_decode_reg.LUI, instr_decode_reg.CNT,
-              instr_decode_reg.LOAD & dmem_rdy_reg};  //Dont change to FETCH_INSTR
-    unique if (instr_decode_reg.JAL | instr_decode_reg.JALR) begin
-      rf_wdat = {pc4ret, 2'd0};  // JUMP: Save return PC address
-    end
-    else if (instr_decode_reg.AUIPC) begin
-      rf_wdat = {pc_auipc, 2'b0};
-    end
-    else if (instr_decode_reg.LUI) begin
-      rf_wdat = imm_uload;  //KEEP AS IS, affects timing
-    end
-    else if (instr_decode_reg.ALUIMM | instr_decode_reg.ALUREG) begin
+              PLUS_CFU & instr_decode_reg.CFU,  // no logic without the unit
+    instr_decode_reg.LOAD & dmem_rdy_reg};  //Dont change to FETCH_INSTR
+    unique if (instr_decode_reg.ALUIMM | instr_decode_reg.ALUREG) begin
       rf_wdat = alu_md_out;  // ALU*: Save the result of ALU operation (or M)
     end
+    else if (|{instr_decode_reg.JAL, instr_decode_reg.JALR, instr_decode_reg.AUIPC,
+               instr_decode_reg.LUI}) begin
+      rf_wdat = rd_early;  // the link address, AUIPC's or LUI's value
+    end
     else begin
-      rf_wdat = load_to_reg;  // LOAD: Save the data read from memory, and other (CNT: funct3 as LW)
+      rf_wdat = load_to_reg;  // LOAD: Save the data read from memory, and other (CNT, CFU: as LW)
     end
 
   end : _rf_writeback
@@ -541,41 +811,37 @@ module edubos5
 
   always_ff @(negedge arst_n or posedge clk) begin : _fsm
     if (arst_n == LO) begin
-      pc       <= '0;
-      state    <= RF_SYNC_READ ? WAIT4REGS : EXECUTE;
-      imem_vld <= '1;
+      pc    <= '0;
+      state <= (PLUS_3STG == 1) ? FETCH_TARGET : EXECUTE;  // 3-state: fetch from 0 first
     end
     else if (!store_stall) begin
       unique case (state)
 
         FETCH_INSTR: begin
-          // IMEM expected to always output in one cycle
-          // imem_rdy used just for reading to dmem_rdat from imem_rdat
           pc <= next_pc;
-          if (EN_WAIT4REGS == 1) begin
-            state    <= (halt | pc_jump) ? FETCH_TARGET : WAIT4REGS;
-            imem_vld <= 1'b0;
+          if (PLUS_3STG == 1) begin
+            state <= (halt | pc_jump) ? FETCH_TARGET : WAIT4REGS;
           end
           else begin
-            state    <= halt ? FETCH_TARGET : EXECUTE;
-            imem_vld <= 1'b1;
+            state <= halt ? FETCH_TARGET : EXECUTE;
           end
         end
 
         FETCH_TARGET: begin  // the RAM reads the instruction at pc, once halt is low
           if (!halt) begin
-            state <= (EN_WAIT4REGS == 1) ? WAIT4REGS : EXECUTE;
+            state <= (PLUS_3STG == 1) ? WAIT4REGS : EXECUTE;
           end
         end
 
-        WAIT4REGS: begin  // MCP=2 for the fetched data
-          imem_vld <= 1'b1;
-          state    <= EXECUTE;
+        // the register file reads, the instruction loads (rf_re); it ends once the
+        // fetched word is there
+        WAIT4REGS: begin
+          if (fetch_rdy) begin
+            state <= EXECUTE;
+          end
         end
 
         LOAD_DATA: begin  // data is loaded in the execute cycle
-
-          imem_vld <= 1'b1;
           // eduSOC compatibility, data is valid for one cycle only in some cases (UART)
           if (dmem_rdy) begin
             state <= FETCH_INSTR;
@@ -597,13 +863,12 @@ module edubos5
 
         EXECUTE: begin
 
-          if (instr_decode.LOAD & ((!dmem_rdy & EN_WAIT4REGS == 1) | EN_WAIT4REGS == 0)) begin
+          if (instr_decode.LOAD & ((!dmem_rdy & PLUS_3STG == 1) | PLUS_3STG == 0)) begin
             state <= LOAD_DATA;
           end
           else begin
-            if (!instr_decode.SYSTEM & !md_hold) begin
-              state    <= FETCH_INSTR;
-              imem_vld <= 1'b0;
+            if (!instr_decode.SYSTEM & !md_hold & !cfu_hold) begin
+              state <= FETCH_INSTR;
             end
           end
         end
@@ -619,11 +884,11 @@ module edubos5
   // which never leaves it; and the store before it is done (dmem_vld).
   // instr_decode_reg holds the instruction from its 2nd EXECUTE clock on. In
   // the 1st:
-  // - 3-stage: the instruction before, never a SYSTEM (the core would have
+  // - 3-state: the instruction before, never a SYSTEM (the core would have
   //   stopped on it), or 0 after reset
-  // - 2-stage: it loads every clock, so also the word read before a halt, which
+  // - 2-state: it loads every clock, so also the word read before a halt, which
   //   may have been a SYSTEM and patched since: the 1st clock must not count
-  logic exec_q;  // the clock before was EXECUTE too (2-stage only)
+  logic exec_q;  // the clock before was EXECUTE too (2-state only)
   always_ff @(negedge arst_n or posedge clk) begin : _exec_q
     if (arst_n == LO) begin
       exec_q <= 1'b0;
@@ -635,24 +900,231 @@ module edubos5
 
   assign halted = ~dmem_vld
                 & (((state == FETCH_TARGET) & halt)
-                 | ((state == EXECUTE) & (exec_q | (EN_WAIT4REGS == 1)) & instr_decode_reg.SYSTEM));
+                 | ((state == EXECUTE) & (exec_q | (PLUS_3STG == 1)) & instr_decode_reg.SYSTEM));
 
   //-------------------------------------------------
-  // Pipeline register load enable
+  // Machine mode: CSRs, traps, interrupts (PLUS_RTOS)
   //-------------------------------------------------
+  // All of it acts at one edge, the one that ends EXECUTE: a CSR write, the
+  // trap entry, mret. The instruction then retires in FETCH_INSTR as any
+  // other, where a trap or mret jumps, as JAL does. One edge for all keeps a
+  // trap precise: the instruction before it is done, the one in EXECUTE does
+  // nothing
   generate
-    if (EN_WAIT4REGS == 1) begin : g_ce_3stg
-      // A flop, high in the 1st EXECUTE cycle: the pipeline registers load at
-      // the edge that ends it, the 2nd after the instruction arrives
-      // (edubos5.3STG-ONLY.mcp.tcl relies on it). EXECUTE is entered from
-      // WAIT4REGS or reset. A SYSTEM instruction stays in EXECUTE (a halt)
-      // with go2exec low: its sources are frozen, so nothing needs to reload.
-      always_ff @(negedge arst_n or posedge clk) begin
+    if (PLUS_IRQ == 1'b1) begin : g_rtos
+      mstatus_t  mstatus;
+      irq_bits_t mie;  // the interrupts enabled
+      irq_bits_t mip;  // the interrupts requested: irq_ext, irq_timer
+      cpu_pc_t   mtvec;  // the trap handler, direct mode: every trap goes there
+      cpu_pc_t   mepc;  // where mret goes back to
+      logic      mepc_h;  // its halfword: 0 without PLUS_RVC
+
+      // misa (PLUS_RVC): MXL 1 (32-bit), I, C, and M with PLUS_HW_MUL
+      localparam cpu_data_t MISA_RVC = 32'h4000_0104 | (PLUS_HW_MUL ? 32'h0000_1000 : '0);
+      mcause_t mcause;  // why the last trap came
+
+      logic    exec_step;  // EXECUTE ends at this edge: no store holds it
+      logic csr_write, trap_take, mret_take;
+      logic ext_pend, timer_pend;  // requested and enabled
+      logic      store_pend;  // the store before may still hold EXECUTE
+      csr_addr_t csr_addr;
+      cpu_data_t csr_src;  // rs1, or the 5-bit uimm
+      csr_t      csr_wdat;  // the CSR's new value
+
+      // The SYSTEM instructions, from funct3 and the 12-bit field only: the
+      // decode needs no more to tell them apart (rs1, rd of ecall, mret not
+      // looked at)
+      always_comb begin : _sys_decode
+        is_csr   = (instr.grp.csr.func3.op != CSR_PRIV) & ~cnt_rd;
+        is_ecall = (instr.grp.csr.func3.op == CSR_PRIV) & (instr.grp.csr.csr == ECALL);
+        is_mret  = (instr.grp.csr.func3.op == CSR_PRIV) & (instr.grp.csr.csr == MRET);
+        is_wfi   = (instr.grp.csr.func3.op == CSR_PRIV) & (instr.grp.csr.csr == WFI);
+      end : _sys_decode
+
+      assign exec_step = (state == EXECUTE) & ~store_stall;
+
+      // An interrupt is taken only in the 1st EXECUTE clock (exec_q), so never
+      // in the middle of a multiply, a divide or a halt. irq_take is from
+      // flops only, a few gates: it feeds the decode, so it must not carry
+      // dmem_rdy (store_stall) in. Hence store_pend, the flop half of
+      // store_stall: after a store not yet done, the interrupt waits for the
+      // next instruction. Then exec_step is high whenever irq_take is
+      assign ext_pend = mie.mei & mip.mei;
+      assign timer_pend = mie.mti & mip.mti;
+      assign store_pend = dmem_vld & (dmem_we != NOWR);
+      assign irq_take   = (state == EXECUTE)
+                        & ~exec_q
+                        & ~store_pend
+                        & mstatus.mie
+                        & (ext_pend | timer_pend);
+
+      assign trap_take = exec_step & instr_decode.TRAP;
+      assign mret_take = exec_step & instr_decode.MRET;
+      assign csr_write = exec_step & instr_decode.CNT & ~cnt_rd;  // an interrupt clears CNT
+
+      // CSR read: the old value, written back to rd. A counter (PLUS_COUNTERS)
+      // or a machine CSR; any other reads 0 (mhartid: hart 0)
+      always_comb begin : _csr_read
+        csr_addr = csr_addr_t'(instr.grp.csr.csr);
+        unique case (csr_addr)
+          CSR_MSTATUS: csr_rdat = mstatus;
+          CSR_MIE:     csr_rdat = mie;
+          CSR_MIP:     csr_rdat = mip;
+          CSR_MTVEC:   csr_rdat = {mtvec, 2'b00};
+          CSR_MEPC:    csr_rdat = {mepc, mepc_h, 1'b0};
+          CSR_MISA:    csr_rdat = PLUS_RVC ? MISA_RVC : '0;  // else 0, as any other
+          CSR_MCAUSE:  csr_rdat = mcause;
+          default:     csr_rdat = cnt_rd ? cnt_rdat : '0;
+        endcase
+      end : _csr_read
+
+      // CSR write: the new value, from rs1 or the uimm
+      always_comb begin : _csr_wdat
+        csr_src = instr.grp.csr.func3.uimm ? cpu_data_t'(instr.grp.csr.rs1) : rs1;
+        unique case (instr.grp.csr.func3.op)
+          CSR_RS:  csr_wdat = csr_rdat | csr_src;
+          CSR_RC:  csr_wdat = csr_rdat & ~csr_src;
+          default: csr_wdat = csr_src;  // CSR_RW
+        endcase
+      end : _csr_wdat
+
+      // mstatus: the trap entry and mret are mirror images. A trap turns
+      // interrupts off and keeps in MPIE what they were; mret puts them back
+      always_ff @(negedge arst_n or posedge clk) begin : _mstatus
         if (arst_n == LO) begin
-          go2exec <= ~RF_SYNC_READ;  // reset enters EXECUTE, or WAIT4REGS
+          mstatus <= '{mpp: M_MODE, default: '0};
+        end
+        else if (trap_take) begin
+          mstatus.mpie <= mstatus.mie;
+          mstatus.mie  <= LO;
+        end
+        else if (mret_take) begin
+          mstatus.mie  <= mstatus.mpie;
+          mstatus.mpie <= HI;
+        end
+        else if (csr_write & (csr_addr == CSR_MSTATUS)) begin
+          mstatus.mie  <= csr_wdat.mstatus.mie;
+          mstatus.mpie <= csr_wdat.mstatus.mpie;
+        end
+      end : _mstatus
+
+      // The trap entry: where from and why. mepc is the instruction in
+      // EXECUTE: the ecall, or the one the interrupt replaced, run after
+      // mret. The external interrupt first, as the privileged spec orders
+      // them. mcause is read only: FreeRTOS never writes it
+      always_ff @(negedge arst_n or posedge clk) begin : _trap_entry
+        if (arst_n == LO) begin
+          mepc   <= '0;
+          mcause <= '0;
+        end
+        else if (trap_take) begin
+          mepc <= pc;
+          if (irq_take) begin
+            mcause <= '{intr: HI, code: ext_pend ? M_EXT : M_TIMER, default: '0};
+          end
+          else begin
+            mcause <= '{intr: LO, code: ECALL_M, default: '0};
+          end
+        end
+        else if (csr_write & (csr_addr == CSR_MEPC)) begin
+          mepc <= csr_wdat.word[31:2];
+        end
+      end : _trap_entry
+
+      // mepc's halfword: a flop only with PLUS_RVC
+      if (PLUS_RVC == 1'b1) begin : g_mepc_h
+        always_ff @(negedge arst_n or posedge clk) begin : _mepc_h
+          if (arst_n == LO) begin
+            mepc_h <= 1'b0;
+          end
+          else if (trap_take) begin
+            mepc_h <= pc_h;
+          end
+          else if (csr_write & (csr_addr == CSR_MEPC)) begin
+            mepc_h <= csr_wdat.word[1];
+          end
+        end : _mepc_h
+      end : g_mepc_h
+      else begin : g_no_mepc_h
+        assign mepc_h = 1'b0;
+      end : g_no_mepc_h
+
+      // The handler's setup: its address and the interrupts it takes
+      always_ff @(negedge arst_n or posedge clk) begin : _mtvec_mie
+        if (arst_n == LO) begin
+          mtvec <= '0;
+          mie   <= '0;
+        end
+        else if (csr_write) begin
+          if (csr_addr == CSR_MTVEC) begin
+            mtvec <= csr_wdat.word[31:2];
+          end
+          if (csr_addr == CSR_MIE) begin
+            mie.mei <= csr_wdat.irq.mei;
+            mie.mti <= csr_wdat.irq.mti;
+          end
+        end
+      end : _mtvec_mie
+
+      // mip: the requests, registered, so the SoC's compare (mtime >=
+      // mtimecmp) and its wires stay off the core's paths
+      always_ff @(negedge arst_n or posedge clk) begin : _mip
+        if (arst_n == LO) begin
+          mip <= '0;
         end
         else begin
-          go2exec <= (state == WAIT4REGS) & ~store_stall;
+          mip.mei <= irq_ext;
+          mip.mti <= irq_timer;
+        end
+      end : _mip
+
+      // Where a trap or mret jumps: pc_imm_reg holds it, the next_pc mux
+      // gets no new input (_next_pc). This mux is on the pc_imm adder's
+      // output, a path that ends at a flop: off the imem address path
+      always_comb begin : _jump_target
+        unique if (instr_decode.MRET) begin
+          jump_target = mepc;
+          jump_h      = mepc_h;
+        end
+        else if (instr_decode.TRAP) begin
+          jump_target = mtvec;
+          jump_h      = 1'b0;
+        end
+        else begin
+          jump_target = pc_imm;
+          jump_h      = pc_imm_h;
+        end
+      end : _jump_target
+    end : g_rtos
+    else begin : g_no_rtos
+      logic [1:0] NC_irq;  // irq_timer, irq_ext: no interrupts without it
+      assign      is_csr      = 1'b0;
+      assign      is_ecall    = 1'b0;
+      assign      is_mret     = 1'b0;
+      assign      is_wfi      = 1'b0;
+      assign      irq_take    = 1'b0;
+      assign      csr_rdat    = cnt_rdat;
+      assign      jump_target = pc_imm;
+      assign      jump_h      = pc_imm_h;
+      assign      NC_irq      = {irq_timer, irq_ext};
+    end : g_no_rtos
+  endgenerate
+
+  //-------------------------------------------------
+  // Execute register load enable
+  //-------------------------------------------------
+  generate
+    if (PLUS_3STG == 1) begin : g_ce_3stg
+      // A flop, high in the 1st EXECUTE cycle: the execute registers load at
+      // the edge that ends it. EXECUTE is entered from WAIT4REGS only. A
+      // SYSTEM instruction stays in EXECUTE (a halt) with go2exec low: its
+      // sources are frozen, so nothing needs to reload.
+      always_ff @(negedge arst_n or posedge clk) begin
+        if (arst_n == LO) begin
+          go2exec <= 1'b0;  // reset enters FETCH_TARGET
+        end
+        else begin
+          go2exec <= (state == WAIT4REGS) & fetch_rdy & ~store_stall;
         end
       end
     end
@@ -661,11 +1133,11 @@ module edubos5
     end
   endgenerate
 
-  assign rf_re = (state == WAIT4REGS);
+  assign rf_re = (state == WAIT4REGS);  // each clock: the last one has the word
 
   generate
-    if (RF_SYNC_READ && EN_WAIT4REGS != 1) begin : g_rf_sync_needs_3stg
-      $error("edubos5: RF_SYNC_READ needs EN_WAIT4REGS = 1 (the 3-stage core)");
+    if (USE_BRAMRF && PLUS_3STG != 1) begin : g_bramrf_needs_3stg
+      $error("edubos5: USE_BRAMRF needs PLUS_3STG = 1 (the 3-state core)");
     end
   endgenerate
 
@@ -692,7 +1164,7 @@ module edubos5
   end : _alu_inputs
 
   edubos5_alu #(
-      .SHIFT_PRE_REG (EN_WAIT4REGS == 1)  //3-stage: shift before the register
+      .SHIFT_PRE_REG (PLUS_3STG == 1)  //3-state: shift before the register
   ) u_alu (
       .clk            (clk),                         //i
       .arst_n         (arst_n),                      //i
@@ -712,17 +1184,17 @@ module edubos5
   );
 
   //-------------------------------------------------
-  // RV32M: multiply and divide (USE_HW_MUL)
+  // RV32M: multiply and divide (PLUS_HW_MUL)
   //-------------------------------------------------
   generate
-    if (USE_HW_MUL == 1'b1) begin : g_md
+    if (PLUS_HW_MUL == 1'b1) begin : g_md
       // An M instruction stays in EXECUTE for a fixed count of clocks, the same
       // for any operands (constant time), then retires in FETCH_INSTR like an
       // ALU one. md_cnt counts its EXECUTE clocks from 0; at 0 the operands
       // load into rs1_reg, rs2_reg and the funct3 into funct3_imm.
-      // MUL_33X33: operand, product and output registers. Else 4 partial
+      // 33x33: operand, product and output registers. USE_MUL17: 4 partial
       // products, + M and P registers
-      localparam int MUL_END = MUL_33X33 ? 3 : 6;
+      localparam int MUL_END = USE_MUL17 ? 6 : 3;
       localparam int DIV_END = 34;                 // setup, 32 steps, sign
 
       logic       md_op;  // decode: ALUREG with funct7 0000001
@@ -738,8 +1210,8 @@ module edubos5
       // next one with the same rs1 and rs2 register numbers, while neither
       // register was written since, reuses it: it retires after 2 EXECUTE
       // clocks (MUL_HIT_END), not MUL_END + 1. So "mul lo, a, b; mulh hi, a,
-      // b", as gcc emits a 32x32->64 multiply, costs 7 + 2 clocks, not 7 + 7
-      // (MUL_33X33: 4 + 2, not 4 + 4). The match is on register numbers and
+      // b", as gcc emits a 32x32->64 multiply, costs 4 + 2 clocks, not 4 + 4
+      // (USE_MUL17: 7 + 2, not 7 + 7). The match is on register numbers and
       // the instruction stream, never on values: the clock count depends on
       // the code, not on the data, and constant-time code stays constant
       // time. MUL and MULH both form the signed x signed product (the low
@@ -826,11 +1298,12 @@ module edubos5
       logic mul_ce;
       logic a_sx, b_sx;  // 33rd operand bit: the sign, or 0
 
+      // decoded in EXECUTE, not flopped: waived, as dmem_strobe
       assign mul_ce = md_step & ~md_f3[2] & (md_cnt != '0) & ~md_hit;
       assign a_sx   = rs1_reg[31] & (md_f3[1:0] != 2'b11);  // MUL, MULH, MULHSU
       assign b_sx   = rs2_reg[31] & ~md_f3[1];  // MUL, MULH: the same product
 
-      if (MUL_33X33 == 1'b1) begin : g_mul33
+      if (USE_MUL17 == 1'b0) begin : g_mul33
         // The whole product at once, in the DSP template: the operand
         // registers, the product register, the output register, one clock
         // enable, no reset, nothing between a register and the multiply, so
@@ -855,8 +1328,8 @@ module edubos5
         assign mul_res = (md_f3[1:0] == 2'b00) ? mul_p[31:0] : mul_p[63:32];
       end : g_mul33
       else begin : g_mul17
-        // As four 17-bit partial products through one DSP48E1 (25x18),
-        // one per clock, summed in its post-adder (P = Z + M):
+        // As four 17-bit partial products through one DSP (25x18: Xilinx
+        // DSP48E1), one per clock, summed in its post-adder (P = Z + M):
         //   p1 = al*bl, p2 = (p1 >>> 17) + al*bh, p3 = p2 + ah*bl,
         //   p4 = (p3 >>> 17) + ah*bh
         // al, bl: the low 17 bits (unsigned); ah, bh: the high 16 (signed).
@@ -901,120 +1374,34 @@ module edubos5
           end
         end : _mul_bits
 
-        if (USE_DSP48E1 == 1'b1) begin : g_dsp48e1
-          // the Xilinx 7-series primitive: A/B, M, OPMODE and P registers
-          logic [29:0] NC_acout;
-          logic [17:0] NC_bcout;
-          logic [47:0] NC_pcout;
-          logic [ 3:0] NC_carryout;
-          logic NC_carrycascout, NC_multsignout, NC_overflow, NC_underflow;
-          logic NC_patterndetect, NC_patternbdetect;
+        // the A, B, M, OPMODE and P registers, as a DSP48E1 takes them
+        logic signed [24:0] mul_a_reg;
+        logic signed [17:0] mul_b_reg;
+        logic signed [42:0] mul_m;
+        mul_z_t             mul_z_reg;
 
-          logic [29:0] mul_a_dsp;  // A: 30 bits, mul_a sign-extended
-          assign       mul_a_dsp = {{5{mul_a[24]}}, mul_a};
+        // OPMODE: selects the sum, reset
+        always_ff @(negedge arst_n or posedge clk) begin : _mul_z_reg
+          if (arst_n == LO) begin
+            mul_z_reg <= Z_ZERO;
+          end
+          else if (mul_ce) begin
+            mul_z_reg <= mul_z;
+          end
+        end : _mul_z_reg
 
-          DSP48E1 #(
-              .A_INPUT       ("DIRECT"),
-              .B_INPUT       ("DIRECT"),
-              .USE_DPORT     ("FALSE"),
-              .USE_MULT      ("MULTIPLY"),
-              .USE_SIMD      ("ONE48"),
-              .AREG          (1),
-              .ACASCREG      (1),
-              .BREG          (1),
-              .BCASCREG      (1),
-              .MREG          (1),
-              .PREG          (1),
-              .OPMODEREG     (1),
-              .ALUMODEREG    (1),
-              .INMODEREG     (1),
-              .CARRYINREG    (1),
-              .CARRYINSELREG (1),
-              .CREG          (0),
-              .DREG          (0),
-              .ADREG         (0)
-          ) u_dsp (
-              .CLK            (clk),
-              .A              (mul_a_dsp),
-              .B              (mul_b),
-              .C              (48'd0),
-              .D              (25'd0),
-              .OPMODE         ({mul_z, 4'b0101}),  // X = M, Y = M
-              .ALUMODE        (4'b0000),           // Z + X + Y + CIN
-              .INMODE         (5'b00000),          // A2 * B2
-              .CARRYIN        (1'b0),
-              .CARRYINSEL     (3'b000),
-              .CEA1           (1'b0),
-              .CEA2           (mul_ce),
-              .CEB1           (1'b0),
-              .CEB2           (mul_ce),
-              .CEM            (mul_ce),
-              .CEP            (mul_ce),
-              .CECTRL         (mul_ce),
-              .CEALUMODE      (1'b1),
-              .CEINMODE       (1'b1),
-              .CECARRYIN      (1'b1),
-              .CEC            (1'b0),
-              .CED            (1'b0),
-              .CEAD           (1'b0),
-              .RSTA           (1'b0),
-              .RSTB           (1'b0),
-              .RSTM           (1'b0),
-              .RSTP           (1'b0),
-              .RSTC           (1'b0),
-              .RSTD           (1'b0),
-              .RSTCTRL        (1'b0),
-              .RSTALUMODE     (1'b0),
-              .RSTINMODE      (1'b0),
-              .RSTALLCARRYIN  (1'b0),
-              .ACIN           (30'd0),
-              .BCIN           (18'd0),
-              .PCIN           (48'd0),
-              .CARRYCASCIN    (1'b0),
-              .MULTSIGNIN     (1'b0),
-              .P              (mul_p),             //o
-              .ACOUT          (NC_acout),          //o
-              .BCOUT          (NC_bcout),          //o
-              .PCOUT          (NC_pcout),          //o
-              .CARRYOUT       (NC_carryout),       //o
-              .CARRYCASCOUT   (NC_carrycascout),   //o
-              .MULTSIGNOUT    (NC_multsignout),    //o
-              .OVERFLOW       (NC_overflow),       //o
-              .UNDERFLOW      (NC_underflow),      //o
-              .PATTERNDETECT  (NC_patterndetect),  //o
-              .PATTERNBDETECT (NC_patternbdetect)  //o
-          );
-        end : g_dsp48e1
-        else begin : g_mul_rtl
-          // portable: the same registers and timing in plain RTL
-          logic signed [24:0] mul_a_reg;
-          logic signed [17:0] mul_b_reg;
-          logic signed [42:0] mul_m;
-          mul_z_t             mul_z_reg;
-
-          // OPMODE: selects the sum, reset
-          always_ff @(negedge arst_n or posedge clk) begin : _mul_z_reg
-            if (arst_n == LO) begin
-              mul_z_reg <= Z_ZERO;
-            end
-            else if (mul_ce) begin
-              mul_z_reg <= mul_z;
-            end
-          end : _mul_z_reg
-
-          always_ff @(posedge clk) begin : _mul
-            if (mul_ce) begin
-              mul_a_reg <= mul_a;
-              mul_b_reg <= mul_b;
-              mul_m     <= mul_a_reg * mul_b_reg;
-              unique case (mul_z_reg)
-                Z_P:     mul_p <= mul_p + 48'(mul_m);
-                Z_P17:   mul_p <= ($signed(mul_p) >>> 17) + 48'(mul_m);
-                default: mul_p <= 48'(mul_m);
-              endcase
-            end
-          end : _mul
-        end : g_mul_rtl
+        always_ff @(posedge clk) begin : _mul
+          if (mul_ce) begin
+            mul_a_reg <= mul_a;
+            mul_b_reg <= mul_b;
+            mul_m     <= mul_a_reg * mul_b_reg;
+            unique case (mul_z_reg)
+              Z_P:     mul_p <= mul_p + 48'(mul_m);
+              Z_P17:   mul_p <= ($signed(mul_p) >>> 17) + 48'(mul_m);
+              default: mul_p <= 48'(mul_m);
+            endcase
+          end
+        end : _mul
 
         always_comb begin : _mul_res
           if (md_f3[1:0] == 2'b00) begin
@@ -1039,6 +1426,7 @@ module edubos5
       logic [32:0] r_sh;  // the remainder shifted, with the next dividend bit
       logic [33:0] r_dif;  // r_sh - dvs: negative when dvs does not fit
 
+      // decoded in EXECUTE, not flopped: waived, as dmem_strobe
       assign div_ce  = md_step & md_f3[2];
       assign n_sx    = rs1_reg[31] & ~md_f3[0];
       assign d_sx    = rs2_reg[31] & ~md_f3[0];
@@ -1111,18 +1499,77 @@ module edubos5
     end : g_no_md
   endgenerate
 
+  //-------------------------------------------------
+  // custom-0: a Custom Function Unit (PLUS_CFU)
+  //-------------------------------------------------
+  // The instruction's way, clock by clock (3-state; 2-state the same from
+  // EXECUTE on):
+  //   WAIT4REGS  rs1, rs2 read
+  //   EXECUTE 1  they load into rs1_reg, rs2_reg; the functs into cfu_f*
+  //   EXECUTE 2  the request: vld, from flops only; held until rdy
+  //   ...        the unit takes as many clocks as it needs
+  //   rdy        its answer into dmem_rdat_reg; EXECUTE ends
+  //   FETCH      rd written, as a load's (funct3 forced to LW)
+  // A store before it may hold the bus (2-state): the
+  // request waits for it, so the unit never answers a stalled core. No
+  // store can start while the instruction is in EXECUTE.
+  // An interrupt (PLUS_RTOS) comes only in EXECUTE 1: it turns the
+  // instruction into a trap before any request
+  generate
+
+    //---
+    if (PLUS_CFU == 1'b1) begin : g_cfu
+      logic [6:0] cfu_f7;
+      logic [2:0] cfu_f3;
+
+      always_ff @(negedge arst_n or posedge clk) begin : _cfu_functs
+        if (arst_n == LO) begin
+          cfu_f7 <= '0;
+          cfu_f3 <= '0;
+        end
+        else if (go2exec) begin
+          cfu_f7 <= instr.grp.reg2reg.func7;
+          cfu_f3 <= instr.grp.reg2reg.func3;
+        end
+      end : _cfu_functs
+
+      // exec_q: not EXECUTE 1, where instr_decode_reg may still hold the
+      // instruction before (3-state)
+      assign cfu_req = '{
+              vld: (state == EXECUTE) & exec_q & instr_decode_reg.CFU & ~store_stall,
+              funct7: cfu_f7,
+              funct3: cfu_f3,
+              rs1: rs1_reg,
+              rs2: rs2_reg
+          };
+
+      assign cfu_done = cfu_req.vld & cfu_rsp.rdy;
+      assign cfu_hold = (state == EXECUTE) & instr_decode.CFU & ~cfu_done;
+    end : g_cfu
+
+    //---
+    else begin : g_no_cfu
+      cfu_rsp_t NC_cfu_rsp;  // no unit: its answer unused
+      assign NC_cfu_rsp = cfu_rsp;
+      assign cfu_req    = '0;
+      assign cfu_done   = 1'b0;
+      assign cfu_hold   = 1'b0;
+    end : g_no_cfu
+
+  endgenerate
+
+
   //---------------------------------------------------------------------
   // Flopping the interface to dmem: avoid circular logic, increase Fmax
   //---------------------------------------------------------------------
-
-
   logic dmem_vld_next;
-  assign dmem_vld_next = (|EN_WAIT4REGS & state != WAIT4REGS | ~|EN_WAIT4REGS)
+  assign dmem_vld_next = (|PLUS_3STG & state != WAIT4REGS | ~|PLUS_3STG)
                        & (instr_decode_reg.LOAD & (state == LOAD_DATA | state == WAIT_DATA)
                             & ~dmem_rdy
-                          | instr_decode_reg.STORE & state == FETCH_INSTR);
+                            | instr_decode_reg.STORE & state == FETCH_INSTR
+                          );
 
-  assign store_stall = STORE_WAITS_RDY & dmem_vld & (dmem_we != NOWR) & ~dmem_rdy;
+  assign store_stall = dmem_vld & (dmem_we != NOWR) & ~dmem_rdy;
 
   // the request and its write strobes: reset, as store_stall feeds back on them
   always_ff @(negedge arst_n or posedge clk) begin : _dmem_vld
@@ -1157,148 +1604,68 @@ module edubos5
       dmem_rdat_reg <= dmem_rdat;
     end
     else if (instr_decode.CNT & (state == EXECUTE)) begin
-      // a counter read, written back whole, as a LW (funct3 01x or 11x): no
-      // new input on the timing-critical rf_wdat mux
-      dmem_rdat_reg <= cnt_rdat;
+      // a CSR read, written back whole, as a LW (funct3 01x or 11x; PLUS_RTOS
+      // makes it LW): no new input on the timing-critical rf_wdat mux
+      dmem_rdat_reg <= csr_rdat;
+    end
+    else if (cfu_done) begin
+      dmem_rdat_reg <= cfu_rsp.dat;  // PLUS_CFU: the same way, as a LW
     end
   end : _dmem_connection
 
-  // MCP capture side: the registers the sources feed (pc and the FSM load
-  // nothing from them at the 1st edge either)
-  // MCP sources: the instruction port, and the register file reads when they
-  // are asynchronous. RF_SYNC_READ: the register file is a 1-cycle path,
-  // read at the edge that ends WAIT4REGS (rf_re), so not a source; its reads
-  // must change only there. And the read registers load from the instruction
-  // port at the 1st edge after launch: edubos5.3STG-ONLY.mcp.tcl keeps that
-  // path 1 cycle
-  `define EDUBOS5_MCP_SOURCE (RF_SYNC_READ ? {imem_rdat, 64'b0} : {imem_rdat, rs1, rs2})
-
-  `define EDUBOS5_MCP_CAPTURE {instr_decode_reg, funct3_brnch, funct7_alu, funct3_imm, \
-      pc_imm_reg, imm_uload_reg, rs1_reg, rs2_reg, ls_offset_reg, pc, dmem_rdat_reg, \
-      u_alu.shifter, u_alu.aluin_1_31_reg, u_alu.aluin_2_31_reg, \
-      u_alu.alu_and_reg, u_alu.alu_xor_reg, u_alu.alu_or_reg, u_alu.funct3_alu_reg, \
-      u_alu.alu_plus_reg, u_alu.alu_minus_reg}
-
-`ifdef EDUBOS5_MCP_CHECK
-  // Proof of edubos5.3STG-ONLY.mcp.tcl (simulation; 5.sim, CORE=edubos5_3stg):
-  // the instruction port and the register file reads change only on a fetch
-  // (FETCH_INSTR, FETCH_TARGET), hold 2 clocks from the last one, and their
-  // paths get 2 cycles.
-  logic mcp_started;  // checked from the first FETCH_INSTR on
+`ifdef EDUBOS5_CHECK
+  // Simulation checks (SVA; run-halt.sh, the lint's sim view): what the
+  // timing relies on, and the halt handshake
+  logic chk_on;  // checked from the first FETCH_INSTR on
   always_ff @(negedge arst_n or posedge clk) begin
     if (arst_n == LO) begin
-      mcp_started <= 1'b0;
+      chk_on <= 1'b0;
     end
     else if (state == FETCH_INSTR) begin
-      mcp_started <= 1'b1;
+      chk_on <= 1'b1;
     end
   end
 
-  // A source changes only on a fetch edge, the one that ends FETCH_INSTR or
-  // FETCH_TARGET. The launch edge is the last of them (not into FETCH_TARGET),
-  // and the source holds until the capture 2 clocks later
   // verilog_format: off
-  a_mcp_launch_only_at_fetch :
-  assert property (@(posedge clk) disable iff (!arst_n || !mcp_started)
-      $changed(`EDUBOS5_MCP_SOURCE) |-> $past(state) inside {FETCH_INSTR, FETCH_TARGET})
+  // 3-state: the register file reads and the instruction registers change
+  // only at the edge that ends WAIT4REGS, so EXECUTE reads them from flops
+  a_regs_at_wait4regs :
+  assert property (@(posedge clk) disable iff (!arst_n || !chk_on)
+      PLUS_3STG == 1 && $changed({rs1, rs2, instr, instr_dec}) |-> $past(state) == WAIT4REGS)
   else begin
-    $error("EDUBOS5_MCP_CHECK: source changed outside the launch edge, pc %h", {pc, 2'b00});
+    $error("EDUBOS5_CHECK: register read or instruction changed outside WAIT4REGS, pc %h",
+           {pc, 2'b00});
   end
 
-  a_mcp_held_2_clocks :
-  assert property (@(posedge clk) disable iff (!arst_n || !mcp_started)
-      $past(state) inside {FETCH_INSTR, FETCH_TARGET} && state != FETCH_TARGET
-      |=> $stable(`EDUBOS5_MCP_SOURCE))
-  else begin
-    $error("EDUBOS5_MCP_CHECK: source not held 2 clocks after launch, pc %h", {pc, 2'b00});
-  end
-
-  // Nothing the sources feed loads at the 1st edge after launch
-  a_mcp_capture_at_2nd_edge :
-  assert property (@(posedge clk) disable iff (!arst_n || !mcp_started)
-      $past(state) inside {FETCH_INSTR, FETCH_TARGET} && state != FETCH_TARGET
-      |=> $stable(`EDUBOS5_MCP_CAPTURE))
-  else begin
-    $error("EDUBOS5_MCP_CHECK: a register loaded at the 1st edge after launch, pc %h", {pc, 2'b00});
-  end
-
-  // The return address register holds pc + 1 when the register file is written
-  a_pc4ret :
+  // 3-state: the execute registers load in EXECUTE only, and always on
+  // entering it from WAIT4REGS
+  a_go2exec :
   assert property (@(posedge clk) disable iff (!arst_n)
-      state == FETCH_INSTR |-> pc4ret == inc_pc)
+      PLUS_3STG == 1 |-> (!go2exec || state == EXECUTE)
+                      && ($past(state) != WAIT4REGS || state != EXECUTE || go2exec))
   else begin
-    $error("EDUBOS5_MCP_CHECK: pc4ret is not pc + 1 in FETCH_INSTR, pc %h", {pc, 2'b00});
+    $error("EDUBOS5_CHECK: go2exec outside the 1st EXECUTE clock, pc %h", {pc, 2'b00});
   end
 
-  // RF_SYNC_READ: the register file reads change only at the edge that ends
-  // WAIT4REGS, the 1st after launch
-  a_rf_sync_read_at_wait4regs :
-  assert property (@(posedge clk) disable iff (!arst_n || !mcp_started)
-      RF_SYNC_READ && $changed({rs1, rs2}) |-> $past(state) == WAIT4REGS)
+  // rd_early holds the link address when JAL or JALR writes the register
+  // file
+  a_link_addr :
+  assert property (@(posedge clk) disable iff (!arst_n)
+      state == FETCH_INSTR && (instr_decode_reg.JAL || instr_decode_reg.JALR)
+      |-> rd_early == {inc_pc, inc_h, 1'b0})
   else begin
-    $error("EDUBOS5_MCP_CHECK: register file read outside WAIT4REGS, pc %h", {pc, 2'b00});
+    $error("EDUBOS5_CHECK: rd_early is not the link address in FETCH_INSTR, pc %h", {pc, 2'b00});
+  end
+
+  // halted is a grant: it stays as long as halt does
+  a_halted_grant :
+  assert property (@(posedge clk) disable iff (!arst_n)
+      $past(halt & halted) && halt |-> halted)
+  else begin
+    $error("EDUBOS5_CHECK: halted dropped while halt was high, pc %h", {pc, 2'b00});
   end
   // verilog_format: on
-
 `endif
-
-`ifdef EDUBOS5_MCP_FORMAL
-  // The same properties for a static proof (formal/run-mcp-formal.sh):
-  // open-source formal front ends take only immediate assertions, and Yosys
-  // read_slang only $past, not $changed / $stable.
-  logic fv_on;  // checked from the clock after reset on
-  always_ff @(negedge arst_n or posedge clk) begin
-    if (arst_n == LO) begin
-      fv_on <= 1'b0;
-    end
-    else begin
-      fv_on <= 1'b1;
-    end
-  end
-
-  always_ff @(posedge clk) begin
-    if ($past(fv_on)) begin
-      assert (`EDUBOS5_MCP_SOURCE == $past(`EDUBOS5_MCP_SOURCE) || $past(state) == FETCH_INSTR ||
-              $past(state) == FETCH_TARGET);
-    end
-    // pc holds from the clock before FETCH_INSTR, so pc4ret, loaded then, is
-    // pc + 1 (a_pc4ret, without the adder, which a SAT engine is slow on)
-    if ($past(fv_on) && state == FETCH_INSTR) begin
-      assert (pc == $past(pc));
-    end
-    // halted is a grant: it stays as long as halt does
-    if ($past(fv_on) && $past(halt & halted) && halt) begin
-      assert (halted);
-    end
-    if ($past(fv_on) && RF_SYNC_READ) begin
-      assert ({rs1, rs2} == $past({rs1, rs2}) || $past(state) == WAIT4REGS);
-    end
-    // the load enable: 2-stage always; 3-stage only in EXECUTE, and always
-    // on entering it from WAIT4REGS
-    if (fv_on) begin
-      assert (EN_WAIT4REGS == 1 || go2exec);
-      assert (EN_WAIT4REGS == 0 || !go2exec || state == EXECUTE);
-    end
-    if ($past(fv_on) && $past(state) == WAIT4REGS && state == EXECUTE) begin
-      assert (go2exec);
-    end
-    // 2 clocks after the launch edge, the last fetch edge
-    if ($past(
-            fv_on, 2
-        ) && ($past(
-            state, 2
-        ) == FETCH_INSTR || $past(
-            state, 2
-        ) == FETCH_TARGET) && $past(
-            state
-        ) != FETCH_TARGET) begin
-      assert (`EDUBOS5_MCP_SOURCE == $past(`EDUBOS5_MCP_SOURCE));
-      assert (`EDUBOS5_MCP_CAPTURE == $past(`EDUBOS5_MCP_CAPTURE));
-    end
-  end
-`endif
-  `undef EDUBOS5_MCP_CAPTURE
-  `undef EDUBOS5_MCP_SOURCE
 
 `ifdef RISCV_FORMAL
   // An instruction retires in FETCH_INSTR: the register file is written there,
@@ -1306,11 +1673,14 @@ module edubos5
   // rs2_reg its operands, and the load/store logic its memory access. A
   // SYSTEM instruction halts the core in EXECUTE and never retires. No traps,
   // no interrupts; machine mode, 32-bit. Memory: word-aligned address, masks.
+  // PLUS_RTOS's CSRs, traps and interrupts are not shown here: riscv-formal
+  // runs without it. PLUS_CFU: a custom-0 instruction retires as an R-type
+  // one, rs1 and rs2 read, rd written with the unit's answer.
   logic rvfi_rs1_used, rvfi_rs2_used;
 
   always_comb begin : _rvfi
     rvfi_valid = (state == FETCH_INSTR);
-    rvfi_insn = imem_rdat;
+    rvfi_insn = insn_raw;
     rvfi_trap = 1'b0;
     rvfi_halt = 1'b0;
     rvfi_intr = 1'b0;
@@ -1318,16 +1688,18 @@ module edubos5
     rvfi_ixl = 2'd1;
 
     rvfi_rs1_used  = |{instr_decode_reg.ALUREG, instr_decode_reg.ALUIMM, instr_decode_reg.BRNCH,
-                       instr_decode_reg.JALR, instr_decode_reg.LOAD, instr_decode_reg.STORE};
-    rvfi_rs2_used = |{instr_decode_reg.ALUREG, instr_decode_reg.BRNCH, instr_decode_reg.STORE};
+                       instr_decode_reg.JALR, instr_decode_reg.LOAD, instr_decode_reg.STORE,
+                       instr_decode_reg.CFU};
+    rvfi_rs2_used  = |{instr_decode_reg.ALUREG, instr_decode_reg.BRNCH, instr_decode_reg.STORE,
+                       instr_decode_reg.CFU};
     rvfi_rs1_addr = rvfi_rs1_used ? instr.grp.reg2reg.rs1 : 5'd0;  // 0: not read
     rvfi_rs2_addr = rvfi_rs2_used ? instr.grp.reg2reg.rs2 : 5'd0;
     rvfi_rs1_rdata = rvfi_rs1_used ? rs1_reg : '0;
     rvfi_rs2_rdata = rvfi_rs2_used ? rs2_reg : '0;
     rvfi_rd_addr = rf_we ? instr.grp.reg2reg.rd : 5'd0;  // 0: no register written
     rvfi_rd_wdata = rf_we ? rf_wdat : '0;
-    rvfi_pc_rdata = {pc, 2'b00};
-    rvfi_pc_wdata = {next_pc, 2'b00};
+    rvfi_pc_rdata = {pc, pc_h, 1'b0};
+    rvfi_pc_wdata = {next_pc, next_h, 1'b0};
 
     rvfi_mem_addr = '0;
     rvfi_mem_rmask = '0;
@@ -1360,7 +1732,7 @@ module edubos5
     end
   end : _rvfi_order
 
-  // EN_COUNTERS: a counter read returns the counter of its EXECUTE clock, the
+  // PLUS_COUNTERS: a counter read returns the counter of its EXECUTE clock, the
   // one before it retires: cycle is the clocks since reset less 1, instret the
   // instructions retired before it (rvfi_order). Insn bit 21: instret; 27: the
   // high half. riscv-formal has no Zicntr check of its own
@@ -1373,7 +1745,9 @@ module edubos5
     end
     else begin
       fv_cycle <= fv_cycle + 64'd1;
-      if (EN_COUNTERS && rvfi_valid && instr_decode_reg.CNT && rvfi_rd_addr != 5'd0) begin
+      // a counter, at 0xCxx: PLUS_RTOS's machine CSRs are CNT too
+      if (PLUS_COUNTERS && rvfi_valid && instr_decode_reg.CNT && rvfi_insn[31:28] == 4'hC &&
+          rvfi_rd_addr != 5'd0) begin
         assert (rvfi_rd_wdata == (rvfi_insn[27] ? fv_cnt[63:32] : fv_cnt[31:0]));
       end
     end

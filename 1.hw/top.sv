@@ -48,30 +48,29 @@ module top
 #(
     // uart.sv's bus-master timeout (2**n ticks); the co-simulation sets it
     // lower to test it in a short run (4.sim/tb.sv)
-    parameter int    UART_TIMEOUT_LOG2   = TOP_UART_TIMEOUT_LOG2,
+    parameter int    UART_TIMEOUT_LOG2 = TOP_UART_TIMEOUT_LOG2,
     // uart.sv's time base (clocks - 1, the 1us tick); the co-simulation runs
     // the UART faster with a lower one (0: a tick every clock, a bit in 8.68)
-    parameter int    UART_TICK_CLKS      = NUM_1US_CLKS,
+    parameter int    UART_TICK_CLKS    = NUM_1US_CLKS,
     // uart.sv's RX FIFO: 2**n bytes (sync_fifo_srl: 4 to 8; #102)
-    parameter int    UART_RX_AWIDTH      = TOP_UART_RX_AWIDTH,
+    parameter int    UART_RX_AWIDTH    = TOP_UART_RX_AWIDTH,
     // flash_spi's SCK: clocks per half period (4: 10 MHz, the hardware's);
     // the co-simulation runs the flash faster with a lower one (2: 20 MHz,
     // the least flash_spi takes)
-    parameter int    FLASH_HALF_CLKS     = TOP_FLASH_HALF_CLKS,
+    parameter int    FLASH_HALF_CLKS   = TOP_FLASH_HALF_CLKS,
     // 1: a simulation bench (4.sim/tb.sv), csr.hw_cfg.sim: the firmware
     // skips its banner. 0 in hardware
-    parameter bit    SIM_BENCH           = 1'b0,
+    parameter bit    SIM_BENCH         = 1'b0,
     // the program in IMEM at time 0 (imem.sv INIT_FILE): "" is
     // imem.INIT.vh, built in; the co-simulation reads a $readmemh file
-    parameter string IMEM_INIT_FILE      = "",
+    parameter string IMEM_INIT_FILE    = "",
     // the build choices (top_pkg has their pros and cons): streaming
     // decrypt (it needs the core netlist built for it, top.filelist), and
     // the CPU's options (eduBOS5's; PicoRV32 maps them)
-    parameter bit    STREAM_DECRYPT      = TOP_STREAM_DECRYPT,
-    parameter bit    CPU_USE_HW_MUL      = TOP_CPU_USE_HW_MUL,
-    parameter bit    CPU_STORE_WAITS_RDY = TOP_CPU_STORE_WAITS_RDY,
-    parameter bit    CPU_EN_COUNTERS     = TOP_CPU_EN_COUNTERS,
-    parameter bit    CPU_WAIT4REGS       = TOP_CPU_WAIT4REGS
+    parameter bit    STREAM_DECRYPT    = TOP_STREAM_DECRYPT,
+    parameter bit    CPU_PLUS_HW_MUL   = TOP_CPU_PLUS_HW_MUL,
+    parameter bit    CPU_PLUS_COUNTERS = TOP_CPU_PLUS_COUNTERS,
+    parameter bit    CPU_PLUS_3STG     = TOP_CPU_PLUS_3STG
 ) (
     input        clk_p,     //board clock positive
     input        clk_n,     //board clock negative
@@ -221,13 +220,12 @@ module top
 
   //---------------------------------
   soc_cpu #(
-      .ADDR_RESET      (32'h0000_0000),
-      .NUM_WORDS_IMEM  (NUM_WORDS_IMEM),
-      .IMEM_INIT_FILE  (IMEM_INIT_FILE),
-      .USE_HW_MUL      (CPU_USE_HW_MUL),
-      .STORE_WAITS_RDY (CPU_STORE_WAITS_RDY),
-      .EN_COUNTERS     (CPU_EN_COUNTERS),
-      .WAIT4REGS       (CPU_WAIT4REGS)
+      .ADDR_RESET     (32'h0000_0000),
+      .NUM_WORDS_IMEM (NUM_WORDS_IMEM),
+      .IMEM_INIT_FILE (IMEM_INIT_FILE),
+      .PLUS_HW_MUL    (CPU_PLUS_HW_MUL),
+      .PLUS_COUNTERS  (CPU_PLUS_COUNTERS),
+      .PLUS_3STG      (CPU_PLUS_3STG)
   ) u_cpu (
       .bus (bus_cpu),  //MST
 

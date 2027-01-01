@@ -25,6 +25,12 @@ lint_off -rule UNUSEDSIGNAL -file "*" -match "*'NC_*'"
 lint_off -rule UNUSEDSIGNAL -file "*/ip.cpu/imem.sv" -match "Bits of signal are not used: 'raddr'*"
 lint_off -rule UNUSEDSIGNAL -file "*/ip.cpu/imem.sv" -match "Bits of signal are not used: 'waddr'*"
 
+// eduBOS5: RAM styles are read in an attribute; PLUS_RVC's immediate
+// functions take the whole 16-bit format and read only its immediate
+lint_off -rule UNUSEDPARAM -file "*/cpu.EDUBOS5/edubos5_rf.sv" -match "*'RAM_STYLE'"
+lint_off -rule UNUSEDPARAM -file "*/cpu.EDUBOS5/edubos5_rf.sv" -match "*'GW_STYLE'"
+lint_off -rule UNUSEDSIGNAL -file "*/cpu.EDUBOS5/edubos5_pkg.sv" -match "Bits of function variable are not used: *"
+
 // PeakRDL regblock output (generated)
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'decoded_err'"
 lint_off -rule UNUSEDSIGNAL -file "*/csr_build/generated-files/csr.sv" -match "Signal is not used: 'is_valid_addr'"

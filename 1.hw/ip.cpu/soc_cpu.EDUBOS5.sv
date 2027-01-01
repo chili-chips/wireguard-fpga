@@ -20,31 +20,28 @@
 //   CPU is held in reset (imem_cpu_rst_n), so the two do not meet. Stores to
 //   IMEM space are dropped, as with PicoRV32 (IMEM has no CPU write path).
 //
-//   eduBOS5 stores are one-cycle requests that do not wait for ready. So
-//   only the ready of a load reaches the core. A store issued while the UART
-//   holds the bus (soc_fabric.sv) is lost: do not drive the bus from the
-//   UART (busw/busr) while an eduBOS5 program runs.
+//   eduBOS5 stores wait for their ready: a store holds its request while the
+//   UART holds the bus (soc_fabric.sv), so it is not lost.
 //
 //   eduBOS5 starts at address 0 (ADDR_RESET must be 0) and, unlike PicoRV32
-//   (STACKADDR), does not set sp at reset: 2.sw/boot_crt.s does. It is pure
-//   RV32I: any SYSTEM instruction (ecall, ebreak, csr*) halts it, so the
-//   firmware reads csr.cycle instead of rdcycle; its ebreak error stops halt.
+//   (STACKADDR), does not set sp at reset: 2.sw/boot_crt.s does. Without
+//   PLUS_COUNTERS any SYSTEM instruction (ecall, ebreak, csr*) halts it, so
+//   the firmware reads csr.cycle instead of rdcycle; its ebreak error stops
+//   halt.
 //==========================================================================
 
 module soc_cpu
   import edubos5_pkg::*;
   import soc_pkg::*;
 #(
-    parameter logic  [31:0] ADDR_RESET      = 32'h0000_0000,
-    parameter int           NUM_WORDS_IMEM  = IMEM_WORDS,
-    parameter string        IMEM_INIT_FILE  = "",             // imem.sv INIT_FILE
+    parameter logic  [31:0] ADDR_RESET     = 32'h0000_0000,
+    parameter int           NUM_WORDS_IMEM = IMEM_WORDS,
+    parameter string        IMEM_INIT_FILE = "",             // imem.sv INIT_FILE
     // the CPU's build options (top_pkg TOP_CPU_*, their pros and cons):
-    // RV32M, a store waits for ready, the Zicntr counters, the pipeline
-    // (0: 2 stages, 1: 3 stages, eduBOS5 EN_WAIT4REGS)
-    parameter bit           USE_HW_MUL      = 1'b1,
-    parameter bit           STORE_WAITS_RDY = 1'b1,
-    parameter bit           EN_COUNTERS     = 1'b0,
-    parameter bit           WAIT4REGS       = 1'b0
+    // RV32M, the Zicntr counters, the core (0: 2-state, 1: 3-state)
+    parameter bit           PLUS_HW_MUL    = 1'b1,
+    parameter bit           PLUS_COUNTERS  = 1'b0,
+    parameter bit           PLUS_3STG      = 1'b0
 ) (
     soc_if.MST       bus,
 
@@ -57,14 +54,8 @@ module soc_cpu
     $error("soc_cpu.EDUBOS5: eduBOS5 starts at address 0, ADDR_RESET must be 0");
   end
 
-  // RV32M (USE_HW_MUL): the firmware is built for rv32im (3.build/MakefileSW).
-  // The build multiplies in one DSP48E1; a simulation in plain RTL, with the
-  // same registers and timing (our simulators carry no DSP48E1 model)
-`ifdef SYNTHESIS
-  localparam bit EDUBOS5_DSP48E1 = 1'b1;
-`else
-  localparam bit EDUBOS5_DSP48E1 = 1'b0;
-`endif
+  // RV32M (PLUS_HW_MUL): the firmware is built for rv32im (3.build/MakefileSW).
+  // USE_MUL17: four 17-bit products, which one DSP48E1 takes
 
   // instruction port
   cpu_pc_t          imem_addr;
@@ -86,8 +77,8 @@ module soc_cpu
   logic             imem_load_rdy;
   logic      [31:0] imem_load_rdat;
 
-  // BUS space: a load's ready, and a store's (STORE_WAITS_RDY: a store holds
-  // its request until ready, e.g. while the UART has the bus)
+  // BUS space: a load's ready, and a store's (a store holds its request until
+  // ready, e.g. while the UART has the bus)
   logic             bus_load;
   logic             bus_load_wait;
   logic             bus_load_rdy;
@@ -144,18 +135,21 @@ module soc_cpu
   end
 
   edubos5 #(
-      .EN_WAIT4REGS    (int'(WAIT4REGS)),  // 1: 3-stage pipeline
-      .STORE_WAITS_RDY (STORE_WAITS_RDY),  // the UART can hold the bus (#61)
-      .EN_COUNTERS     (EN_COUNTERS),      // Zicntr (rdcycle, ...)
-      .USE_HW_MUL      (USE_HW_MUL),       // RV32M: mul, div, rem
-      .USE_DSP48E1     (EDUBOS5_DSP48E1)
+      .PLUS_3STG     (int'(PLUS_3STG)),  // 1: 3-state core
+      .PLUS_COUNTERS (PLUS_COUNTERS),    // Zicntr (rdcycle, ...)
+      .PLUS_HW_MUL   (PLUS_HW_MUL),      // RV32M: mul, div, rem
+      .USE_MUL17     (1'b1)              // four 17-bit products: one DSP48E1
   ) u_cpu (
       .clk    (bus.clk),
       .arst_n (cpu_arst_n),
 
+      .irq_timer (1'b0),  // PLUS_IRQ is 0
+      .irq_ext   (1'b0),
+
       .imem_addr (imem_addr),
+      .imem_half (  /*LINT:OK*/),  // PLUS_RVC is 0: whole words
       .imem_rdat (imem_rdat),
-      .imem_rdy  (1'b1),       // IMEM answers in one cycle
+      .imem_rdy  (1'b1),           // IMEM answers in one cycle
       .imem_vld  (imem_vld),
 
       .dmem_addr   (dmem_addr),
@@ -167,7 +161,10 @@ module soc_cpu
       .dmem_vld    (dmem_vld),
 
       .halt   (1'b0),          // never requested: a program reload holds the CPU in reset
-      .halted (  /*LINT:OK*/)  // halt is never requested
+      .halted (  /*LINT:OK*/), // halt is never requested
+
+      .cfu_req (  /*LINT:OK*/),  // PLUS_CFU is 0
+      .cfu_rsp ('0)
   );
 
   //----------------------------------------------------
