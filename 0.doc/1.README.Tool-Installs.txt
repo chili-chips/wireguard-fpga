@@ -62,7 +62,7 @@ sudo apt update && sudo apt upgrade
 
 # You can also use Windows editors by adding path
 # to them to your Linux $PATH, such as (for 'tcsh'):
-   setenv WIN_ROOT  '/mnt/c/Program Files:/mnt/c/Program Files (x86)'
+   setenv WIN_ROOT  '/mnt/<drive>/Program Files:/mnt/<drive>/Program Files (x86)'
    setenv PATH      "${WIN_ROOT}:${PATH}"
 
 # VSCode is also a very popular cross-platform editor, esp. as it comes with useful plugins.
@@ -138,7 +138,7 @@ yosys -p "plugin -i systemverilog" -p "read_systemverilog tests/simple_tests/one
 surelog -parse tests/simple_tests/onenet/top.sv
 yosys -p "plugin -i systemverilog" -p "read_uhdm slpp_all/surelog.uhdm"
 
-yosys -p "plugin -i systemverilog" -p "read_systemverilog /mnt/d/Projects/GitHub-repo/TetriSaraj_Gowin/1.hw/project_v1/src/ip.hdmi/hdmi_pkg.sv"
+yosys -p "plugin -i systemverilog" -p "read_systemverilog /mnt/<drive>/Projects/GitHub-repo/TetriSaraj_Gowin/1.hw/project_v1/src/ip.hdmi/hdmi_pkg.sv"
 
 
 #####################
@@ -197,7 +197,7 @@ setenv PATH            "${VERILATOR_ROOT}/bin:${PATH}"
 
 0)__Download tarball, copy it to your home, then untar it there
 cd ~
-cp /mnt/c/Downloads/gtkwave-3.3.118.tar.gz .
+cp /mnt/<drive>/Downloads/gtkwave-3.3.118.tar.gz .
 tar -xvf gtkwave-3.3.118.tar.gz
 
 
@@ -296,10 +296,10 @@ cargo build
 #--|  
 #--| 2) Copy it to your C:/Program Files
 #--|  
-#--| 3) Add '/mnt/c/Program Files' to your Linux PATH
+#--| 3) Add '/mnt/<drive>/Program Files' to your Linux PATH
 #--|  
 #--|    For Tcsh, put the following two lines in your .cshrc 
-#--|       setenv WIN_ROOT  '/mnt/c/Program Files:/mnt/c/Program Files (x86)'
+#--|       setenv WIN_ROOT  '/mnt/<drive>/Program Files:/mnt/<drive>/Program Files (x86)'
 #--|       setenv PATH      "${WIN_ROOT}:${PATH}"
 #--|  
 #--| 4) You can now invoke it from Windows with 'surfer.exe' command
