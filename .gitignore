@@ -60,6 +60,7 @@ Thumbs.db
 /3.build/sw_build/*
 !/3.build/sw_build/imem.INIT.vh
 !/3.build/sw_build/main.bin
+!/3.build/sw_build/run-fw-qa.sh
 
 # Host test builds (run-sanity.sh, run-regression.sh)
 /2.sw/tests/*/build/
