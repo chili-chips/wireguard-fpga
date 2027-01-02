@@ -168,11 +168,16 @@ static void run_ms(uint32_t ms, int send, int recv) {
 }
 static uint32_t age_ms(void) { return wg_timer_ms() - wg_peer(tm_peer)->cur.t_start; }
 // one poll of the timers, a poll interval later
+static uint32_t poll_ms;  // the clock as the last poll began
 static void poll(void) {
     rtc_host_advance_ms(WG_TIMER_POLL_MS);
+    poll_ms = wg_timer_ms();
     wg_session_timers();
     tag_bad += !tags_ok();
 }
+// t was set in the last poll: from poll_ms to now (the host clock is real
+// time, so it may tick between the poll and this check)
+static int in_last_poll(uint32_t t) { return t - poll_ms <= wg_timer_ms() - poll_ms; }
 static int cur_of(int n) { return wg_peer(n)->cur.entry; }
 static int next_of(int n) { return wg_peer(n)->next.entry; }
 static int is_init(int i) { return i < tx_n && tx_len[i] == WG_MSG_INIT_LEN && tx_msg[i][0] == WG_MSG_INIT; }
@@ -383,7 +388,7 @@ int main(void) {
               && wg_stats()->retired == 0 && wg_pool_free() == 61);
         hw_recv_cnt[old] = 6;  // the peer still on the old keys
         poll();
-        check("... data on it still decrypts: seen as received", wg_peer(1)->t_recv == wg_timer_ms()
+        check("... data on it still decrypts: seen as received", in_last_poll(wg_peer(1)->t_recv)
               && wg_peer(1)->prev.entry == old && tags_ok());
         // F4: two late packets in one poll, recv_cnt unchanged, one window bit
         // in each half (the same position): still a receive event
@@ -394,7 +399,7 @@ int main(void) {
         hw_recv_win[nw] |= (1ull << 3) | (1ull << 35);  // counters 37 and 5
         poll();
         check("two late packets, one bit in each window half: a receive event",
-              t_in != wg_timer_ms() && wg_peer(1)->t_recv == wg_timer_ms());
+              t_in != wg_timer_ms() && in_last_poll(wg_peer(1)->t_recv));
     }
 
     // 4. we initiate; the peer answers
@@ -1189,7 +1194,7 @@ int main(void) {
         check("... it confirms the session: the routes switch to it",
               cur_of(kn) == ne && hw_route[0] == ne && p->live && s->switches == 1 && tags_ok());
         check("... received (t_recv), but not data: no keepalive of ours armed",
-              p->t_recv == wg_timer_ms() && (p->tm & WG_TM_RECV) && !(p->tm & WG_TM_KA));
+              in_last_poll(p->t_recv) && (p->tm & WG_TM_RECV) && !(p->tm & WG_TM_KA));
         check("the same keepalive again: a replay, dropped and counted, the window kept",
               KRX(ka) == -1 && s->drop_replay == dr + 1 && hw_recv_cnt[ne] == 0 && hw_recv_win[ne] == 1
               && s->keepalive_rx == kr + 1);
